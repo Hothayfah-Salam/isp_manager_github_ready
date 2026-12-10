@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide RouterConfig;
 
 import '../services/mikrotik_service.dart';
 import '../services/settings_service.dart';
