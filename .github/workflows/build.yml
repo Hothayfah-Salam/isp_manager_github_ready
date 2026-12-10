@@ -11,6 +11,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install unzip
+        run: |
+          choco install unzip -y
+          echo "C:\ProgramData\chocolatey\bin" >> $env:GITHUB_PATH
+
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
