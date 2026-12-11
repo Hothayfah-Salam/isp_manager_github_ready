@@ -51,9 +51,10 @@ class _DevicesScreenState extends State<DevicesScreen> {
       if (_filter == _Filter.idle && !idle) return false;
       if (q.isEmpty) return true;
       return d.ssid.toLowerCase().contains(q) ||
-          d.clientPhone.toLowerCase().contains(q) ||
-          d.location.toLowerCase().contains(q) ||
-          d.ipAddress.toLowerCase().contains(q);
+    d.username.toLowerCase().contains(q) ||
+    d.clientPhone.toLowerCase().contains(q) ||
+    d.location.toLowerCase().contains(q) ||
+    d.ipAddress.toLowerCase().contains(q);
     }).toList();
     if (_filter == _Filter.idle) {
       list.sort((a, b) => b.daysSinceActive.compareTo(a.daysSinceActive));
@@ -146,7 +147,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                     child: TextField(
                       onChanged: (v) => setState(() => _query = v),
                       decoration: fieldDecoration(
-                        'بحث بالاسم أو الهاتف أو الموقع أو IP',
+                        'بحث بالاسم أو اسم المستخدم أو الهاتف أو الموقع أو IP',
                         icon: Icons.search,
                       ),
                     ),
