@@ -113,28 +113,62 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const _SectionTitle('بيانات الاتصال بالراوتر (RouterOS API)'),
+                      const _SectionTitle(
+                          'بيانات الاتصال بالراوتر (RouterOS API)'),
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: AppColors.blue.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                              color: AppColors.blue.withValues(alpha: 0.4)),
+                        ),
+                        child: const Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(Icons.vpn_lock, color: AppColors.cyan),
+                            SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'للاتصال من خارج الموقع، شغّل نفق WireGuard أولاً، ثم أدخل عنوان الراوتر الذي يمكن الوصول إليه عبر النفق. لا تفتح منفذ API 8728 على الإنترنت العام. زر المزامنة يحدّث البيانات عند تشغيل التطبيق فقط.',
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
                       TextFormField(
                         controller: _host,
                         textDirection: TextDirection.ltr,
-                        decoration: fieldDecoration('عنوان الراوتر (IP)', icon: Icons.router),
-                        validator: (v) => (v == null || v.trim().isEmpty)
-                            ? 'أدخل عنوان الراوتر'
-                            : null,
+                        decoration: fieldDecoration(
+                            'عنوان الراوتر داخل الشبكة أو WireGuard',
+                            icon: Icons.router),
+                        validator: (v) {
+                          final host = (v ?? '').trim();
+                          if (host.isEmpty) return 'أدخل عنوان الراوتر';
+                          if (!isPrivateIpv4(host)) {
+                            return 'استخدم عنوان IPv4 داخلياً أو عنوان الراوتر عبر WireGuard، لا عنواناً عاماً';
+                          }
+                          return null;
+                        },
                       ),
                       const SizedBox(height: 14),
                       TextFormField(
                         controller: _port,
                         keyboardType: TextInputType.number,
                         textDirection: TextDirection.ltr,
-                        decoration: fieldDecoration('منفذ API', icon: Icons.settings_ethernet),
-                        validator: (v) => _number(v, 'المنفذ', min: 1, max: 65535),
+                        decoration: fieldDecoration(
+                            'منفذ API داخل النفق (عادةً 8728)',
+                            icon: Icons.settings_ethernet),
+                        validator: (v) =>
+                            _number(v, 'المنفذ', min: 1, max: 65535),
                       ),
                       const SizedBox(height: 14),
                       TextFormField(
                         controller: _user,
                         textDirection: TextDirection.ltr,
-                        decoration: fieldDecoration('اسم المستخدم', icon: Icons.person),
+                        decoration:
+                            fieldDecoration('اسم المستخدم', icon: Icons.person),
                         validator: (v) => (v == null || v.trim().isEmpty)
                             ? 'أدخل اسم المستخدم'
                             : null,
@@ -148,11 +182,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           'كلمة المرور',
                           icon: Icons.lock,
                           suffix: IconButton(
-                            icon: Icon(
-                                _obscure ? Icons.visibility : Icons.visibility_off),
-                            onPressed: () => setState(() => _obscure = !_obscure),
+                            icon: Icon(_obscure
+                                ? Icons.visibility
+                                : Icons.visibility_off),
+                            onPressed: () =>
+                                setState(() => _obscure = !_obscure),
                           ),
                         ),
+                        validator: (v) => (v == null || v.isEmpty)
+                            ? 'أدخل كلمة مرور لحساب API مخصص محدود الصلاحيات'
+                            : null,
                       ),
                       const SizedBox(height: 24),
                       const _SectionTitle('معايير الخمول'),
@@ -164,7 +203,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           'عدد أيام الخمول قبل التنبيه',
                           icon: Icons.hourglass_bottom,
                         ),
-                        validator: (v) => _number(v, 'عدد الأيام', min: 1, max: 365),
+                        validator: (v) =>
+                            _number(v, 'عدد الأيام', min: 1, max: 365),
                       ),
                       const SizedBox(height: 14),
                       TextFormField(
@@ -188,7 +228,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   ? const SizedBox(
                                       width: 18,
                                       height: 18,
-                                      child: CircularProgressIndicator(strokeWidth: 2),
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2),
                                     )
                                   : const Icon(Icons.wifi_tethering),
                               label: const Text('اختبار الاتصال'),

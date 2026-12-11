@@ -15,8 +15,8 @@ class DeviceFormScreen extends StatefulWidget {
 
 class _DeviceFormScreenState extends State<DeviceFormScreen> {
   static const _types = ['راوتر', 'سويتش', 'نقطة وصول', 'نانو/لاقط'];
-  static final _ipRegex = RegExp(
-      r'^((25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(25[0-5]|2[0-4]\d|1?\d?\d)$');
+  static final _ipRegex =
+      RegExp(r'^((25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(25[0-5]|2[0-4]\d|1?\d?\d)$');
 
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _ssid;
@@ -110,7 +110,8 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
     final fields = <Widget>[
       TextFormField(
         controller: _ssid,
-        decoration: fieldDecoration('اسم الجهاز / الشبكة (SSID)', icon: Icons.wifi),
+        decoration:
+            fieldDecoration('اسم الجهاز / الشبكة (SSID)', icon: Icons.wifi),
         validator: (v) => _required(v, 'اسم الجهاز'),
       ),
       TextFormField(
@@ -131,7 +132,8 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
         controller: _ip,
         keyboardType: TextInputType.number,
         textDirection: TextDirection.ltr,
-        decoration: fieldDecoration('عنوان IP الثابت', icon: Icons.lan, hint: '192.168.88.10'),
+        decoration: fieldDecoration('عنوان IP الثابت',
+            icon: Icons.lan, hint: '192.168.88.10'),
         validator: (v) {
           final r = _required(v, 'عنوان IP');
           if (r != null) return r;
@@ -148,7 +150,8 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
           final r = _required(v, 'رقم VLAN');
           if (r != null) return r;
           final n = int.tryParse(v!.trim());
-          if (n == null || n < 1 || n > 4094) return 'VLAN يجب أن يكون بين 1 و 4094';
+          if (n == null || n < 1 || n > 4094)
+            return 'VLAN يجب أن يكون بين 1 و 4094';
           return null;
         },
       ),
@@ -170,11 +173,13 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
             onPressed: () => setState(() => _obscure = !_obscure),
           ),
         ),
-        validator: (v) => (v == null || v.isEmpty) ? 'الرجاء إدخال كلمة المرور' : null,
+        validator: (v) =>
+            (v == null || v.isEmpty) ? 'الرجاء إدخال كلمة المرور' : null,
       ),
       TextFormField(
         controller: _location,
-        decoration: fieldDecoration('موقع التركيب / العنوان', icon: Icons.location_on),
+        decoration:
+            fieldDecoration('موقع التركيب / العنوان', icon: Icons.location_on),
         validator: (v) => _required(v, 'الموقع'),
       ),
       DropdownButtonFormField<String>(

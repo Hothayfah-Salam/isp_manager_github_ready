@@ -112,16 +112,27 @@ class _DeviceDetailsScreenState extends State<DeviceDetailsScreen> {
             ltr: true,
             trailing: IconButton(
               tooltip: _showPassword ? 'إخفاء' : 'إظهار',
-              icon: Icon(_showPassword ? Icons.visibility_off : Icons.visibility),
+              icon:
+                  Icon(_showPassword ? Icons.visibility_off : Icons.visibility),
               onPressed: () => setState(() => _showPassword = !_showPassword),
             ),
-            onCopy: () => _copy('كلمة المرور', d.password),
           ),
-          _InfoTile(icon: Icons.account_tree, label: 'VLAN', value: d.vlanId, ltr: true),
-          _InfoTile(icon: Icons.phone, label: 'هاتف العميل', value: d.clientPhone, ltr: true),
-          _InfoTile(icon: Icons.location_on, label: 'الموقع', value: d.location),
-          _InfoTile(icon: Icons.category, label: 'نوع الجهاز', value: d.deviceType),
-          _InfoTile(icon: Icons.event, label: 'تاريخ التركيب', value: d.installDate),
+          _InfoTile(
+              icon: Icons.account_tree,
+              label: 'VLAN',
+              value: d.vlanId,
+              ltr: true),
+          _InfoTile(
+              icon: Icons.phone,
+              label: 'هاتف العميل',
+              value: d.clientPhone,
+              ltr: true),
+          _InfoTile(
+              icon: Icons.location_on, label: 'الموقع', value: d.location),
+          _InfoTile(
+              icon: Icons.category, label: 'نوع الجهاز', value: d.deviceType),
+          _InfoTile(
+              icon: Icons.event, label: 'تاريخ التركيب', value: d.installDate),
         ],
       ),
     );
@@ -243,7 +254,8 @@ class _InfoTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(label,
-                    style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+                    style:
+                        const TextStyle(fontSize: 12, color: AppColors.muted)),
                 const SizedBox(height: 2),
                 Text(
                   value.isEmpty ? '-' : value,

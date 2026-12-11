@@ -51,7 +51,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('إدارة أجهزة العملاء'),
+        title: const Text('مكاري سوفت لإدارة الشبكة'),
         actions: [
           IconButton(
             tooltip: 'إعدادات الميكروتك',

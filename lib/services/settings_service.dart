@@ -1,4 +1,21 @@
+import 'dart:convert';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+bool isPrivateIpv4(String value) {
+  final parts = value.split('.');
+  if (parts.length != 4) return false;
+  final octets = parts.map(int.tryParse).toList();
+  if (octets.any((n) => n == null || n < 0 || n > 255)) return false;
+  final a = octets[0]!;
+  final b = octets[1]!;
+  return a == 10 ||
+      (a == 192 && b == 168) ||
+      (a == 172 && b >= 16 && b <= 31) ||
+      (a == 100 && b >= 64 && b <= 127) ||
+      (a == 169 && b == 254);
+}
 
 class RouterConfig {
   final String host;
@@ -13,7 +30,10 @@ class RouterConfig {
     required this.password,
   });
 
-  bool get isComplete => host.trim().isNotEmpty && username.trim().isNotEmpty;
+  bool get isComplete =>
+      isPrivateIpv4(host.trim()) &&
+      username.trim().isNotEmpty &&
+      password.isNotEmpty;
 }
 
 class AppSettings {
@@ -36,7 +56,7 @@ class AppSettings {
         router: RouterConfig(
           host: '192.168.88.1',
           port: 8728,
-          username: 'admin',
+          username: '',
           password: '',
         ),
         idleDays: 7,
@@ -45,35 +65,82 @@ class AppSettings {
 }
 
 class SettingsService {
-  static const _kHost = 'router_host';
-  static const _kPort = 'router_port';
-  static const _kUser = 'router_user';
-  static const _kPass = 'router_pass';
+  static const _routerKey = 'router_config_secure_v1';
+  static const _legacyHostKey = 'router_host';
+  static const _legacyPortKey = 'router_port';
+  static const _legacyUserKey = 'router_user';
+  static const _legacyPassKey = 'router_pass';
   static const _kIdle = 'idle_days';
   static const _kMinKb = 'min_activity_kb';
+  static final FlutterSecureStorage _secureStorage = FlutterSecureStorage();
 
-  static Future<AppSettings> load() async {
-    final prefs = await SharedPreferences.getInstance();
-    final d = AppSettings.defaults();
-    return AppSettings(
-      router: RouterConfig(
-        host: prefs.getString(_kHost) ?? d.router.host,
-        port: prefs.getInt(_kPort) ?? d.router.port,
-        username: prefs.getString(_kUser) ?? d.router.username,
-        password: prefs.getString(_kPass) ?? d.router.password,
-      ),
-      idleDays: prefs.getInt(_kIdle) ?? d.idleDays,
-      minActivityKb: prefs.getInt(_kMinKb) ?? d.minActivityKb,
+  static Future<RouterConfig> _loadRouter(SharedPreferences prefs) async {
+    final secureJson = await _secureStorage.read(key: _routerKey);
+    if (secureJson != null) {
+      await prefs.remove(_legacyHostKey);
+      await prefs.remove(_legacyPortKey);
+      await prefs.remove(_legacyUserKey);
+      await prefs.remove(_legacyPassKey);
+      final data = jsonDecode(secureJson) as Map<String, dynamic>;
+      return RouterConfig(
+        host: data['host'] as String? ?? '',
+        port: data['port'] as int? ?? 8728,
+        username: data['username'] as String? ?? '',
+        password: data['password'] as String? ?? '',
+      );
+    }
+
+    // One-time migration from the former plaintext preferences.
+    final legacyPassword = prefs.getString(_legacyPassKey) ?? '';
+    final router = RouterConfig(
+      host:
+          prefs.getString(_legacyHostKey) ?? AppSettings.defaults().router.host,
+      port: prefs.getInt(_legacyPortKey) ?? 8728,
+      username: prefs.getString(_legacyUserKey) ?? '',
+      password: legacyPassword,
+    );
+    if (prefs.containsKey(_legacyHostKey) ||
+        prefs.containsKey(_legacyUserKey) ||
+        prefs.containsKey(_legacyPassKey)) {
+      await _writeRouter(router);
+      await prefs.remove(_legacyHostKey);
+      await prefs.remove(_legacyPortKey);
+      await prefs.remove(_legacyUserKey);
+      await prefs.remove(_legacyPassKey);
+    }
+    return router;
+  }
+
+  static Future<void> _writeRouter(RouterConfig router) async {
+    await _secureStorage.write(
+      key: _routerKey,
+      value: jsonEncode({
+        'host': router.host.trim(),
+        'port': router.port,
+        'username': router.username.trim(),
+        'password': router.password,
+      }),
     );
   }
 
-  static Future<void> save(AppSettings s) async {
+  static Future<AppSettings> load() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kHost, s.router.host.trim());
-    await prefs.setInt(_kPort, s.router.port);
-    await prefs.setString(_kUser, s.router.username.trim());
-    await prefs.setString(_kPass, s.router.password);
-    await prefs.setInt(_kIdle, s.idleDays);
-    await prefs.setInt(_kMinKb, s.minActivityKb);
+    return AppSettings(
+      router: await _loadRouter(prefs),
+      idleDays: prefs.getInt(_kIdle) ?? AppSettings.defaults().idleDays,
+      minActivityKb:
+          prefs.getInt(_kMinKb) ?? AppSettings.defaults().minActivityKb,
+    );
+  }
+
+  static Future<void> save(AppSettings settings) async {
+    final prefs = await SharedPreferences.getInstance();
+    await _writeRouter(settings.router);
+    await prefs.remove(_legacyPassKey);
+    await prefs.remove(_legacyHostKey);
+    await prefs.remove(_legacyPortKey);
+    await prefs.remove(_legacyUserKey);
+    await prefs.setInt(_kIdle, settings.idleDays);
+    await prefs.setInt(_kMinKb, settings.minActivityKb);
   }
 }

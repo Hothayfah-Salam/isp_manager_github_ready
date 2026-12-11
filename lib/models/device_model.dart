@@ -102,7 +102,8 @@ class Device {
 
   int get daysSinceActive => _sinceActive.inDays;
 
-  bool isIdle(int thresholdDays) => _sinceActive > Duration(days: thresholdDays);
+  bool isIdle(int thresholdDays) =>
+      _sinceActive > Duration(days: thresholdDays);
 
   DateTime? get lastActive => DateTime.tryParse(lastActiveDate);
 }

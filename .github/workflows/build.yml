@@ -5,11 +5,16 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Install unzip
         run: |
@@ -18,13 +23,16 @@ jobs:
 
       - uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.50.2'
           channel: stable
 
       - run: flutter create --platforms=windows .
       - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
       - run: flutter build windows --release
 
       - uses: actions/upload-artifact@v4
         with:
-          name: isp_manager_windows
+          name: makari_soft_windows
           path: build/windows/x64/runner/Release/

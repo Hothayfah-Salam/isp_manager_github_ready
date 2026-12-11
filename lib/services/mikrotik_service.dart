@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
@@ -23,6 +24,12 @@ class _Reply {
 
 /// Minimal RouterOS API client (plain TCP, port 8728).
 class RouterOsClient {
+  static const int _maxBufferedBytes = 8 * 1024 * 1024;
+  static const int _maxWordBytes = 1024 * 1024;
+  static const int _maxSentenceBytes = 4 * 1024 * 1024;
+  static const int _maxReplyBytes = 32 * 1024 * 1024;
+  static const int _maxReplyRows = 10000;
+
   RouterOsClient(this.host, this.port,
       {this.timeout = const Duration(seconds: 8)});
 
@@ -34,6 +41,7 @@ class RouterOsClient {
   final List<int> _buf = <int>[];
   int _pos = 0;
   bool _closed = false;
+  bool _oversizeResponse = false;
   Completer<void>? _waiter;
 
   int get _available => _buf.length - _pos;
@@ -44,6 +52,13 @@ class RouterOsClient {
     socket.setOption(SocketOption.tcpNoDelay, true);
     socket.listen(
       (data) {
+        if (_available + data.length > _maxBufferedBytes) {
+          _oversizeResponse = true;
+          _closed = true;
+          _socket?.destroy();
+          _wake();
+          return;
+        }
         _buf.addAll(data);
         _wake();
       },
@@ -72,7 +87,15 @@ class RouterOsClient {
   }
 
   Future<List<int>> _readBytes(int n) async {
+    if (_oversizeResponse) {
+      throw const FormatException(
+          'RouterOS response exceeded the buffer limit');
+    }
     while (_available < n) {
+      if (_oversizeResponse) {
+        throw const FormatException(
+            'RouterOS response exceeded the buffer limit');
+      }
       if (_closed) throw const SocketException('Connection closed by router');
       final waiter = Completer<void>();
       _waiter = waiter;
@@ -101,7 +124,13 @@ class RouterOsClient {
       final v = len | 0xE0000000;
       return [(v >> 24) & 0xFF, (v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF];
     }
-    return [0xF0, (len >> 24) & 0xFF, (len >> 16) & 0xFF, (len >> 8) & 0xFF, len & 0xFF];
+    return [
+      0xF0,
+      (len >> 24) & 0xFF,
+      (len >> 16) & 0xFF,
+      (len >> 8) & 0xFF,
+      len & 0xFF
+    ];
   }
 
   Future<int> _readLength() async {
@@ -128,6 +157,9 @@ class RouterOsClient {
 
   Future<String> _readWord() async {
     final len = await _readLength();
+    if (len > _maxWordBytes) {
+      throw const FormatException('RouterOS word exceeded the size limit');
+    }
     if (len == 0) return '';
     final bytes = await _readBytes(len);
     return utf8.decode(bytes, allowMalformed: true);
@@ -135,9 +167,15 @@ class RouterOsClient {
 
   Future<List<String>> _readSentence() async {
     final words = <String>[];
+    var sentenceBytes = 0;
     while (true) {
       final w = await _readWord();
       if (w.isEmpty) break;
+      sentenceBytes += utf8.encode(w).length;
+      if (sentenceBytes > _maxSentenceBytes || words.length >= 4096) {
+        throw const FormatException(
+            'RouterOS sentence exceeded the size limit');
+      }
       words.add(w);
     }
     return words;
@@ -175,12 +213,23 @@ class RouterOsClient {
     final rows = <Map<String, String>>[];
     var done = <String, String>{};
     String? trap;
+    var replyBytes = 0;
 
     while (true) {
       final sentence = await _readSentence();
       if (sentence.isEmpty) continue;
+      replyBytes += sentence.fold<int>(
+        0,
+        (sum, word) => sum + utf8.encode(word).length,
+      );
+      if (replyBytes > _maxReplyBytes) {
+        throw const FormatException('RouterOS reply exceeded the size limit');
+      }
       final type = sentence.first;
       if (type == '!re') {
+        if (rows.length >= _maxReplyRows) {
+          throw const FormatException('RouterOS reply exceeded the row limit');
+        }
         rows.add(_parseAttrs(sentence.skip(1)));
       } else if (type == '!done') {
         done = _parseAttrs(sentence.skip(1));
@@ -241,7 +290,9 @@ class MikrotikService {
 
   Future<T> _withClient<T>(Future<T> Function(RouterOsClient c) action) async {
     if (!config.isComplete) {
-      throw const MikrotikException('يرجى ضبط إعدادات الميكروتك أولاً (من أيقونة الإعدادات).');
+      throw const MikrotikException(
+        'أدخل عنوان IPv4 داخلياً أو عبر WireGuard، واسم مستخدم وكلمة مرور لحساب API محدود الصلاحيات.',
+      );
     }
     final client = RouterOsClient(config.host.trim(), config.port);
     try {
@@ -257,7 +308,8 @@ class MikrotikService {
       throw const MikrotikException(
           'انتهت مهلة الاتصال بالميكروتك. تأكد من أنك على نفس الشبكة المحلية وأن العنوان صحيح.');
     } on FormatException {
-      throw const MikrotikException('استجابة غير مفهومة من الميكروتك. تأكد من أن المنفذ هو منفذ API (8728).');
+      throw const MikrotikException(
+          'استجابة غير مفهومة من الميكروتك. تأكد من أن المنفذ هو منفذ API (8728).');
     } finally {
       client.close();
     }
@@ -355,7 +407,8 @@ class MikrotikService {
 
     for (final d in devices) {
       if (d.id == null) continue;
-      final matches = queues.where((q) => _targetMatches(q.target, d.ipAddress));
+      final matches =
+          queues.where((q) => _targetMatches(q.target, d.ipAddress));
       if (matches.isEmpty) {
         notFound.add(d.ssid);
         continue;
