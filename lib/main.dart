@@ -17,7 +17,7 @@ class IspManagerApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'إدارة أجهزة العملاء',
+      title: 'مكاري سوفت لإدارة الشبكة',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
       locale: const Locale('ar'),
