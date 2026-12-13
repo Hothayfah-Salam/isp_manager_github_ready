@@ -2,13 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../models/device_model.dart';
 import '../services/db_helper.dart';
-import '../services/export_service.dart';
+import '../services/mikrotik_service.dart';
+import '../services/settings_service.dart';
 import '../utils/app_theme.dart';
 import '../utils/helpers.dart';
 import 'device_details_screen.dart';
-import 'device_form_screen.dart';
 
-enum _ExportChoice { allCsv, allPdf, shownCsv, shownPdf }
+enum _Filter { all, active, idle }
 
 class DevicesScreen extends StatefulWidget {
   const DevicesScreen({super.key});
@@ -19,10 +19,11 @@ class DevicesScreen extends StatefulWidget {
 
 class _DevicesScreenState extends State<DevicesScreen> {
   List<Device> _devices = [];
-  DeviceStatus? _statusFilter;
+  AppSettings _settings = AppSettings.defaults();
+  _Filter _filter = _Filter.all;
   String _query = '';
   bool _loading = true;
-  bool _exporting = false;
+  bool _syncing = false;
 
   @override
   void initState() {
@@ -31,118 +32,111 @@ class _DevicesScreenState extends State<DevicesScreen> {
   }
 
   Future<void> _load() async {
+    final settings = await SettingsService.load();
     final devices = await DbHelper.instance.getAll();
     if (!mounted) return;
     setState(() {
+      _settings = settings;
       _devices = devices;
       _loading = false;
     });
   }
 
   List<Device> get _filtered {
-    final query = _query.trim().toLowerCase();
-    return _devices.where((device) {
-      if (_statusFilter != null && device.status != _statusFilter) return false;
-      if (query.isEmpty) return true;
-      return device.modemId.toLowerCase().contains(query) ||
-          device.vlanId.toLowerCase().contains(query) ||
-          device.customerName.toLowerCase().contains(query) ||
-          device.phone.toLowerCase().contains(query) ||
-          device.location.toLowerCase().contains(query) ||
-          device.model.toLowerCase().contains(query);
+    final q = _query.trim().toLowerCase();
+    final idleDays = _settings.idleDays;
+    final list = _devices.where((d) {
+      final idle = d.isIdle(idleDays);
+      if (_filter == _Filter.active && idle) return false;
+      if (_filter == _Filter.idle && !idle) return false;
+      if (q.isEmpty) return true;
+      return d.ssid.toLowerCase().contains(q) ||
+          d.username.toLowerCase().contains(q) ||
+          d.clientPhone.toLowerCase().contains(q) ||
+          d.location.toLowerCase().contains(q) ||
+          d.ipAddress.toLowerCase().contains(q);
     }).toList();
+    if (_filter == _Filter.idle) {
+      list.sort((a, b) => b.daysSinceActive.compareTo(a.daysSinceActive));
+    }
+    return list;
   }
 
-  Future<void> _export(_ExportChoice choice) async {
-    final isAll =
-        choice == _ExportChoice.allCsv || choice == _ExportChoice.allPdf;
-    final isPdf =
-        choice == _ExportChoice.allPdf || choice == _ExportChoice.shownPdf;
-    final data = isAll ? _devices : _filtered;
-    if (data.isEmpty) {
-      showSnack(context, 'لا توجد سجلات لتصديرها', error: true);
+  Future<void> _sync() async {
+    if (_devices.isEmpty) {
+      showSnack(context, 'لا توجد أجهزة لمزامنتها. أضف جهازاً أولاً.',
+          error: true);
       return;
     }
-    setState(() => _exporting = true);
+    setState(() => _syncing = true);
     try {
-      if (isPdf) {
-        await ExportService.exportPdf(data);
-      } else {
-        await ExportService.exportCsv(data);
+      final settings = await SettingsService.load();
+      final service = MikrotikService(
+        settings.router,
+        minActivityBytes: settings.minActivityKb * 1024,
+      );
+      final summary = await service.syncDevices(_devices);
+      await _load();
+      if (!mounted) return;
+      var msg =
+          'تمت المزامنة: ${summary.activeNow} جهاز عليه استهلاك جديد، ${summary.unchanged} بدون استهلاك جديد.';
+      if (summary.notFound.isNotEmpty) {
+        msg +=
+            '\n${summary.notFound.length} جهاز غير موجود في Simple Queues: ${summary.notFound.take(5).join('، ')}${summary.notFound.length > 5 ? '…' : ''}';
       }
-    } catch (error) {
-      if (mounted) {
-        showSnack(context, 'تعذر إنشاء ملف التصدير: $error', error: true);
-      }
+      showSnack(context, msg);
+    } on MikrotikException catch (e) {
+      if (!mounted) return;
+      showSnack(context, e.message, error: true);
+    } catch (e) {
+      if (!mounted) return;
+      showSnack(context, 'حدث خطأ غير متوقع: $e', error: true);
     } finally {
-      if (mounted) setState(() => _exporting = false);
+      if (mounted) setState(() => _syncing = false);
     }
   }
 
-  Future<void> _openDetails(Device device) async {
+  Future<void> _openDetails(Device d) async {
     await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => DeviceDetailsScreen(device: device)),
+      MaterialPageRoute(builder: (_) => DeviceDetailsScreen(device: d)),
     );
-    await _load();
-  }
-
-  Future<void> _add() async {
-    await Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (_) => const DeviceFormScreen()),
-    );
-    await _load();
+    _load();
   }
 
   @override
   Widget build(BuildContext context) {
+    final wide = MediaQuery.of(context).size.width >= 700;
     final items = _filtered;
+    final idleCount =
+        _devices.where((d) => d.isIdle(_settings.idleDays)).length;
+
+    final Widget syncAction = _syncing
+        ? const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16),
+            child: Center(
+              child: SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2.5),
+              ),
+            ),
+          )
+        : (wide
+            ? TextButton.icon(
+                onPressed: _sync,
+                icon: const Icon(Icons.sync),
+                label: const Text('تحديث الاستهلاك من الميكروتك'),
+              )
+            : IconButton(
+                tooltip: 'تحديث الاستهلاك من الميكروتك',
+                icon: const Icon(Icons.sync),
+                onPressed: _sync,
+              ));
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('سجل الأجهزة'),
-        actions: [
-          if (_exporting)
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 18),
-              child: Center(
-                child: SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              ),
-            )
-          else
-            PopupMenuButton<_ExportChoice>(
-              tooltip: 'تصدير السجلات',
-              icon: const Icon(Icons.ios_share),
-              onSelected: _export,
-              itemBuilder: (context) => const [
-                PopupMenuItem(
-                  value: _ExportChoice.allCsv,
-                  child: Text('كل قاعدة البيانات — CSV / Excel'),
-                ),
-                PopupMenuItem(
-                  value: _ExportChoice.allPdf,
-                  child: Text('كل قاعدة البيانات — PDF للطباعة'),
-                ),
-                PopupMenuDivider(),
-                PopupMenuItem(
-                  value: _ExportChoice.shownCsv,
-                  child: Text('نتائج البحث الحالية — CSV / Excel'),
-                ),
-                PopupMenuItem(
-                  value: _ExportChoice.shownPdf,
-                  child: Text('نتائج البحث الحالية — PDF'),
-                ),
-              ],
-            ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _add,
-        icon: const Icon(Icons.add),
-        label: const Text('إضافة جهاز'),
+        title: const Text('عرض الأجهزة'),
+        actions: [syncAction, const SizedBox(width: 8)],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
@@ -153,9 +147,9 @@ class _DevicesScreenState extends State<DevicesScreen> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                     child: TextField(
-                      onChanged: (value) => setState(() => _query = value),
+                      onChanged: (v) => setState(() => _query = v),
                       decoration: fieldDecoration(
-                        'بحث بمعرّف المودم أو VLAN أو اسم العميل أو الموقع',
+                        'بحث بالاسم أو المستخدم أو الهاتف أو الموقع أو IP',
                         icon: Icons.search,
                       ),
                     ),
@@ -168,12 +162,11 @@ class _DevicesScreenState extends State<DevicesScreen> {
                         spacing: 8,
                         runSpacing: 4,
                         children: [
-                          _chip('الكل (${_devices.length})', null),
-                          for (final status in DeviceStatus.values)
-                            _chip(
-                              '${statusText(status)} (${_devices.where((d) => d.status == status).length})',
-                              status,
-                            ),
+                          _chip('الكل (${_devices.length})', _Filter.all),
+                          _chip('نشط (${_devices.length - idleCount})',
+                              _Filter.active),
+                          _chip(
+                              'خامل - اسحب المودم ($idleCount)', _Filter.idle),
                         ],
                       ),
                     ),
@@ -181,33 +174,26 @@ class _DevicesScreenState extends State<DevicesScreen> {
                   const SizedBox(height: 8),
                   Expanded(
                     child: items.isEmpty
-                        ? ListView(
-                            physics: const AlwaysScrollableScrollPhysics(),
-                            children: const [
-                              SizedBox(height: 130),
-                              Center(
-                                child: Text(
-                                  'لا توجد أجهزة مطابقة',
-                                  style: TextStyle(color: AppColors.muted),
-                                ),
-                              ),
-                            ],
+                        ? const Center(
+                            child: Text('لا توجد أجهزة مطابقة',
+                                style: TextStyle(color: AppColors.muted)),
                           )
                         : RefreshIndicator(
                             onRefresh: _load,
                             child: GridView.builder(
-                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                               gridDelegate:
                                   const SliverGridDelegateWithMaxCrossAxisExtent(
                                 maxCrossAxisExtent: 460,
-                                mainAxisExtent: 246,
+                                mainAxisExtent: 200,
                                 crossAxisSpacing: 12,
                                 mainAxisSpacing: 12,
                               ),
                               itemCount: items.length,
-                              itemBuilder: (context, index) => _DeviceCard(
-                                device: items[index],
-                                onTap: () => _openDetails(items[index]),
+                              itemBuilder: (context, i) => _DeviceCard(
+                                device: items[i],
+                                idleDays: _settings.idleDays,
+                                onTap: () => _openDetails(items[i]),
                               ),
                             ),
                           ),
@@ -218,37 +204,43 @@ class _DevicesScreenState extends State<DevicesScreen> {
     );
   }
 
-  Widget _chip(String label, DeviceStatus? status) {
+  Widget _chip(String label, _Filter f) {
     return ChoiceChip(
       label: Text(label),
-      selected: _statusFilter == status,
-      onSelected: (_) => setState(() => _statusFilter = status),
-      selectedColor: status == null
-          ? AppColors.blue.withValues(alpha: 0.35)
-          : statusColor(status).withValues(alpha: 0.28),
+      selected: _filter == f,
+      onSelected: (_) => setState(() => _filter = f),
+      selectedColor: AppColors.blue.withValues(alpha: 0.35),
       backgroundColor: AppColors.card,
-      side: BorderSide(
-        color: status == null ? AppColors.border : statusColor(status),
-      ),
+      side: const BorderSide(color: AppColors.border),
     );
   }
 }
 
 class _DeviceCard extends StatelessWidget {
   final Device device;
+  final int idleDays;
   final VoidCallback onTap;
 
-  const _DeviceCard({required this.device, required this.onTap});
+  const _DeviceCard({
+    required this.device,
+    required this.idleDays,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final color = statusColor(device.status);
+    final color = statusColor(device, idleDays);
+    final idle = device.isIdle(idleDays);
+
     return Material(
       color: AppColors.card,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: color.withValues(alpha: 0.65)),
+        side: BorderSide(
+          color: idle ? color.withValues(alpha: 0.8) : AppColors.border,
+          width: idle ? 1.6 : 1,
+        ),
       ),
       child: InkWell(
         onTap: onTap,
@@ -259,30 +251,24 @@ class _DeviceCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Icon(deviceIcon(device.model), color: AppColors.cyan),
+                  Icon(deviceIcon(device.deviceType), color: AppColors.cyan),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      device.customerName,
+                      device.ssid,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                           fontSize: 17, fontWeight: FontWeight.bold),
                     ),
                   ),
-                  StatusBadge(text: statusText(device.status), color: color),
                 ],
               ),
               const SizedBox(height: 10),
-              _row(Icons.router, 'المودم: ${device.modemId}', ltr: true),
-              _row(Icons.account_tree, 'VLAN: ${device.vlanId}', ltr: true),
-              _row(Icons.category, 'الموديل: ${device.model}'),
-              _row(Icons.location_on, 'الموقع: ${device.location}'),
-              _row(Icons.phone, 'الهاتف: ${device.phone}', ltr: true),
+              _row(Icons.phone, device.clientPhone, ltr: true),
+              _row(Icons.lan, device.ipAddress, ltr: true),
+              _row(Icons.schedule, lastActivityText(device)),
               const Spacer(),
-              Text(
-                'اضغط لعرض التفاصيل والتعديل',
-                style: TextStyle(color: color, fontSize: 12),
-              ),
+              StatusBadge(text: statusText(device, idleDays), color: color),
             ],
           ),
         ),
@@ -299,8 +285,7 @@ class _DeviceCard extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              text.isEmpty ? '-' : text,
-              maxLines: 1,
+              text,
               overflow: TextOverflow.ellipsis,
               textDirection: ltr ? TextDirection.ltr : null,
               textAlign: TextAlign.start,

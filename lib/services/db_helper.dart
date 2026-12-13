@@ -24,8 +24,6 @@ class DbHelper {
     'installDate',
     'lastBytesTotal',
     'lastActiveDate',
-    'status',
-    'notes',
   ];
   static Database? _db;
 
@@ -44,7 +42,7 @@ class DbHelper {
     final path = p.join(dir.path, 'isp_devices.db');
     return openDatabase(
       path,
-      version: 3,
+      version: 2,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE $_table (
@@ -59,18 +57,13 @@ class DbHelper {
             deviceType TEXT NOT NULL,
             installDate TEXT NOT NULL,
             lastBytesTotal INTEGER NOT NULL DEFAULT 0,
-            lastActiveDate TEXT NOT NULL,
-            status TEXT NOT NULL,
-            notes TEXT NOT NULL DEFAULT ''
+            lastActiveDate TEXT NOT NULL
           )
         ''');
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
           await _encryptLegacyRows(db);
-        }
-        if (oldVersion < 3) {
-          await _migrateToManualStatus(db);
         }
       },
     );
@@ -80,7 +73,7 @@ class DbHelper {
     final rows = await db.query(_table);
     for (final row in rows) {
       final values = <String, Object?>{};
-      for (final field in _encryptedFields.take(11)) {
+      for (final field in _encryptedFields) {
         final raw = row[field];
         if (raw == null) continue;
         final text = raw.toString();
@@ -100,37 +93,12 @@ class DbHelper {
     await db.execute('DROP INDEX IF EXISTS idx_devices_ip');
   }
 
-  Future<void> _migrateToManualStatus(Database db) async {
-    await db.execute(
-        'ALTER TABLE $_table ADD COLUMN status TEXT NOT NULL DEFAULT \'monitoring\'');
-    await db.execute(
-        'ALTER TABLE $_table ADD COLUMN notes TEXT NOT NULL DEFAULT \'\'');
-    final rows = await db.query(_table, columns: ['id']);
-    for (final row in rows) {
-      await db.update(
-        _table,
-        {
-          'status': await CredentialVault.encrypt(DeviceStatus.monitoring.name),
-          'notes': await CredentialVault.encrypt(''),
-          // This release no longer connects to network devices or shows traffic.
-          'password': await CredentialVault.encrypt(''),
-          'ipAddress': await CredentialVault.encrypt(''),
-          'lastBytesTotal': await CredentialVault.encrypt('0'),
-          'lastActiveDate': await CredentialVault.encrypt(''),
-        },
-        where: 'id = ?',
-        whereArgs: [row['id']],
-      );
-    }
-  }
-
   Future<Map<String, Object?>> _encryptedMap(Device device) async {
     final values = Map<String, Object?>.from(device.toMap());
     for (final field in _encryptedFields) {
       final raw = values[field];
-      if (raw != null) {
+      if (raw != null)
         values[field] = await CredentialVault.encrypt(raw.toString());
-      }
     }
     return values;
   }
@@ -142,20 +110,22 @@ class DbHelper {
       if (raw == null) continue;
       values[field] = await CredentialVault.decrypt(raw.toString());
     }
+    values['lastBytesTotal'] =
+        int.tryParse((values['lastBytesTotal'] ?? '0').toString()) ?? 0;
     return Device.fromMap(values);
   }
 
-  Future<int> insert(Device device) async {
+  Future<int> insert(Device d) async {
     final db = await database;
-    final map = await _encryptedMap(device);
+    final map = await _encryptedMap(d);
     map.remove('id');
     return db.insert(_table, map);
   }
 
-  Future<int> update(Device device) async {
+  Future<int> update(Device d) async {
     final db = await database;
-    return db.update(_table, await _encryptedMap(device),
-        where: 'id = ?', whereArgs: [device.id]);
+    return db.update(_table, await _encryptedMap(d),
+        where: 'id = ?', whereArgs: [d.id]);
   }
 
   Future<int> delete(int id) async {
@@ -170,8 +140,8 @@ class DbHelper {
     for (final row in rows) {
       devices.add(await _decryptRow(row));
     }
-    devices.sort(
-        (a, b) => a.modemId.toLowerCase().compareTo(b.modemId.toLowerCase()));
+    devices
+        .sort((a, b) => a.ssid.toLowerCase().compareTo(b.ssid.toLowerCase()));
     return devices;
   }
 
@@ -180,5 +150,18 @@ class DbHelper {
     final rows =
         await db.query(_table, where: 'id = ?', whereArgs: [id], limit: 1);
     return rows.isEmpty ? null : _decryptRow(rows.first);
+  }
+
+  /// Updates encrypted traffic counters. [lastActiveDate] is only touched when non-null.
+  Future<void> updateTraffic(int id, int bytes,
+      {String? lastActiveDate}) async {
+    final db = await database;
+    final values = <String, Object?>{
+      'lastBytesTotal': await CredentialVault.encrypt(bytes.toString()),
+    };
+    if (lastActiveDate != null) {
+      values['lastActiveDate'] = await CredentialVault.encrypt(lastActiveDate);
+    }
+    await db.update(_table, values, where: 'id = ?', whereArgs: [id]);
   }
 }

@@ -14,16 +14,21 @@ class DeviceFormScreen extends StatefulWidget {
 }
 
 class _DeviceFormScreenState extends State<DeviceFormScreen> {
+  static const _types = ['راوتر', 'سويتش', 'نقطة وصول', 'نانو/لاقط'];
+  static final _ipRegex =
+      RegExp(r'^((25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(25[0-5]|2[0-4]\d|1?\d?\d)$');
+
   final _formKey = GlobalKey<FormState>();
-  late final TextEditingController _modemId;
+  late final TextEditingController _ssid;
   late final TextEditingController _vlan;
-  late final TextEditingController _customer;
-  late final TextEditingController _phone;
+  late final TextEditingController _ip;
+  late final TextEditingController _user;
+  late final TextEditingController _pass;
   late final TextEditingController _location;
-  late final TextEditingController _model;
-  late final TextEditingController _notes;
+  late final TextEditingController _phone;
+  late String _type;
   late DateTime _installDate;
-  late DeviceStatus _status;
+  bool _obscure = true;
   bool _saving = false;
 
   bool get _isEdit => widget.device != null;
@@ -31,37 +36,28 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
   @override
   void initState() {
     super.initState();
-    final device = widget.device;
-    _modemId = TextEditingController(text: device?.modemId ?? '');
-    _vlan = TextEditingController(text: device?.vlanId ?? '');
-    _customer = TextEditingController(text: device?.customerName ?? '');
-    _phone = TextEditingController(text: device?.phone ?? '');
-    _location = TextEditingController(text: device?.location ?? '');
-    _model = TextEditingController(text: device?.model ?? '');
-    _notes = TextEditingController(text: device?.notes ?? '');
-    _installDate =
-        DateTime.tryParse(device?.installDate ?? '') ?? DateTime.now();
-    _status = device?.status ?? DeviceStatus.monitoring;
+    final d = widget.device;
+    _ssid = TextEditingController(text: d?.ssid ?? '');
+    _vlan = TextEditingController(text: d?.vlanId ?? '');
+    _ip = TextEditingController(text: d?.ipAddress ?? '');
+    _user = TextEditingController(text: d?.username ?? '');
+    _pass = TextEditingController(text: d?.password ?? '');
+    _location = TextEditingController(text: d?.location ?? '');
+    _phone = TextEditingController(text: d?.clientPhone ?? '');
+    _type = d?.deviceType ?? _types.first;
+    _installDate = DateTime.tryParse(d?.installDate ?? '') ?? DateTime.now();
   }
 
   @override
   void dispose() {
-    for (final controller in [
-      _modemId,
-      _vlan,
-      _customer,
-      _phone,
-      _location,
-      _model,
-      _notes,
-    ]) {
-      controller.dispose();
+    for (final c in [_ssid, _vlan, _ip, _user, _pass, _location, _phone]) {
+      c.dispose();
     }
     super.dispose();
   }
 
-  String? _required(String? value, String label) =>
-      value == null || value.trim().isEmpty ? 'الرجاء إدخال $label' : null;
+  String? _required(String? v, String label) =>
+      (v == null || v.trim().isEmpty) ? 'الرجاء إدخال $label' : null;
 
   Future<void> _pickDate() async {
     final picked = await showDatePicker(
@@ -80,15 +76,18 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
       final old = widget.device;
       final device = Device(
         id: old?.id,
-        modemId: _modemId.text.trim(),
+        ssid: _ssid.text.trim(),
         vlanId: _vlan.text.trim(),
-        customerName: _customer.text.trim(),
-        phone: _phone.text.trim(),
+        ipAddress: _ip.text.trim(),
+        username: _user.text.trim(),
+        password: _pass.text,
         location: _location.text.trim(),
-        model: _model.text.trim(),
+        clientPhone: _phone.text.trim(),
+        deviceType: _type,
         installDate: formatDate(_installDate),
-        status: _status,
-        notes: _notes.text.trim(),
+        lastBytesTotal: old?.lastBytesTotal ?? 0,
+        // New devices start their "idle clock" from the moment they are added.
+        lastActiveDate: old?.lastActiveDate ?? DateTime.now().toIso8601String(),
       );
       if (old == null) {
         await DbHelper.instance.insert(device);
@@ -97,82 +96,109 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
       }
       if (!mounted) return;
       Navigator.of(context).pop(true);
-    } catch (error) {
+    } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
-      showSnack(context, 'تعذر حفظ الجهاز: $error', error: true);
+      showSnack(context, 'تعذر حفظ الجهاز: $e', error: true);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final types = _types.contains(_type) ? _types : [..._types, _type];
+
     final fields = <Widget>[
       TextFormField(
-        controller: _modemId,
-        textDirection: TextDirection.ltr,
+        controller: _ssid,
         decoration:
-            fieldDecoration('رقم / معرّف المودم أو الجهاز', icon: Icons.router),
-        validator: (value) => _required(value, 'معرّف الجهاز'),
+            fieldDecoration('اسم الجهاز / الشبكة (SSID)', icon: Icons.wifi),
+        validator: (v) => _required(v, 'اسم الجهاز'),
+      ),
+      TextFormField(
+        controller: _phone,
+        keyboardType: TextInputType.phone,
+        textDirection: TextDirection.ltr,
+        decoration: fieldDecoration('رقم هاتف العميل', icon: Icons.phone),
+        validator: (v) {
+          final r = _required(v, 'رقم الهاتف');
+          if (r != null) return r;
+          if (!RegExp(r'^[+\d\s-]{6,}$').hasMatch(v!.trim())) {
+            return 'رقم هاتف غير صالح';
+          }
+          return null;
+        },
+      ),
+      TextFormField(
+        controller: _ip,
+        keyboardType: TextInputType.number,
+        textDirection: TextDirection.ltr,
+        decoration: fieldDecoration('عنوان IP الثابت',
+            icon: Icons.lan, hint: '192.168.88.10'),
+        validator: (v) {
+          final r = _required(v, 'عنوان IP');
+          if (r != null) return r;
+          if (!_ipRegex.hasMatch(v!.trim())) return 'عنوان IP غير صالح';
+          return null;
+        },
       ),
       TextFormField(
         controller: _vlan,
         keyboardType: TextInputType.number,
         textDirection: TextDirection.ltr,
         decoration: fieldDecoration('رقم VLAN', icon: Icons.account_tree),
-        validator: (value) {
-          final error = _required(value, 'رقم VLAN');
-          if (error != null) return error;
-          final number = int.tryParse(value!.trim());
-          if (number == null || number < 1 || number > 4094) {
+        validator: (v) {
+          final r = _required(v, 'رقم VLAN');
+          if (r != null) return r;
+          final n = int.tryParse(v!.trim());
+          if (n == null || n < 1 || n > 4094)
             return 'VLAN يجب أن يكون بين 1 و 4094';
-          }
           return null;
         },
       ),
       TextFormField(
-        controller: _customer,
-        decoration: fieldDecoration('اسم العميل', icon: Icons.person),
-        validator: (value) => _required(value, 'اسم العميل'),
+        controller: _user,
+        textDirection: TextDirection.ltr,
+        decoration: fieldDecoration('اسم مستخدم الجهاز', icon: Icons.person),
+        validator: (v) => _required(v, 'اسم المستخدم'),
       ),
       TextFormField(
-        controller: _phone,
-        keyboardType: TextInputType.phone,
+        controller: _pass,
+        obscureText: _obscure,
         textDirection: TextDirection.ltr,
-        decoration: fieldDecoration('رقم الهاتف (اختياري)', icon: Icons.phone),
+        decoration: fieldDecoration(
+          'كلمة مرور الجهاز',
+          icon: Icons.lock,
+          suffix: IconButton(
+            icon: Icon(_obscure ? Icons.visibility : Icons.visibility_off),
+            onPressed: () => setState(() => _obscure = !_obscure),
+          ),
+        ),
+        validator: (v) =>
+            (v == null || v.isEmpty) ? 'الرجاء إدخال كلمة المرور' : null,
       ),
       TextFormField(
         controller: _location,
         decoration:
-            fieldDecoration('مكان / قطاع التركيب', icon: Icons.location_on),
-        validator: (value) => _required(value, 'مكان التركيب'),
+            fieldDecoration('موقع التركيب / العنوان', icon: Icons.location_on),
+        validator: (v) => _required(v, 'الموقع'),
       ),
-      TextFormField(
-        controller: _model,
-        decoration: fieldDecoration('نوع / موديل الجهاز',
-            icon: Icons.category, hint: 'أدخل أي موديل تريده'),
-        validator: (value) => _required(value, 'نوع أو موديل الجهاز'),
-      ),
-      DropdownButtonFormField<DeviceStatus>(
-        initialValue: _status,
-        decoration: fieldDecoration('حالة الجهاز — اختيار يدوي',
-            icon: Icons.fact_check),
+      DropdownButtonFormField<String>(
+        // ignore: deprecated_member_use
+        value: _type,
+        decoration: fieldDecoration('نوع الجهاز', icon: Icons.category),
         dropdownColor: AppColors.card,
-        items: DeviceStatus.values.map((status) {
-          return DropdownMenuItem(
-            value: status,
-            child: Text(statusText(status)),
-          );
-        }).toList(),
-        onChanged: (status) {
-          if (status != null) setState(() => _status = status);
-        },
+        items: types
+            .map((t) => DropdownMenuItem(value: t, child: Text(t)))
+            .toList(),
+        onChanged: (v) => setState(() => _type = v ?? _type),
       ),
-      TextFormField(
-        controller: _notes,
-        minLines: 2,
-        maxLines: 4,
-        decoration:
-            fieldDecoration('ملاحظات إضافية (اختياري)', icon: Icons.notes),
+      InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: _pickDate,
+        child: InputDecorator(
+          decoration: fieldDecoration('تاريخ التركيب', icon: Icons.event),
+          child: Text(formatDate(_installDate)),
+        ),
       ),
     ];
 
@@ -184,49 +210,19 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
           maxWidth: 900,
           child: Form(
             key: _formKey,
-            child: LayoutBuilder(builder: (context, constraints) {
+            child: LayoutBuilder(builder: (context, c) {
               const gap = 16.0;
-              final twoColumns = constraints.maxWidth >= 720;
-              final fieldWidth = twoColumns
-                  ? (constraints.maxWidth - gap) / 2
-                  : constraints.maxWidth;
+              final twoCols = c.maxWidth >= 720;
+              final w = twoCols ? (c.maxWidth - gap) / 2 : c.maxWidth;
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
-                    'سجّل بيانات الجهاز يدويًا. لا يجري التطبيق اتصالًا بالشبكة أو بالراوتر.',
-                    style: TextStyle(color: AppColors.muted),
-                  ),
-                  const SizedBox(height: 16),
                   Wrap(
                     spacing: gap,
                     runSpacing: gap,
                     children: [
-                      for (var index = 0; index < fields.length; index++)
-                        SizedBox(
-                          width: index == 6 || index == 7
-                              ? constraints.maxWidth
-                              : fieldWidth,
-                          child: fields[index],
-                        ),
-                      SizedBox(
-                        width: constraints.maxWidth,
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(12),
-                          onTap: _pickDate,
-                          child: InputDecorator(
-                            decoration: fieldDecoration('تاريخ التسجيل',
-                                icon: Icons.event),
-                            child: Text(formatDate(_installDate)),
-                          ),
-                        ),
-                      ),
+                      for (final f in fields) SizedBox(width: w, child: f),
                     ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    statusDescription(_status),
-                    style: TextStyle(color: statusColor(_status), fontSize: 12),
                   ),
                   const SizedBox(height: 24),
                   SizedBox(

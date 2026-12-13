@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../models/device_model.dart';
 import '../services/db_helper.dart';
+import '../services/settings_service.dart';
 import '../utils/app_theme.dart';
 import '../utils/helpers.dart';
 import 'device_form_screen.dart';
@@ -17,27 +18,33 @@ class DeviceDetailsScreen extends StatefulWidget {
 
 class _DeviceDetailsScreenState extends State<DeviceDetailsScreen> {
   late Device _device;
+  int _idleDays = 7;
+  bool _showPassword = false;
 
   @override
   void initState() {
     super.initState();
     _device = widget.device;
+    _loadSettings();
+  }
+
+  Future<void> _loadSettings() async {
+    final s = await SettingsService.load();
+    if (!mounted) return;
+    setState(() => _idleDays = s.idleDays);
   }
 
   Future<void> _reload() async {
-    final id = _device.id;
-    if (id == null) return;
-    final device = await DbHelper.instance.getById(id);
+    final d = await DbHelper.instance.getById(_device.id!);
     if (!mounted) return;
-    if (device == null) {
+    if (d == null) {
       Navigator.of(context).pop();
       return;
     }
-    setState(() => _device = device);
+    setState(() => _device = d);
   }
 
   Future<void> _copy(String label, String value) async {
-    if (value.isEmpty) return;
     await Clipboard.setData(ClipboardData(text: value));
     if (!mounted) return;
     showSnack(context, 'تم نسخ $label');
@@ -51,25 +58,25 @@ class _DeviceDetailsScreenState extends State<DeviceDetailsScreen> {
   }
 
   Future<void> _delete() async {
-    final accepted = await showDialog<bool>(
+    final ok = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (ctx) => AlertDialog(
         title: const Text('حذف الجهاز'),
-        content: Text('هل تريد حذف "${_device.modemId}" نهائياً؟'),
+        content: Text('هل تريد حذف "${_device.ssid}" نهائياً؟'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
+            onPressed: () => Navigator.of(ctx).pop(false),
             child: const Text('إلغاء'),
           ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: AppColors.red),
-            onPressed: () => Navigator.of(context).pop(true),
+            onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text('حذف'),
           ),
         ],
       ),
     );
-    if (accepted != true || _device.id == null) return;
+    if (ok != true) return;
     await DbHelper.instance.delete(_device.id!);
     if (!mounted) return;
     Navigator.of(context).pop(true);
@@ -77,80 +84,114 @@ class _DeviceDetailsScreenState extends State<DeviceDetailsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final device = _device;
-    final color = statusColor(device.status);
+    final d = _device;
+    final color = statusColor(d, _idleDays);
+    final last = d.lastActive;
+
+    final infoCard = AppCard(
+      child: Column(
+        children: [
+          _InfoTile(
+            icon: Icons.lan,
+            label: 'عنوان IP',
+            value: d.ipAddress,
+            ltr: true,
+            onCopy: () => _copy('عنوان IP', d.ipAddress),
+          ),
+          _InfoTile(
+            icon: Icons.person,
+            label: 'اسم المستخدم',
+            value: d.username,
+            ltr: true,
+            onCopy: () => _copy('اسم المستخدم', d.username),
+          ),
+          _InfoTile(
+            icon: Icons.lock,
+            label: 'كلمة المرور',
+            value: _showPassword ? d.password : '••••••••',
+            ltr: true,
+            trailing: IconButton(
+              tooltip: _showPassword ? 'إخفاء' : 'إظهار',
+              icon:
+                  Icon(_showPassword ? Icons.visibility_off : Icons.visibility),
+              onPressed: () => setState(() => _showPassword = !_showPassword),
+            ),
+          ),
+          _InfoTile(
+              icon: Icons.account_tree,
+              label: 'VLAN',
+              value: d.vlanId,
+              ltr: true),
+          _InfoTile(
+              icon: Icons.phone,
+              label: 'هاتف العميل',
+              value: d.clientPhone,
+              ltr: true),
+          _InfoTile(
+              icon: Icons.location_on, label: 'الموقع', value: d.location),
+          _InfoTile(
+              icon: Icons.category, label: 'نوع الجهاز', value: d.deviceType),
+          _InfoTile(
+              icon: Icons.event, label: 'تاريخ التركيب', value: d.installDate),
+        ],
+      ),
+    );
+
+    final trafficCard = AppCard(
+      borderColor: color.withValues(alpha: 0.5),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'إحصائيات الميكروتك',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 12),
+          _InfoTile(
+            icon: Icons.data_usage,
+            label: 'آخر استهلاك مسجّل',
+            value: formatBytes(d.lastBytesTotal),
+          ),
+          _InfoTile(
+            icon: Icons.update,
+            label: 'آخر نشاط فعلي',
+            value: last == null ? 'غير معروف' : formatDateTime(last),
+          ),
+          _InfoTile(
+            icon: Icons.schedule,
+            label: 'منذ آخر نشاط',
+            value: '${d.daysSinceActive} يوم',
+          ),
+          const SizedBox(height: 8),
+          StatusBadge(text: statusText(d, _idleDays), color: color),
+        ],
+      ),
+    );
+
     return Scaffold(
-      appBar: AppBar(title: Text(device.modemId)),
+      appBar: AppBar(title: Text(d.ssid)),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Centered(
-          maxWidth: 800,
+          maxWidth: 1000,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              AppCard(
-                borderColor: color.withValues(alpha: 0.6),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: StatusBadge(
-                        text: statusText(device.status),
-                        color: color,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Center(
-                      child: Text(statusDescription(device.status),
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(color: AppColors.muted)),
-                    ),
-                    const Divider(height: 28),
-                    _InfoTile(
-                      icon: Icons.router,
-                      label: 'رقم / معرّف المودم',
-                      value: device.modemId,
-                      ltr: true,
-                      onCopy: () => _copy('معرّف المودم', device.modemId),
-                    ),
-                    _InfoTile(
-                      icon: Icons.account_tree,
-                      label: 'رقم VLAN',
-                      value: device.vlanId,
-                      ltr: true,
-                      onCopy: () => _copy('VLAN', device.vlanId),
-                    ),
-                    _InfoTile(
-                        icon: Icons.person,
-                        label: 'اسم العميل',
-                        value: device.customerName),
-                    _InfoTile(
-                      icon: Icons.phone,
-                      label: 'رقم الهاتف',
-                      value: device.phone,
-                      ltr: true,
-                      onCopy: () => _copy('الهاتف', device.phone),
-                    ),
-                    _InfoTile(
-                        icon: Icons.location_on,
-                        label: 'موقع / قطاع التركيب',
-                        value: device.location),
-                    _InfoTile(
-                        icon: Icons.category,
-                        label: 'نوع / موديل الجهاز',
-                        value: device.model),
-                    _InfoTile(
-                        icon: Icons.event,
-                        label: 'تاريخ التسجيل',
-                        value: device.installDate),
-                    if (device.notes.isNotEmpty)
-                      _InfoTile(
-                          icon: Icons.notes,
-                          label: 'ملاحظات',
-                          value: device.notes),
-                  ],
-                ),
-              ),
+              LayoutBuilder(builder: (context, c) {
+                if (c.maxWidth >= 800) {
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(flex: 3, child: infoCard),
+                      const SizedBox(width: 16),
+                      Expanded(flex: 2, child: trafficCard),
+                    ],
+                  );
+                }
+                return Column(
+                  children: [trafficCard, const SizedBox(height: 16), infoCard],
+                );
+              }),
               const SizedBox(height: 20),
               Row(
                 children: [
@@ -188,6 +229,7 @@ class _InfoTile extends StatelessWidget {
   final String label;
   final String value;
   final bool ltr;
+  final Widget? trailing;
   final VoidCallback? onCopy;
 
   const _InfoTile({
@@ -195,6 +237,7 @@ class _InfoTile extends StatelessWidget {
     required this.label,
     required this.value,
     this.ltr = false,
+    this.trailing,
     this.onCopy,
   });
 
@@ -223,6 +266,7 @@ class _InfoTile extends StatelessWidget {
               ],
             ),
           ),
+          if (trailing != null) trailing!,
           if (onCopy != null)
             IconButton(
               tooltip: 'نسخ',

@@ -40,6 +40,14 @@ jobs:
           manifest = Path('android/app/src/main/AndroidManifest.xml')
           tree = ET.parse(manifest)
           root = tree.getroot()
+          if not any(
+              item.tag == 'uses-permission'
+              and item.get(f'{{{android_ns}}}name') == 'android.permission.INTERNET'
+              for item in root
+          ):
+              root.insert(0, ET.Element('uses-permission', {
+                  f'{{{android_ns}}}name': 'android.permission.INTERNET'
+              }))
           application = root.find('application')
           if application is None:
               raise SystemExit('Android manifest has no application element')

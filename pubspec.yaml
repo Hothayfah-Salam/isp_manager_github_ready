@@ -1,5 +1,5 @@
 name: isp_manager
-description: Manage customer network devices manually with local storage and reports.
+description: Manage ISP client devices and detect idle clients via MikroTik RouterOS API.
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -20,9 +20,6 @@ dependencies:
   crypto: ^3.0.3
   cryptography: ^2.9.0
   flutter_secure_storage: ^11.2.0
-  pdf: ^3.13.1
-  printing: ^5.15.1
-  share_plus: ^13.3.1
 
 dev_dependencies:
   flutter_test:
@@ -31,6 +28,3 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-  assets:
-    - assets/fonts/NotoNaskhArabic-Regular.ttf
-    - assets/fonts/DejaVuSans.ttf

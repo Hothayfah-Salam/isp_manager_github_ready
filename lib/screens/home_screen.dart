@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../models/device_model.dart';
 import '../services/db_helper.dart';
+import '../services/settings_service.dart';
 import '../utils/app_theme.dart';
 import '../utils/helpers.dart';
 import 'device_form_screen.dart';
 import 'devices_screen.dart';
+import 'settings_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -16,6 +18,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   List<Device> _devices = [];
+  int _idleDays = 7;
   bool _loading = true;
 
   @override
@@ -25,23 +28,38 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _load() async {
+    final settings = await SettingsService.load();
     final devices = await DbHelper.instance.getAll();
     if (!mounted) return;
     setState(() {
       _devices = devices;
+      _idleDays = settings.idleDays;
       _loading = false;
     });
   }
 
   Future<void> _open(Widget screen) async {
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
-    await _load();
+    _load();
   }
 
   @override
   Widget build(BuildContext context) {
+    final total = _devices.length;
+    final idle = _devices.where((d) => d.isIdle(_idleDays)).length;
+    final active = total - idle;
+
     return Scaffold(
-      appBar: AppBar(title: const Text('مكاري سوفت لإدارة الشبكة')),
+      appBar: AppBar(
+        title: const Text('مكاري سوفت لإدارة الشبكة'),
+        actions: [
+          IconButton(
+            tooltip: 'إعدادات الميكروتك',
+            icon: const Icon(Icons.settings),
+            onPressed: () => _open(const SettingsScreen()),
+          ),
+        ],
+      ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
@@ -54,60 +72,47 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      LayoutBuilder(builder: (context, constraints) {
-                        final columns = constraints.maxWidth >= 700 ? 3 : 2;
-                        final width =
-                            (constraints.maxWidth - 12 * (columns - 1)) /
-                                columns;
-                        final counts = <(String, int, Color, String)>[
-                          (
-                            'إجمالي الأجهزة',
-                            _devices.length,
-                            AppColors.cyan,
-                            'all'
+                      Row(
+                        children: [
+                          _StatCard(
+                            emoji: '📦',
+                            label: 'إجمالي الأجهزة',
+                            value: total,
+                            color: AppColors.cyan,
                           ),
-                          for (final status in DeviceStatus.values)
-                            (
-                              statusText(status),
-                              _devices.where((d) => d.status == status).length,
-                              statusColor(status),
-                              status.name,
-                            ),
-                        ];
-                        return Wrap(
-                          spacing: 12,
-                          runSpacing: 12,
-                          children: [
-                            for (final item in counts)
-                              SizedBox(
-                                width: width,
-                                child: _StatCard(
-                                  label: item.$1,
-                                  value: item.$2,
-                                  color: item.$3,
-                                ),
-                              ),
-                          ],
-                        );
-                      }),
-                      const SizedBox(height: 24),
-                      LayoutBuilder(builder: (context, constraints) {
+                          const SizedBox(width: 10),
+                          _StatCard(
+                            emoji: '🟢',
+                            label: 'نشطة',
+                            value: active,
+                            color: AppColors.green,
+                          ),
+                          const SizedBox(width: 10),
+                          _StatCard(
+                            emoji: '🟠',
+                            label: 'خاملة - اسحب المودم',
+                            value: idle,
+                            color: AppColors.orange,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
+                      LayoutBuilder(builder: (context, c) {
                         final addCard = _ActionCard(
                           icon: Icons.add_circle_outline,
                           title: 'إضافة جهاز جديد',
-                          subtitle:
-                              'إدخال بيانات العميل والجهاز والحالة يدويًا',
+                          subtitle: 'تسجيل مودم أو جهاز عميل جديد',
                           color: AppColors.blue,
                           onTap: () => _open(const DeviceFormScreen()),
                         );
                         final viewCard = _ActionCard(
                           icon: Icons.list_alt,
                           title: 'عرض الأجهزة',
-                          subtitle: 'البحث والتصفية والتعديل والتصدير',
+                          subtitle: 'بحث، فلترة، ومراقبة الاستهلاك',
                           color: AppColors.cyan,
                           onTap: () => _open(const DevicesScreen()),
                         );
-                        if (constraints.maxWidth >= 700) {
+                        if (c.maxWidth >= 700) {
                           return Row(
                             children: [
                               Expanded(child: addCard),
@@ -134,11 +139,13 @@ class _HomeScreenState extends State<HomeScreen> {
 }
 
 class _StatCard extends StatelessWidget {
+  final String emoji;
   final String label;
   final int value;
   final Color color;
 
   const _StatCard({
+    required this.emoji,
     required this.label,
     required this.value,
     required this.color,
@@ -146,26 +153,30 @@ class _StatCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AppCard(
-      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
-      borderColor: color.withValues(alpha: 0.45),
-      child: Column(
-        children: [
-          Text(
-            '$value',
-            style: TextStyle(
-              fontSize: 28,
-              fontWeight: FontWeight.bold,
-              color: color,
+    return Expanded(
+      child: AppCard(
+        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
+        borderColor: color.withValues(alpha: 0.45),
+        child: Column(
+          children: [
+            Text(emoji, style: const TextStyle(fontSize: 22)),
+            const SizedBox(height: 6),
+            Text(
+              '$value',
+              style: TextStyle(
+                fontSize: 28,
+                fontWeight: FontWeight.bold,
+                color: color,
+              ),
             ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            label,
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 12, color: AppColors.muted),
-          ),
-        ],
+            const SizedBox(height: 4),
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12, color: AppColors.muted),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -220,8 +231,10 @@ class _ActionCard extends StatelessWidget {
                           fontSize: 20, fontWeight: FontWeight.bold),
                     ),
                     const SizedBox(height: 6),
-                    Text(subtitle,
-                        style: const TextStyle(color: AppColors.muted)),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(color: AppColors.muted),
+                    ),
                   ],
                 ),
               ),

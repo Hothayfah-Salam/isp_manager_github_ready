@@ -3,60 +3,20 @@ import 'package:flutter/material.dart';
 import '../models/device_model.dart';
 import 'app_theme.dart';
 
-String _two(int number) => number.toString().padLeft(2, '0');
+String _two(int n) => n.toString().padLeft(2, '0');
 
-String formatDate(DateTime date) =>
-    '${date.year}-${_two(date.month)}-${_two(date.day)}';
+String formatDate(DateTime d) => '${d.year}-${_two(d.month)}-${_two(d.day)}';
 
-String formatDateTime(DateTime date) =>
-    '${formatDate(date)}  ${_two(date.hour)}:${_two(date.minute)}';
+String formatDateTime(DateTime d) =>
+    '${formatDate(d)}  ${_two(d.hour)}:${_two(d.minute)}';
 
-String statusText(DeviceStatus status) {
-  switch (status) {
-    case DeviceStatus.active:
-      return 'نشط / شغال';
-    case DeviceStatus.monitoring:
-      return 'تحت المراقبة';
-    case DeviceStatus.stopped:
-      return 'واقف / متوقف';
-    case DeviceStatus.followUp:
-      return 'محتاج متابعة وسحب';
-    case DeviceStatus.damaged:
-      return 'تالف';
-  }
+String formatBytes(int bytes) {
+  if (bytes <= 0) return '0 MB';
+  final mb = bytes / (1024 * 1024);
+  if (mb < 1) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+  if (mb < 1024) return '${mb.toStringAsFixed(1)} MB';
+  return '${(mb / 1024).toStringAsFixed(2)} GB';
 }
-
-String statusDescription(DeviceStatus status) {
-  switch (status) {
-    case DeviceStatus.active:
-      return 'يعمل حسب آخر متابعة ميدانية.';
-    case DeviceStatus.monitoring:
-      return 'توقف أو حالته غير مؤكدة ويحتاج متابعة.';
-    case DeviceStatus.stopped:
-      return 'متوقف حسب الفحص اليدوي.';
-    case DeviceStatus.followUp:
-      return 'يحتاج التواصل مع العميل أو سحب الجهاز.';
-    case DeviceStatus.damaged:
-      return 'الجهاز تالف ويحتاج إصلاحاً أو استبدالاً.';
-  }
-}
-
-Color statusColor(DeviceStatus status) {
-  switch (status) {
-    case DeviceStatus.active:
-      return AppColors.green;
-    case DeviceStatus.monitoring:
-      return AppColors.cyan;
-    case DeviceStatus.stopped:
-      return AppColors.orange;
-    case DeviceStatus.followUp:
-      return AppColors.red;
-    case DeviceStatus.damaged:
-      return const Color(0xFFA78BFA);
-  }
-}
-
-Color statusColorForDevice(Device device) => statusColor(device.status);
 
 void showSnack(BuildContext context, String message, {bool error = false}) {
   final messenger = ScaffoldMessenger.of(context);
@@ -69,16 +29,30 @@ void showSnack(BuildContext context, String message, {bool error = false}) {
     ));
 }
 
+Color statusColor(Device d, int idleDays) {
+  final days = d.daysSinceActive;
+  if (!d.isIdle(idleDays)) return AppColors.green;
+  return days >= idleDays * 2 ? AppColors.red : AppColors.orange;
+}
+
+String statusText(Device d, int idleDays) =>
+    d.isIdle(idleDays) ? 'خامل - يُنصح بسحب المودم' : 'نشط';
+
+String lastActivityText(Device d) {
+  final days = d.daysSinceActive;
+  if (days == 0) return 'آخر استهلاك فعلي: اليوم';
+  if (days == 1) return 'آخر استهلاك فعلي: منذ يوم';
+  if (days == 2) return 'آخر استهلاك فعلي: منذ يومين';
+  return 'آخر استهلاك فعلي: منذ $days يوم';
+}
+
 IconData deviceIcon(String type) {
-  switch (type.toLowerCase()) {
+  switch (type) {
     case 'راوتر':
-    case 'router':
       return Icons.router;
     case 'سويتش':
-    case 'switch':
       return Icons.device_hub;
     case 'نقطة وصول':
-    case 'access point':
       return Icons.wifi;
     case 'نانو/لاقط':
       return Icons.settings_input_antenna;

@@ -3,13 +3,11 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'screens/home_screen.dart';
 import 'services/db_helper.dart';
-import 'services/legacy_router_cleanup.dart';
 import 'utils/app_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   DbHelper.initPlatform();
-  await LegacyRouterCleanup.clear();
   runApp(const IspManagerApp());
 }
 
