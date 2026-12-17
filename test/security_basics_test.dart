@@ -5,7 +5,7 @@ import 'package:isp_manager/utils/helpers.dart';
 void main() {
   test('new records default to a manually reviewable state, not active', () {
     const device = Device(
-      modemId: 'MODEM-100',
+      ipAddress: '192.168.1.100',
       vlanId: '12',
       customerName: 'عميل تجريبي',
       phone: '',
@@ -16,14 +16,14 @@ void main() {
 
     expect(device.status, DeviceStatus.monitoring);
     expect(device.toMap()['password'], isEmpty);
-    expect(device.toMap()['ipAddress'], isEmpty);
+    expect(device.toMap()['ipAddress'], '192.168.1.100');
   });
 
   test('all manual statuses have distinct labels and survive database mapping',
       () {
     for (final status in DeviceStatus.values) {
       final original = Device(
-        modemId: 'MODEM-${status.name}',
+        ipAddress: '192.168.1.10',
         vlanId: '20',
         customerName: 'عميل',
         phone: '',
@@ -32,11 +32,14 @@ void main() {
         installDate: '2026-12-13',
         status: status,
         notes: 'ملاحظة ${status.name}',
+        password: 'secret-${status.name}',
       );
 
       final loaded = Device.fromMap(original.toMap());
       expect(loaded.status, status);
       expect(loaded.notes, original.notes);
+      expect(loaded.ipAddress, original.ipAddress);
+      expect(loaded.password, original.password);
       expect(statusText(status), isNotEmpty);
       expect(statusDescription(status), isNotEmpty);
     }
@@ -53,7 +56,7 @@ void main() {
       'installDate': '2024-01-01',
     });
 
-    expect(oldRow.modemId, 'legacy-device');
+    expect(oldRow.ipAddress, 'legacy-device');
     expect(oldRow.customerName, 'عميل قديم');
     expect(oldRow.status, DeviceStatus.monitoring);
   });

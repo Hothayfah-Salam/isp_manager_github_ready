@@ -17,6 +17,7 @@ class DeviceDetailsScreen extends StatefulWidget {
 
 class _DeviceDetailsScreenState extends State<DeviceDetailsScreen> {
   late Device _device;
+  bool _showPassword = false;
 
   @override
   void initState() {
@@ -55,7 +56,7 @@ class _DeviceDetailsScreenState extends State<DeviceDetailsScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('حذف الجهاز'),
-        content: Text('هل تريد حذف "${_device.modemId}" نهائياً؟'),
+        content: Text('هل تريد حذف "${_device.ipAddress}" نهائياً؟'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -80,7 +81,10 @@ class _DeviceDetailsScreenState extends State<DeviceDetailsScreen> {
     final device = _device;
     final color = statusColor(device.status);
     return Scaffold(
-      appBar: AppBar(title: Text(device.modemId)),
+      appBar: AppBar(
+        title: Text(
+            device.ipAddress.isEmpty ? device.customerName : device.ipAddress),
+      ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Centered(
@@ -108,10 +112,12 @@ class _DeviceDetailsScreenState extends State<DeviceDetailsScreen> {
                     const Divider(height: 28),
                     _InfoTile(
                       icon: Icons.router,
-                      label: 'رقم / معرّف المودم',
-                      value: device.modemId,
+                      label: 'عنوان IP الجهاز',
+                      value: device.ipAddress,
                       ltr: true,
-                      onCopy: () => _copy('معرّف المودم', device.modemId),
+                      onCopy: device.ipAddress.isEmpty
+                          ? null
+                          : () => _copy('عنوان IP', device.ipAddress),
                     ),
                     _InfoTile(
                       icon: Icons.account_tree,
@@ -139,6 +145,23 @@ class _DeviceDetailsScreenState extends State<DeviceDetailsScreen> {
                         icon: Icons.category,
                         label: 'نوع / موديل الجهاز',
                         value: device.model),
+                    _InfoTile(
+                      icon: Icons.lock_outline,
+                      label: 'كلمة مرور الجهاز',
+                      value: device.password.isEmpty
+                          ? 'غير مسجلة'
+                          : device.password,
+                      ltr: true,
+                      obscured: device.password.isNotEmpty && !_showPassword,
+                      onToggleVisibility: device.password.isEmpty
+                          ? null
+                          : () => setState(
+                                () => _showPassword = !_showPassword,
+                              ),
+                      onCopy: _showPassword && device.password.isNotEmpty
+                          ? () => _copy('كلمة المرور', device.password)
+                          : null,
+                    ),
                     _InfoTile(
                         icon: Icons.event,
                         label: 'تاريخ التسجيل',
@@ -188,6 +211,8 @@ class _InfoTile extends StatelessWidget {
   final String label;
   final String value;
   final bool ltr;
+  final bool obscured;
+  final VoidCallback? onToggleVisibility;
   final VoidCallback? onCopy;
 
   const _InfoTile({
@@ -195,6 +220,8 @@ class _InfoTile extends StatelessWidget {
     required this.label,
     required this.value,
     this.ltr = false,
+    this.obscured = false,
+    this.onToggleVisibility,
     this.onCopy,
   });
 
@@ -215,7 +242,7 @@ class _InfoTile extends StatelessWidget {
                         const TextStyle(fontSize: 12, color: AppColors.muted)),
                 const SizedBox(height: 2),
                 Text(
-                  value.isEmpty ? '-' : value,
+                  obscured ? '••••••••' : (value.isEmpty ? '-' : value),
                   textDirection: ltr ? TextDirection.ltr : null,
                   textAlign: TextAlign.start,
                   style: const TextStyle(fontSize: 15),
@@ -223,6 +250,15 @@ class _InfoTile extends StatelessWidget {
               ],
             ),
           ),
+          if (onToggleVisibility != null)
+            IconButton(
+              tooltip: obscured ? 'إظهار كلمة المرور' : 'إخفاء كلمة المرور',
+              icon: Icon(
+                obscured ? Icons.visibility : Icons.visibility_off,
+                size: 20,
+              ),
+              onPressed: onToggleVisibility,
+            ),
           if (onCopy != null)
             IconButton(
               tooltip: 'نسخ',

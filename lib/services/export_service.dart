@@ -12,7 +12,7 @@ import '../utils/helpers.dart';
 
 class ExportService {
   static const headers = [
-    'معرّف المودم',
+    'عنوان IP الجهاز',
     'VLAN',
     'اسم العميل',
     'الهاتف',
@@ -31,7 +31,7 @@ class ExportService {
   }
 
   static List<String> _fields(Device device) => [
-        device.modemId,
+        device.ipAddress,
         device.vlanId,
         device.customerName,
         device.phone,

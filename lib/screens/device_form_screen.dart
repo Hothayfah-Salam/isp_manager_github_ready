@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../models/device_model.dart';
@@ -15,15 +17,17 @@ class DeviceFormScreen extends StatefulWidget {
 
 class _DeviceFormScreenState extends State<DeviceFormScreen> {
   final _formKey = GlobalKey<FormState>();
-  late final TextEditingController _modemId;
+  late final TextEditingController _ipAddress;
   late final TextEditingController _vlan;
   late final TextEditingController _customer;
   late final TextEditingController _phone;
   late final TextEditingController _location;
   late final TextEditingController _model;
+  late final TextEditingController _password;
   late final TextEditingController _notes;
   late DateTime _installDate;
   late DeviceStatus _status;
+  bool _obscurePassword = true;
   bool _saving = false;
 
   bool get _isEdit => widget.device != null;
@@ -32,12 +36,13 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
   void initState() {
     super.initState();
     final device = widget.device;
-    _modemId = TextEditingController(text: device?.modemId ?? '');
+    _ipAddress = TextEditingController(text: device?.ipAddress ?? '');
     _vlan = TextEditingController(text: device?.vlanId ?? '');
     _customer = TextEditingController(text: device?.customerName ?? '');
     _phone = TextEditingController(text: device?.phone ?? '');
     _location = TextEditingController(text: device?.location ?? '');
     _model = TextEditingController(text: device?.model ?? '');
+    _password = TextEditingController(text: device?.password ?? '');
     _notes = TextEditingController(text: device?.notes ?? '');
     _installDate =
         DateTime.tryParse(device?.installDate ?? '') ?? DateTime.now();
@@ -47,12 +52,13 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
   @override
   void dispose() {
     for (final controller in [
-      _modemId,
+      _ipAddress,
       _vlan,
       _customer,
       _phone,
       _location,
       _model,
+      _password,
       _notes,
     ]) {
       controller.dispose();
@@ -62,6 +68,12 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
 
   String? _required(String? value, String label) =>
       value == null || value.trim().isEmpty ? 'الرجاء إدخال $label' : null;
+
+  String? _validateIp(String? value) {
+    final input = value?.trim() ?? '';
+    if (input.isEmpty || InternetAddress.tryParse(input) != null) return null;
+    return 'أدخل عنوان IP صحيحًا';
+  }
 
   Future<void> _pickDate() async {
     final picked = await showDatePicker(
@@ -80,12 +92,13 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
       final old = widget.device;
       final device = Device(
         id: old?.id,
-        modemId: _modemId.text.trim(),
+        ipAddress: _ipAddress.text.trim(),
         vlanId: _vlan.text.trim(),
         customerName: _customer.text.trim(),
         phone: _phone.text.trim(),
         location: _location.text.trim(),
         model: _model.text.trim(),
+        password: _password.text,
         installDate: formatDate(_installDate),
         status: _status,
         notes: _notes.text.trim(),
@@ -108,11 +121,11 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
   Widget build(BuildContext context) {
     final fields = <Widget>[
       TextFormField(
-        controller: _modemId,
+        controller: _ipAddress,
+        keyboardType: TextInputType.url,
         textDirection: TextDirection.ltr,
-        decoration:
-            fieldDecoration('رقم / معرّف المودم أو الجهاز', icon: Icons.router),
-        validator: (value) => _required(value, 'معرّف الجهاز'),
+        decoration: fieldDecoration('عنوان IP الجهاز', icon: Icons.router),
+        validator: _validateIp,
       ),
       TextFormField(
         controller: _vlan,
@@ -152,10 +165,30 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
             icon: Icons.category, hint: 'أدخل أي موديل تريده'),
         validator: (value) => _required(value, 'نوع أو موديل الجهاز'),
       ),
+      TextFormField(
+        controller: _password,
+        obscureText: _obscurePassword,
+        enableSuggestions: false,
+        autocorrect: false,
+        keyboardType: TextInputType.visiblePassword,
+        textDirection: TextDirection.ltr,
+        decoration: fieldDecoration(
+          'كلمة مرور الجهاز (اختياري)',
+          icon: Icons.lock_outline,
+          suffix: IconButton(
+            tooltip:
+                _obscurePassword ? 'إظهار كلمة المرور' : 'إخفاء كلمة المرور',
+            onPressed: () =>
+                setState(() => _obscurePassword = !_obscurePassword),
+            icon: Icon(
+              _obscurePassword ? Icons.visibility : Icons.visibility_off,
+            ),
+          ),
+        ),
+      ),
       DropdownButtonFormField<DeviceStatus>(
         initialValue: _status,
-        decoration: fieldDecoration('حالة الجهاز — اختيار يدوي',
-            icon: Icons.fact_check),
+        decoration: fieldDecoration('حالة الجهاز', icon: Icons.fact_check),
         dropdownColor: AppColors.card,
         items: DeviceStatus.values.map((status) {
           return DropdownMenuItem(
@@ -193,20 +226,13 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
-                    'سجّل بيانات الجهاز يدويًا. لا يجري التطبيق اتصالًا بالشبكة أو بالراوتر.',
-                    style: TextStyle(color: AppColors.muted),
-                  ),
-                  const SizedBox(height: 16),
                   Wrap(
                     spacing: gap,
                     runSpacing: gap,
                     children: [
                       for (var index = 0; index < fields.length; index++)
                         SizedBox(
-                          width: index == 6 || index == 7
-                              ? constraints.maxWidth
-                              : fieldWidth,
+                          width: index >= 7 ? constraints.maxWidth : fieldWidth,
                           child: fields[index],
                         ),
                       SizedBox(
@@ -222,11 +248,6 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
                         ),
                       ),
                     ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    statusDescription(_status),
-                    style: TextStyle(color: statusColor(_status), fontSize: 12),
                   ),
                   const SizedBox(height: 24),
                   SizedBox(

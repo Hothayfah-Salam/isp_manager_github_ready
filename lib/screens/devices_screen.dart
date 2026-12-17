@@ -44,7 +44,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
     return _devices.where((device) {
       if (_statusFilter != null && device.status != _statusFilter) return false;
       if (query.isEmpty) return true;
-      return device.modemId.toLowerCase().contains(query) ||
+      return device.ipAddress.toLowerCase().contains(query) ||
           device.vlanId.toLowerCase().contains(query) ||
           device.customerName.toLowerCase().contains(query) ||
           device.phone.toLowerCase().contains(query) ||
@@ -155,7 +155,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                     child: TextField(
                       onChanged: (value) => setState(() => _query = value),
                       decoration: fieldDecoration(
-                        'بحث بمعرّف المودم أو VLAN أو اسم العميل أو الموقع',
+                        'بحث بعنوان IP أو VLAN أو اسم العميل أو الهاتف أو الموقع',
                         icon: Icons.search,
                       ),
                     ),
@@ -273,7 +273,11 @@ class _DeviceCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 10),
-              _row(Icons.router, 'المودم: ${device.modemId}', ltr: true),
+              _row(
+                Icons.router,
+                'IP: ${device.ipAddress.isEmpty ? '-' : device.ipAddress}',
+                ltr: true,
+              ),
               _row(Icons.account_tree, 'VLAN: ${device.vlanId}', ltr: true),
               _row(Icons.category, 'الموديل: ${device.model}'),
               _row(Icons.location_on, 'الموقع: ${device.location}'),

@@ -44,7 +44,7 @@ class DbHelper {
     final path = p.join(dir.path, 'isp_devices.db');
     return openDatabase(
       path,
-      version: 3,
+      version: 4,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE $_table (
@@ -71,6 +71,9 @@ class DbHelper {
         }
         if (oldVersion < 3) {
           await _migrateToManualStatus(db);
+        }
+        if (oldVersion < 4) {
+          await _migrateToIpAndPassword(db);
         }
       },
     );
@@ -124,6 +127,48 @@ class DbHelper {
     }
   }
 
+  Future<void> _migrateToIpAndPassword(Database db) async {
+    final rows = await db.query(
+      _table,
+      columns: ['id', 'ssid', 'ipAddress', 'password', 'notes'],
+    );
+    for (final row in rows) {
+      final oldIdentifier = await CredentialVault.decrypt(
+        (row['ssid'] ?? '').toString(),
+      );
+      var ipAddress = await CredentialVault.decrypt(
+        (row['ipAddress'] ?? '').toString(),
+      );
+      var notes = await CredentialVault.decrypt(
+        (row['notes'] ?? '').toString(),
+      );
+
+      if (ipAddress.isEmpty && oldIdentifier.isNotEmpty) {
+        if (InternetAddress.tryParse(oldIdentifier) != null) {
+          ipAddress = oldIdentifier;
+        } else {
+          final legacyNote = 'المعرّف السابق: $oldIdentifier';
+          notes = notes.isEmpty ? legacyNote : '$notes\n$legacyNote';
+        }
+      }
+
+      final password = await CredentialVault.decrypt(
+        (row['password'] ?? '').toString(),
+      );
+      await db.update(
+        _table,
+        {
+          'ssid': await CredentialVault.encrypt(''),
+          'ipAddress': await CredentialVault.encrypt(ipAddress),
+          'password': await CredentialVault.encrypt(password),
+          'notes': await CredentialVault.encrypt(notes),
+        },
+        where: 'id = ?',
+        whereArgs: [row['id']],
+      );
+    }
+  }
+
   Future<Map<String, Object?>> _encryptedMap(Device device) async {
     final values = Map<String, Object?>.from(device.toMap());
     for (final field in _encryptedFields) {
@@ -170,8 +215,8 @@ class DbHelper {
     for (final row in rows) {
       devices.add(await _decryptRow(row));
     }
-    devices.sort(
-        (a, b) => a.modemId.toLowerCase().compareTo(b.modemId.toLowerCase()));
+    devices.sort((a, b) =>
+        a.ipAddress.toLowerCase().compareTo(b.ipAddress.toLowerCase()));
     return devices;
   }
 
