@@ -1,6 +1,6 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:excel/excel.dart';
 
 import '../models/device_model.dart';
 import '../services/db_helper.dart';
@@ -82,29 +82,46 @@ class _DevicesScreenState extends State<DevicesScreen> {
     }
   }
 
+  List<List<String>> _parseCsv(String input) {
+    final rows = <List<String>>[];
+    var row = <String>[];
+    var value = StringBuffer();
+    var quoted = false;
+    for (var i = 0; i < input.length; i++) {
+      final char = input[i];
+      if (char == '"') {
+        if (quoted && i + 1 < input.length && input[i + 1] == '"') { value.write('"'); i++; }
+        else { quoted = !quoted; }
+      } else if (char == ',' && !quoted) { row.add(value.toString()); value = StringBuffer();
+      } else if ((char == '\n' || char == '\r') && !quoted) {
+        if (char == '\r' && i + 1 < input.length && input[i + 1] == '\n') i++;
+        row.add(value.toString()); value = StringBuffer();
+        if (row.any((v) => v.isNotEmpty)) rows.add(row); row = <String>[];
+      } else { value.write(char); }
+    }
+    if (value.isNotEmpty || row.isNotEmpty) { row.add(value.toString()); rows.add(row); }
+    return rows;
+  }
+
   Future<void> _importExcel() async {
     try {
-      final result = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['xlsx'], withData: true);
-      if (result == null) return;
-      final bytes = result.files.single.bytes;
-      if (bytes == null) throw Exception('تعذر قراءة الملف');
-      final book = Excel.decodeBytes(bytes);
-      final sheet = book.tables.values.first;
-      if (sheet.rows.isEmpty) throw Exception('الملف فارغ');
-      final headers = sheet.rows.first.map((c) => c?.value?.toString().trim() ?? '').toList();
-      String cell(List<dynamic> row, String name) { final i = headers.indexWhere((h) => h == name); return i >= 0 && i < row.length ? row[i]?.value?.toString().trim() ?? '' : ''; }
+      final result = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['csv'], withData: true);
+      if (result == null || result.files.single.bytes == null) return;
+      var text = utf8.decode(result.files.single.bytes!, allowMalformed: true);
+      if (text.startsWith('\uFEFF')) text = text.substring(1);
+      final rows = _parseCsv(text);
+      if (rows.isEmpty) throw Exception('الملف فارغ');
+      final headers = rows.first.map((v) => v.trim()).toList();
+      String cell(List<String> row, String name) { final i = headers.indexOf(name); return i >= 0 && i < row.length ? row[i].trim() : ''; }
       var count = 0;
-      for (final row in sheet.rows.skip(1)) {
-        final customer = cell(row, 'اسم العميل');
-        if (customer.isEmpty) continue;
-        final broadcast = cell(row, 'نوع البث') == 'شوارع' ? BroadcastType.streets : BroadcastType.home;
-        final statusTextValue = cell(row, 'الحالة');
-        final status = DeviceStatus.values.firstWhere((v) => statusText(v) == statusTextValue, orElse: () => DeviceStatus.monitoring);
-        await DbHelper.instance.insert(Device(ipAddress: cell(row,'عنوان IP الجهاز'), vlanId: cell(row,'VLAN'), customerName: customer, phone: cell(row,'الهاتف'), location: cell(row,'الموقع / القطاع'), model: cell(row,'نوع / موديل الجهاز'), macAddress: cell(row,'عنوان MAC'), broadcastType: broadcast, installDate: cell(row,'تاريخ التسجيل').isEmpty ? formatDate(DateTime.now()) : cell(row,'تاريخ التسجيل'), status: status, notes: cell(row,'الملاحظات')));
+      for (final row in rows.skip(1)) {
+        final customer = cell(row, 'اسم العميل'); if (customer.isEmpty) continue;
+        final statusValue = cell(row, 'الحالة');
+        final status = DeviceStatus.values.firstWhere((v) => statusText(v) == statusValue, orElse: () => DeviceStatus.monitoring);
+        await DbHelper.instance.insert(Device(ipAddress:cell(row,'عنوان IP الجهاز'),vlanId:cell(row,'VLAN'),customerName:customer,phone:cell(row,'الهاتف'),location:cell(row,'الموقع / القطاع'),model:cell(row,'نوع / موديل الجهاز'),macAddress:cell(row,'عنوان MAC'),broadcastType:cell(row,'نوع البث') == 'شوارع' ? BroadcastType.streets : BroadcastType.home,installDate:cell(row,'تاريخ التسجيل').isEmpty ? formatDate(DateTime.now()) : cell(row,'تاريخ التسجيل'),status:status,notes:cell(row,'الملاحظات')));
         count++;
       }
-      await _load();
-      if (mounted) showSnack(context, 'تم استيراد $count جهاز من ملف Excel');
+      await _load(); if (mounted) showSnack(context, 'تم استيراد $count جهاز من ملف Excel/CSV');
     } catch (e) { if (mounted) showSnack(context, 'تعذر استيراد الملف: $e', error: true); }
   }
 
@@ -146,8 +163,8 @@ class _DevicesScreenState extends State<DevicesScreen> {
               icon: const Icon(Icons.ios_share),
               onSelected: (choice) => choice == _ExportChoice.importExcel ? _importExcel() : _export(choice),
               itemBuilder: (context) => const [
-                PopupMenuItem(value: _ExportChoice.importExcel, child: Text('استيراد أجهزة من Excel')),
-                PopupMenuItem(value: _ExportChoice.allExcel, child: Text('تصدير كل الأجهزة — Excel')),
+                PopupMenuItem(value: _ExportChoice.importExcel, child: Text('استيراد أجهزة من Excel/CSV')),
+                PopupMenuItem(value: _ExportChoice.allExcel, child: Text('تصدير كل الأجهزة — Excel/CSV')),
                 PopupMenuDivider(),
                 PopupMenuItem(
                   value: _ExportChoice.allCsv,
