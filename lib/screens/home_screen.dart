@@ -101,7 +101,6 @@ class _HomeScreenState extends State<HomeScreen> {
                           color: AppColors.blue,
                           onTap: () => _open(const DeviceFormScreen()),
                         );
-                        final purchasesCard = _ActionCard(icon: Icons.shopping_cart, title: 'إدارة المشتريات', subtitle: 'إضافة وتعديل وتفاصيل مشتريات الشبكة', color: AppColors.orange, onTap: () => _open(const PurchasesScreen()));
                         final viewCard = _ActionCard(
                           icon: Icons.list_alt,
                           title: 'عرض الأجهزة',
@@ -109,10 +108,33 @@ class _HomeScreenState extends State<HomeScreen> {
                           color: AppColors.cyan,
                           onTap: () => _open(const DevicesScreen()),
                         );
+                        final purchasesCard = _ActionCard(
+                          icon: Icons.shopping_bag_outlined,
+                          title: 'المشتريات',
+                          subtitle: 'إضافة السجلات وتعديلها وتصديرها',
+                          color: AppColors.green,
+                          onTap: () => _open(const PurchasesScreen()),
+                        );
                         if (constraints.maxWidth >= 700) {
-                          return Column(children: [Row(children: [Expanded(child: addCard), const SizedBox(width: 16), Expanded(child: viewCard)]), const SizedBox(height: 14), purchasesCard]);
+                          return Row(
+                            children: [
+                              Expanded(child: addCard),
+                              const SizedBox(width: 16),
+                              Expanded(child: viewCard),
+                              const SizedBox(width: 16),
+                              Expanded(child: purchasesCard),
+                            ],
+                          );
                         }
-                        return Column(children: [addCard, const SizedBox(height: 14), viewCard, const SizedBox(height: 14), purchasesCard]);
+                        return Column(
+                          children: [
+                            addCard,
+                            const SizedBox(height: 14),
+                            viewCard,
+                            const SizedBox(height: 14),
+                            purchasesCard,
+                          ],
+                        );
                       }),
                     ],
                   ),

@@ -10,6 +10,9 @@ void main() {
     );
 
     expect(find.text('عنوان IP الجهاز'), findsOneWidget);
+    expect(find.text('عنوان MAC (اختياري)'), findsOneWidget);
+    expect(find.text('نوع البث'), findsOneWidget);
+    expect(find.text('رقم VLAN'), findsOneWidget);
     expect(find.text('كلمة مرور الجهاز (اختياري)'), findsOneWidget);
     expect(find.text('حالة الجهاز'), findsOneWidget);
     expect(

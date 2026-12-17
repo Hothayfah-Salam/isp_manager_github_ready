@@ -120,24 +120,26 @@ class _DeviceDetailsScreenState extends State<DeviceDetailsScreen> {
                           : () => _copy('عنوان IP', device.ipAddress),
                     ),
                     _InfoTile(
+                      icon: Icons.devices,
+                      label: 'عنوان MAC',
+                      value: device.macAddress,
+                      ltr: true,
+                      onCopy: device.macAddress.isEmpty
+                          ? null
+                          : () => _copy('عنوان MAC', device.macAddress),
+                    ),
+                    _InfoTile(
+                      icon: Icons.wifi_tethering,
+                      label: 'نوع البث',
+                      value: device.broadcastType.label,
+                    ),
+                    _InfoTile(
                       icon: Icons.account_tree,
                       label: 'رقم VLAN',
                       value: device.vlanId,
                       ltr: true,
                       onCopy: () => _copy('VLAN', device.vlanId),
                     ),
-                    _InfoTile(
-                        icon: Icons.cell_tower,
-                        label: 'نوع البث',
-                        value: broadcastTypeText(device.broadcastType)),
-                    _InfoTile(
-                        icon: Icons.perm_device_information,
-                        label: 'عنوان MAC لمالك الجهاز',
-                        value: device.macAddress,
-                        ltr: true,
-                        onCopy: device.macAddress.isEmpty
-                            ? null
-                            : () => _copy('MAC', device.macAddress)),
                     _InfoTile(
                         icon: Icons.person,
                         label: 'اسم العميل',

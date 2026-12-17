@@ -1,5 +1,7 @@
 import 'dart:io';
+
 import 'package:flutter/material.dart';
+
 import '../models/device_model.dart';
 import '../services/db_helper.dart';
 import '../utils/app_theme.dart';
@@ -8,21 +10,301 @@ import '../utils/helpers.dart';
 class DeviceFormScreen extends StatefulWidget {
   final Device? device;
   const DeviceFormScreen({super.key, this.device});
-  @override State<DeviceFormScreen> createState() => _DeviceFormScreenState();
+
+  @override
+  State<DeviceFormScreen> createState() => _DeviceFormScreenState();
 }
+
 class _DeviceFormScreenState extends State<DeviceFormScreen> {
-  final _formKey=GlobalKey<FormState>();
-  late final TextEditingController _ipAddress,_vlan,_customer,_phone,_location,_model,_mac,_password,_notes;
-  late DateTime _installDate; late DeviceStatus _status; late BroadcastType _broadcastType;
-  bool _obscurePassword=true, _saving=false;
-  bool get _isEdit=>widget.device!=null;
-  @override void initState(){super.initState(); final d=widget.device; _ipAddress=TextEditingController(text:d?.ipAddress??''); _vlan=TextEditingController(text:d?.vlanId??''); _customer=TextEditingController(text:d?.customerName??''); _phone=TextEditingController(text:d?.phone??''); _location=TextEditingController(text:d?.location??''); _model=TextEditingController(text:d?.model??''); _mac=TextEditingController(text:d?.macAddress??''); _password=TextEditingController(text:d?.password??''); _notes=TextEditingController(text:d?.notes??''); _installDate=DateTime.tryParse(d?.installDate??'')??DateTime.now(); _status=d?.status??DeviceStatus.monitoring; _broadcastType=d?.broadcastType??BroadcastType.home;}
-  @override void dispose(){for(final c in [_ipAddress,_vlan,_customer,_phone,_location,_model,_mac,_password,_notes]) c.dispose(); super.dispose();}
-  String? _required(String? v,String label)=>v==null||v.trim().isEmpty?'الرجاء إدخال $label':null;
-  String? _validateIp(String? v){final x=v?.trim()??''; if(x.isEmpty||InternetAddress.tryParse(x)!=null)return null; return 'أدخل عنوان IP صحيحًا';}
-  String? _validateVlan(String? v){final x=v?.trim()??''; if(x.isEmpty)return null; final n=int.tryParse(x); return n==null||n<1||n>4094?'VLAN يجب أن يكون بين 1 و 4094':null;}
-  String? _validateMac(String? v){final x=v?.trim()??''; if(x.isEmpty)return null; return RegExp(r'^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$').hasMatch(x)?null:'أدخل MAC صحيحاً مثل AA:BB:CC:DD:EE:FF';}
-  Future<void> _pickDate() async {final p=await showDatePicker(context:context,initialDate:_installDate,firstDate:DateTime(2010),lastDate:DateTime.now().add(const Duration(days:365))); if(p!=null)setState(()=>_installDate=p);}
-  Future<void> _save() async {if(!_formKey.currentState!.validate())return; setState(()=>_saving=true); try{final old=widget.device; final d=Device(id:old?.id,ipAddress:_ipAddress.text.trim(),vlanId:_vlan.text.trim(),customerName:_customer.text.trim(),phone:_phone.text.trim(),location:_location.text.trim(),model:_model.text.trim(),macAddress:_mac.text.trim().toUpperCase(),broadcastType:_broadcastType,password:_password.text,installDate:formatDate(_installDate),status:_status,notes:_notes.text.trim()); if(old==null)await DbHelper.instance.insert(d);else await DbHelper.instance.update(d); if(mounted)Navigator.pop(context,true);}catch(e){if(mounted){setState(()=>_saving=false);showSnack(context,'تعذر حفظ الجهاز: $e',error:true);}}}
-  @override Widget build(BuildContext context){final fields=<Widget>[TextFormField(controller:_ipAddress,keyboardType:TextInputType.url,textDirection:TextDirection.ltr,decoration:fieldDecoration('عنوان IP الجهاز',icon:Icons.router),validator:_validateIp),TextFormField(controller:_vlan,keyboardType:TextInputType.number,textDirection:TextDirection.ltr,decoration:fieldDecoration('رقم VLAN (اختياري)',icon:Icons.account_tree),validator:_validateVlan),TextFormField(controller:_mac,textDirection:TextDirection.ltr,decoration:fieldDecoration('عنوان MAC لمالك الجهاز (اختياري)',icon:Icons.perm_device_information),validator:_validateMac),DropdownButtonFormField<BroadcastType>(initialValue:_broadcastType,decoration:fieldDecoration('نوع البث',icon:Icons.cell_tower),items:BroadcastType.values.map((v)=>DropdownMenuItem(value:v,child:Text(broadcastTypeText(v)))).toList(),onChanged:(v){if(v!=null)setState(()=>_broadcastType=v);}),TextFormField(controller:_customer,decoration:fieldDecoration('اسم العميل',icon:Icons.person),validator:(v)=>_required(v,'اسم العميل')),TextFormField(controller:_phone,keyboardType:TextInputType.phone,textDirection:TextDirection.ltr,decoration:fieldDecoration('رقم الهاتف (اختياري)',icon:Icons.phone)),TextFormField(controller:_location,decoration:fieldDecoration('مكان / قطاع التركيب',icon:Icons.location_on),validator:(v)=>_required(v,'مكان التركيب')),TextFormField(controller:_model,decoration:fieldDecoration('نوع / موديل الجهاز',icon:Icons.category),validator:(v)=>_required(v,'نوع أو موديل الجهاز')),TextFormField(controller:_password,obscureText:_obscurePassword,textDirection:TextDirection.ltr,decoration:fieldDecoration('كلمة مرور الجهاز (اختياري)',icon:Icons.lock_outline,suffix:IconButton(onPressed:()=>setState(()=>_obscurePassword=!_obscurePassword),icon:Icon(_obscurePassword?Icons.visibility:Icons.visibility_off)))),DropdownButtonFormField<DeviceStatus>(initialValue:_status,decoration:fieldDecoration('حالة الجهاز',icon:Icons.fact_check),items:DeviceStatus.values.map((v)=>DropdownMenuItem(value:v,child:Text(statusText(v)))).toList(),onChanged:(v){if(v!=null)setState(()=>_status=v);}),TextFormField(controller:_notes,minLines:2,maxLines:4,decoration:fieldDecoration('ملاحظات إضافية (اختياري)',icon:Icons.notes))]; return Scaffold(appBar:AppBar(title:Text(_isEdit?'تعديل الجهاز':'إضافة جهاز جديد')),body:SingleChildScrollView(padding:const EdgeInsets.all(16),child:Centered(maxWidth:900,child:Form(key:_formKey,child:LayoutBuilder(builder:(context,c){final two=c.maxWidth>=720;final w=two?(c.maxWidth-16)/2:c.maxWidth;return Column(children:[Wrap(spacing:16,runSpacing:16,children:[for(var i=0;i<fields.length;i++)SizedBox(width:i>=10?c.maxWidth:w,child:fields[i]),SizedBox(width:c.maxWidth,child:InkWell(onTap:_pickDate,child:InputDecorator(decoration:fieldDecoration('تاريخ التسجيل',icon:Icons.event),child:Text(formatDate(_installDate))))) ]),const SizedBox(height:24),SizedBox(height:52,width:double.infinity,child:FilledButton.icon(onPressed:_saving?null:_save,icon:_saving?const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.save),label:Text(_isEdit?'حفظ التعديلات':'حفظ الجهاز')))]);})))));}
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _ipAddress;
+  late final TextEditingController _macAddress;
+  late final TextEditingController _vlan;
+  late final TextEditingController _customer;
+  late final TextEditingController _phone;
+  late final TextEditingController _location;
+  late final TextEditingController _model;
+  late final TextEditingController _password;
+  late final TextEditingController _notes;
+  late DateTime _installDate;
+  late DeviceStatus _status;
+  late BroadcastType _broadcastType;
+  bool _obscurePassword = true;
+  bool _saving = false;
+
+  bool get _isEdit => widget.device != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final device = widget.device;
+    _ipAddress = TextEditingController(text: device?.ipAddress ?? '');
+    _macAddress = TextEditingController(text: device?.macAddress ?? '');
+    _vlan = TextEditingController(text: device?.vlanId ?? '');
+    _customer = TextEditingController(text: device?.customerName ?? '');
+    _phone = TextEditingController(text: device?.phone ?? '');
+    _location = TextEditingController(text: device?.location ?? '');
+    _model = TextEditingController(text: device?.model ?? '');
+    _password = TextEditingController(text: device?.password ?? '');
+    _notes = TextEditingController(text: device?.notes ?? '');
+    _installDate =
+        DateTime.tryParse(device?.installDate ?? '') ?? DateTime.now();
+    _status = device?.status ?? DeviceStatus.monitoring;
+    _broadcastType = device?.broadcastType ?? BroadcastType.home;
+  }
+
+  @override
+  void dispose() {
+    for (final controller in [
+      _ipAddress,
+      _macAddress,
+      _vlan,
+      _customer,
+      _phone,
+      _location,
+      _model,
+      _password,
+      _notes,
+    ]) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  String? _required(String? value, String label) =>
+      value == null || value.trim().isEmpty ? 'الرجاء إدخال $label' : null;
+
+  String? _validateIp(String? value) {
+    final input = value?.trim() ?? '';
+    if (input.isEmpty || InternetAddress.tryParse(input) != null) return null;
+    return 'أدخل عنوان IP صحيحًا';
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _installDate,
+      firstDate: DateTime(2010),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+    );
+    if (picked != null) setState(() => _installDate = picked);
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _saving = true);
+    try {
+      final old = widget.device;
+      final device = Device(
+        id: old?.id,
+        ipAddress: _ipAddress.text.trim(),
+        macAddress: _macAddress.text.trim(),
+        broadcastType: _broadcastType,
+        vlanId: _vlan.text.trim(),
+        customerName: _customer.text.trim(),
+        phone: _phone.text.trim(),
+        location: _location.text.trim(),
+        model: _model.text.trim(),
+        password: _password.text,
+        installDate: formatDate(_installDate),
+        status: _status,
+        notes: _notes.text.trim(),
+      );
+      if (old == null) {
+        await DbHelper.instance.insert(device);
+      } else {
+        await DbHelper.instance.update(device);
+      }
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      showSnack(context, 'تعذر حفظ الجهاز: $error', error: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fields = <Widget>[
+      TextFormField(
+        controller: _ipAddress,
+        keyboardType: TextInputType.url,
+        textDirection: TextDirection.ltr,
+        decoration: fieldDecoration('عنوان IP الجهاز', icon: Icons.router),
+        validator: _validateIp,
+      ),
+      TextFormField(
+        controller: _macAddress,
+        textDirection: TextDirection.ltr,
+        decoration: fieldDecoration('عنوان MAC (اختياري)', icon: Icons.devices),
+        validator: (value) {
+          final input = value?.trim() ?? '';
+          if (input.isEmpty) return null;
+          final normalized = input.replaceAll('-', ':');
+          return RegExp(r'^(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$')
+                  .hasMatch(normalized)
+              ? null
+              : 'أدخل عنوان MAC بصيغة صحيحة';
+        },
+      ),
+      DropdownButtonFormField<BroadcastType>(
+        initialValue: _broadcastType,
+        decoration: fieldDecoration('نوع البث', icon: Icons.wifi_tethering),
+        dropdownColor: AppColors.card,
+        items: BroadcastType.values
+            .map((type) => DropdownMenuItem(
+                  value: type,
+                  child: Text(type.label),
+                ))
+            .toList(),
+        onChanged: (value) {
+          if (value != null) setState(() => _broadcastType = value);
+        },
+      ),
+      TextFormField(
+        controller: _vlan,
+        keyboardType: TextInputType.number,
+        textDirection: TextDirection.ltr,
+        decoration: fieldDecoration('رقم VLAN', icon: Icons.account_tree),
+        validator: (value) {
+          final input = value?.trim() ?? '';
+          if (input.isEmpty) return null;
+          final number = int.tryParse(input);
+          if (number == null || number < 1 || number > 4094) {
+            return 'VLAN يجب أن يكون بين 1 و 4094';
+          }
+          return null;
+        },
+      ),
+      TextFormField(
+        controller: _customer,
+        decoration: fieldDecoration('اسم العميل', icon: Icons.person),
+        validator: (value) => _required(value, 'اسم العميل'),
+      ),
+      TextFormField(
+        controller: _phone,
+        keyboardType: TextInputType.phone,
+        textDirection: TextDirection.ltr,
+        decoration: fieldDecoration('رقم الهاتف (اختياري)', icon: Icons.phone),
+      ),
+      TextFormField(
+        controller: _location,
+        decoration:
+            fieldDecoration('مكان / قطاع التركيب', icon: Icons.location_on),
+        validator: (value) => _required(value, 'مكان التركيب'),
+      ),
+      TextFormField(
+        controller: _model,
+        decoration: fieldDecoration('نوع / موديل الجهاز',
+            icon: Icons.category, hint: 'أدخل أي موديل تريده'),
+        validator: (value) => _required(value, 'نوع أو موديل الجهاز'),
+      ),
+      TextFormField(
+        controller: _password,
+        obscureText: _obscurePassword,
+        enableSuggestions: false,
+        autocorrect: false,
+        keyboardType: TextInputType.visiblePassword,
+        textDirection: TextDirection.ltr,
+        decoration: fieldDecoration(
+          'كلمة مرور الجهاز (اختياري)',
+          icon: Icons.lock_outline,
+          suffix: IconButton(
+            tooltip:
+                _obscurePassword ? 'إظهار كلمة المرور' : 'إخفاء كلمة المرور',
+            onPressed: () =>
+                setState(() => _obscurePassword = !_obscurePassword),
+            icon: Icon(
+              _obscurePassword ? Icons.visibility : Icons.visibility_off,
+            ),
+          ),
+        ),
+      ),
+      DropdownButtonFormField<DeviceStatus>(
+        initialValue: _status,
+        decoration: fieldDecoration('حالة الجهاز', icon: Icons.fact_check),
+        dropdownColor: AppColors.card,
+        items: DeviceStatus.values.map((status) {
+          return DropdownMenuItem(
+            value: status,
+            child: Text(statusText(status)),
+          );
+        }).toList(),
+        onChanged: (status) {
+          if (status != null) setState(() => _status = status);
+        },
+      ),
+      TextFormField(
+        controller: _notes,
+        minLines: 2,
+        maxLines: 4,
+        decoration:
+            fieldDecoration('ملاحظات إضافية (اختياري)', icon: Icons.notes),
+      ),
+    ];
+
+    return Scaffold(
+      appBar: AppBar(title: Text(_isEdit ? 'تعديل الجهاز' : 'إضافة جهاز جديد')),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Centered(
+          maxWidth: 900,
+          child: Form(
+            key: _formKey,
+            child: LayoutBuilder(builder: (context, constraints) {
+              const gap = 16.0;
+              final twoColumns = constraints.maxWidth >= 720;
+              final fieldWidth = twoColumns
+                  ? (constraints.maxWidth - gap) / 2
+                  : constraints.maxWidth;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                    spacing: gap,
+                    runSpacing: gap,
+                    children: [
+                      for (var index = 0; index < fields.length; index++)
+                        SizedBox(
+                          width: index >= 7 ? constraints.maxWidth : fieldWidth,
+                          child: fields[index],
+                        ),
+                      SizedBox(
+                        width: constraints.maxWidth,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: _pickDate,
+                          child: InputDecorator(
+                            decoration: fieldDecoration('تاريخ التسجيل',
+                                icon: Icons.event),
+                            child: Text(formatDate(_installDate)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                  SizedBox(
+                    height: 52,
+                    child: FilledButton.icon(
+                      onPressed: _saving ? null : _save,
+                      icon: _saving
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.save),
+                      label: Text(_isEdit ? 'حفظ التعديلات' : 'حفظ الجهاز'),
+                    ),
+                  ),
+                ],
+              );
+            }),
+          ),
+        ),
+      ),
+    );
+  }
 }

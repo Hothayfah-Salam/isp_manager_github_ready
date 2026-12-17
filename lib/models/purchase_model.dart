@@ -1,12 +1,19 @@
-enum PurchaseCategory { broadcastingDevices, cables, switches, boxes, other }
+enum PurchaseCategory { broadcastDevice, cable, networkSwitch, box, other }
 
-String purchaseCategoryText(PurchaseCategory value) {
-  switch (value) {
-    case PurchaseCategory.broadcastingDevices: return 'أجهزة البث';
-    case PurchaseCategory.cables: return 'أسلاك';
-    case PurchaseCategory.switches: return 'سويتشات';
-    case PurchaseCategory.boxes: return 'الصناديق';
-    case PurchaseCategory.other: return 'أخرى';
+extension PurchaseCategoryLabel on PurchaseCategory {
+  String get label {
+    switch (this) {
+      case PurchaseCategory.broadcastDevice:
+        return 'أجهزة البث';
+      case PurchaseCategory.cable:
+        return 'أسلاك';
+      case PurchaseCategory.networkSwitch:
+        return 'سويتشات';
+      case PurchaseCategory.box:
+        return 'الصناديق';
+      case PurchaseCategory.other:
+        return 'أخرى';
+    }
   }
 }
 
@@ -16,54 +23,86 @@ class Purchase {
   final String invoiceNumber;
   final String purchaseDate;
   final String notes;
-  final String deviceType;
-  final String model;
-  final String cableType;
-  final double meterQuantity;
-  final double meterPrice;
-  final String switchClass;
-  final double quantity;
   final String type;
-  final String size;
-  final double price;
+  final String model;
+  final String unitPrice;
+  final String cableType;
+  final String lengthMeters;
+  final String meterPrice;
+  final String switchSpeed;
+  final String quantity;
+  final String boxSize;
 
   const Purchase({
     this.id,
     required this.category,
-    required this.invoiceNumber,
+    this.invoiceNumber = '',
     required this.purchaseDate,
     this.notes = '',
-    this.deviceType = '', this.model = '', this.cableType = '',
-    this.meterQuantity = 0, this.meterPrice = 0, this.switchClass = '',
-    this.quantity = 0, this.type = '', this.size = '', this.price = 0,
+    this.type = '',
+    this.model = '',
+    this.unitPrice = '',
+    this.cableType = '',
+    this.lengthMeters = '',
+    this.meterPrice = '',
+    this.switchSpeed = '',
+    this.quantity = '',
+    this.boxSize = '',
   });
 
-  double get total => category == PurchaseCategory.cables
-      ? meterQuantity * meterPrice
-      : quantity * price > 0 ? quantity * price : price;
+  double get total {
+    double number(String value) =>
+        double.tryParse(value.trim().replaceAll(',', '.')) ?? 0;
+    switch (category) {
+      case PurchaseCategory.broadcastDevice:
+        return number(unitPrice);
+      case PurchaseCategory.cable:
+        return number(lengthMeters) * number(meterPrice);
+      case PurchaseCategory.networkSwitch:
+      case PurchaseCategory.box:
+      case PurchaseCategory.other:
+        return number(quantity) * number(unitPrice);
+    }
+  }
 
-  Map<String, dynamic> toMap() => {
-    if (id != null) 'id': id, 'category': category.name,
-    'invoiceNumber': invoiceNumber, 'purchaseDate': purchaseDate, 'notes': notes,
-    'deviceType': deviceType, 'model': model, 'cableType': cableType,
-    'meterQuantity': meterQuantity, 'meterPrice': meterPrice,
-    'switchClass': switchClass, 'quantity': quantity, 'type': type,
-    'size': size, 'price': price,
-  };
+  Map<String, Object?> toMap() => {
+        if (id != null) 'id': id,
+        'category': category.name,
+        'invoiceNumber': invoiceNumber,
+        'purchaseDate': purchaseDate,
+        'notes': notes,
+        'type': type,
+        'model': model,
+        'unitPrice': unitPrice,
+        'cableType': cableType,
+        'lengthMeters': lengthMeters,
+        'meterPrice': meterPrice,
+        'switchSpeed': switchSpeed,
+        'quantity': quantity,
+        'boxSize': boxSize,
+      };
 
-  factory Purchase.fromMap(Map<String, dynamic> map) {
-    final categoryName = (map['category'] ?? PurchaseCategory.other.name).toString();
-    final category = PurchaseCategory.values.firstWhere((v) => v.name == categoryName,
-      orElse: () => PurchaseCategory.other);
-    double number(Object? value) => double.tryParse((value ?? 0).toString()) ?? 0;
-    return Purchase(id: map['id'] as int?, category: category,
+  factory Purchase.fromMap(Map<String, Object?> map) {
+    final categoryName = (map['category'] ?? '').toString();
+    final category = PurchaseCategory.values.firstWhere(
+      (value) => value.name == categoryName,
+      orElse: () => PurchaseCategory.other,
+    );
+    return Purchase(
+      id: map['id'] as int?,
+      category: category,
       invoiceNumber: (map['invoiceNumber'] ?? '').toString(),
       purchaseDate: (map['purchaseDate'] ?? '').toString(),
-      notes: (map['notes'] ?? '').toString(), deviceType: (map['deviceType'] ?? '').toString(),
-      model: (map['model'] ?? '').toString(), cableType: (map['cableType'] ?? '').toString(),
-      meterQuantity: number(map['meterQuantity']), meterPrice: number(map['meterPrice']),
-      switchClass: (map['switchClass'] ?? '').toString(), quantity: number(map['quantity']),
-      type: (map['type'] ?? '').toString(), size: (map['size'] ?? '').toString(),
-      price: number(map['price']));
+      notes: (map['notes'] ?? '').toString(),
+      type: (map['type'] ?? '').toString(),
+      model: (map['model'] ?? '').toString(),
+      unitPrice: (map['unitPrice'] ?? '').toString(),
+      cableType: (map['cableType'] ?? '').toString(),
+      lengthMeters: (map['lengthMeters'] ?? '').toString(),
+      meterPrice: (map['meterPrice'] ?? '').toString(),
+      switchSpeed: (map['switchSpeed'] ?? '').toString(),
+      quantity: (map['quantity'] ?? '').toString(),
+      boxSize: (map['boxSize'] ?? '').toString(),
+    );
   }
 }

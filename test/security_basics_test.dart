@@ -19,6 +19,25 @@ void main() {
     expect(device.toMap()['ipAddress'], '192.168.1.100');
   });
 
+  test('MAC, broadcast type, and empty VLAN survive device mapping', () {
+    const device = Device(
+      ipAddress: '',
+      macAddress: 'AA:BB:CC:DD:EE:FF',
+      broadcastType: BroadcastType.streets,
+      vlanId: '',
+      customerName: 'عميل',
+      phone: '',
+      location: 'الموقع',
+      model: 'جهاز',
+      installDate: '2026-12-18',
+    );
+
+    final loaded = Device.fromMap(device.toMap());
+    expect(loaded.macAddress, device.macAddress);
+    expect(loaded.broadcastType, BroadcastType.streets);
+    expect(loaded.vlanId, isEmpty);
+  });
+
   test('all manual statuses have distinct labels and survive database mapping',
       () {
     for (final status in DeviceStatus.values) {
