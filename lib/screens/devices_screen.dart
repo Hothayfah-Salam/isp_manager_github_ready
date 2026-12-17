@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:excel/excel.dart';
 
 import '../models/device_model.dart';
 import '../services/db_helper.dart';
@@ -8,7 +10,7 @@ import '../utils/helpers.dart';
 import 'device_details_screen.dart';
 import 'device_form_screen.dart';
 
-enum _ExportChoice { allCsv, allPdf, shownCsv, shownPdf }
+enum _ExportChoice { allExcel, importExcel, allCsv, allPdf, shownCsv, shownPdf }
 
 class DevicesScreen extends StatefulWidget {
   const DevicesScreen({super.key});
@@ -45,6 +47,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
       if (_statusFilter != null && device.status != _statusFilter) return false;
       if (query.isEmpty) return true;
       return device.ipAddress.toLowerCase().contains(query) ||
+          device.macAddress.toLowerCase().contains(query) ||
           device.vlanId.toLowerCase().contains(query) ||
           device.customerName.toLowerCase().contains(query) ||
           device.phone.toLowerCase().contains(query) ||
@@ -54,10 +57,8 @@ class _DevicesScreenState extends State<DevicesScreen> {
   }
 
   Future<void> _export(_ExportChoice choice) async {
-    final isAll =
-        choice == _ExportChoice.allCsv || choice == _ExportChoice.allPdf;
-    final isPdf =
-        choice == _ExportChoice.allPdf || choice == _ExportChoice.shownPdf;
+    final isAll = choice == _ExportChoice.allExcel || choice == _ExportChoice.allCsv || choice == _ExportChoice.allPdf;
+    final isPdf = choice == _ExportChoice.allPdf || choice == _ExportChoice.shownPdf;
     final data = isAll ? _devices : _filtered;
     if (data.isEmpty) {
       showSnack(context, 'لا توجد سجلات لتصديرها', error: true);
@@ -65,7 +66,9 @@ class _DevicesScreenState extends State<DevicesScreen> {
     }
     setState(() => _exporting = true);
     try {
-      if (isPdf) {
+      if (choice == _ExportChoice.allExcel) {
+        await ExportService.exportExcel(data);
+      } else if (isPdf) {
         await ExportService.exportPdf(data);
       } else {
         await ExportService.exportCsv(data);
@@ -77,6 +80,32 @@ class _DevicesScreenState extends State<DevicesScreen> {
     } finally {
       if (mounted) setState(() => _exporting = false);
     }
+  }
+
+  Future<void> _importExcel() async {
+    try {
+      final result = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['xlsx'], withData: true);
+      if (result == null) return;
+      final bytes = result.files.single.bytes;
+      if (bytes == null) throw Exception('تعذر قراءة الملف');
+      final book = Excel.decodeBytes(bytes);
+      final sheet = book.tables.values.first;
+      if (sheet.rows.isEmpty) throw Exception('الملف فارغ');
+      final headers = sheet.rows.first.map((c) => c?.value?.toString().trim() ?? '').toList();
+      String cell(List<dynamic> row, String name) { final i = headers.indexWhere((h) => h == name); return i >= 0 && i < row.length ? row[i]?.value?.toString().trim() ?? '' : ''; }
+      var count = 0;
+      for (final row in sheet.rows.skip(1)) {
+        final customer = cell(row, 'اسم العميل');
+        if (customer.isEmpty) continue;
+        final broadcast = cell(row, 'نوع البث') == 'شوارع' ? BroadcastType.streets : BroadcastType.home;
+        final statusTextValue = cell(row, 'الحالة');
+        final status = DeviceStatus.values.firstWhere((v) => statusText(v) == statusTextValue, orElse: () => DeviceStatus.monitoring);
+        await DbHelper.instance.insert(Device(ipAddress: cell(row,'عنوان IP الجهاز'), vlanId: cell(row,'VLAN'), customerName: customer, phone: cell(row,'الهاتف'), location: cell(row,'الموقع / القطاع'), model: cell(row,'نوع / موديل الجهاز'), macAddress: cell(row,'عنوان MAC'), broadcastType: broadcast, installDate: cell(row,'تاريخ التسجيل').isEmpty ? formatDate(DateTime.now()) : cell(row,'تاريخ التسجيل'), status: status, notes: cell(row,'الملاحظات')));
+        count++;
+      }
+      await _load();
+      if (mounted) showSnack(context, 'تم استيراد $count جهاز من ملف Excel');
+    } catch (e) { if (mounted) showSnack(context, 'تعذر استيراد الملف: $e', error: true); }
   }
 
   Future<void> _openDetails(Device device) async {
@@ -115,8 +144,11 @@ class _DevicesScreenState extends State<DevicesScreen> {
             PopupMenuButton<_ExportChoice>(
               tooltip: 'تصدير السجلات',
               icon: const Icon(Icons.ios_share),
-              onSelected: _export,
+              onSelected: (choice) => choice == _ExportChoice.importExcel ? _importExcel() : _export(choice),
               itemBuilder: (context) => const [
+                PopupMenuItem(value: _ExportChoice.importExcel, child: Text('استيراد أجهزة من Excel')),
+                PopupMenuItem(value: _ExportChoice.allExcel, child: Text('تصدير كل الأجهزة — Excel')),
+                PopupMenuDivider(),
                 PopupMenuItem(
                   value: _ExportChoice.allCsv,
                   child: Text('كل قاعدة البيانات — CSV / Excel'),
@@ -155,7 +187,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                     child: TextField(
                       onChanged: (value) => setState(() => _query = value),
                       decoration: fieldDecoration(
-                        'بحث بعنوان IP أو VLAN أو اسم العميل أو الهاتف أو الموقع',
+                        'بحث بعنوان IP أو MAC أو VLAN أو اسم العميل أو الهاتف أو الموقع',
                         icon: Icons.search,
                       ),
                     ),
@@ -278,7 +310,9 @@ class _DeviceCard extends StatelessWidget {
                 'IP: ${device.ipAddress.isEmpty ? '-' : device.ipAddress}',
                 ltr: true,
               ),
-              _row(Icons.account_tree, 'VLAN: ${device.vlanId}', ltr: true),
+              _row(Icons.account_tree, 'VLAN: ${device.vlanId.isEmpty ? '-' : device.vlanId}', ltr: true),
+              _row(Icons.perm_device_information, 'MAC: ${device.macAddress.isEmpty ? '-' : device.macAddress}', ltr: true),
+              _row(Icons.cell_tower, 'البث: ${broadcastTypeText(device.broadcastType)}'),
               _row(Icons.category, 'الموديل: ${device.model}'),
               _row(Icons.location_on, 'الموقع: ${device.location}'),
               _row(Icons.phone, 'الهاتف: ${device.phone}', ltr: true),

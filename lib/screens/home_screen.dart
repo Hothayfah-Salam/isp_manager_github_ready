@@ -6,6 +6,7 @@ import '../utils/app_theme.dart';
 import '../utils/helpers.dart';
 import 'device_form_screen.dart';
 import 'devices_screen.dart';
+import 'purchases_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -100,6 +101,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           color: AppColors.blue,
                           onTap: () => _open(const DeviceFormScreen()),
                         );
+                        final purchasesCard = _ActionCard(icon: Icons.shopping_cart, title: 'إدارة المشتريات', subtitle: 'إضافة وتعديل وتفاصيل مشتريات الشبكة', color: AppColors.orange, onTap: () => _open(const PurchasesScreen()));
                         final viewCard = _ActionCard(
                           icon: Icons.list_alt,
                           title: 'عرض الأجهزة',
@@ -108,21 +110,9 @@ class _HomeScreenState extends State<HomeScreen> {
                           onTap: () => _open(const DevicesScreen()),
                         );
                         if (constraints.maxWidth >= 700) {
-                          return Row(
-                            children: [
-                              Expanded(child: addCard),
-                              const SizedBox(width: 16),
-                              Expanded(child: viewCard),
-                            ],
-                          );
+                          return Column(children: [Row(children: [Expanded(child: addCard), const SizedBox(width: 16), Expanded(child: viewCard)]), const SizedBox(height: 14), purchasesCard]);
                         }
-                        return Column(
-                          children: [
-                            addCard,
-                            const SizedBox(height: 14),
-                            viewCard,
-                          ],
-                        );
+                        return Column(children: [addCard, const SizedBox(height: 14), viewCard, const SizedBox(height: 14), purchasesCard]);
                       }),
                     ],
                   ),
