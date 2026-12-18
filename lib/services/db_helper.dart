@@ -7,6 +7,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import '../models/device_model.dart';
 import '../models/inventory_stock.dart';
 import '../models/material_usage_model.dart';
+import '../models/network_model.dart';
 import '../models/purchase_model.dart';
 import '../models/ready_device_model.dart';
 import 'credential_vault.dart';
@@ -50,11 +51,13 @@ class DbHelper {
     final path = p.join(dir.path, 'isp_devices.db');
     return openDatabase(
       path,
-      version: 7,
+      version: 8,
       onCreate: (db, version) async {
+        await _createNetworksTable(db);
         await db.execute('''
           CREATE TABLE $_table (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
+            networkId INTEGER NOT NULL DEFAULT 1,
             ssid TEXT NOT NULL,
             vlanId TEXT NOT NULL,
             ipAddress TEXT NOT NULL,
@@ -74,6 +77,7 @@ class DbHelper {
         ''');
         await _createPurchasesTable(db);
         await _createInventoryTables(db);
+        await migrateNetworks(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -98,14 +102,62 @@ class DbHelper {
           await _addIsDemoColumnIfMissing(db);
           await _createInventoryTables(db);
         }
+        if (oldVersion < 8) {
+          await migrateNetworks(db);
+        }
       },
     );
+  }
+
+  Future<void> _createNetworksTable(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS networks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE,
+        createdAt TEXT NOT NULL DEFAULT ''
+      )
+    ''');
+    await db.insert(
+      'networks',
+      {
+        'id': 1,
+        'name': 'مكاري نت',
+        'createdAt': DateTime.now().toIso8601String()
+      },
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
+  }
+
+  Future<void> migrateNetworks(DatabaseExecutor db) async {
+    await _createNetworksTable(db);
+    for (final table in [
+      _table,
+      'purchases',
+      'ready_devices',
+      'material_usages',
+    ]) {
+      final columns = await db.rawQuery('PRAGMA table_info($table)');
+      if (columns.isNotEmpty &&
+          !columns.any((column) => column['name'] == 'networkId')) {
+        await db.execute(
+            'ALTER TABLE $table ADD COLUMN networkId INTEGER NOT NULL DEFAULT 1');
+      }
+    }
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_devices_network ON $_table(networkId)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_purchases_network ON purchases(networkId)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_ready_devices_network ON ready_devices(networkId)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_material_usages_network ON material_usages(networkId)');
   }
 
   Future<void> _createPurchasesTable(DatabaseExecutor db) async {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS purchases (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        networkId INTEGER NOT NULL DEFAULT 1,
         category TEXT NOT NULL,
         invoiceNumber TEXT NOT NULL DEFAULT '',
         purchaseDate TEXT NOT NULL,
@@ -128,6 +180,7 @@ class DbHelper {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS ready_devices (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        networkId INTEGER NOT NULL DEFAULT 1,
         purchaseId INTEGER NOT NULL,
         ipAddress TEXT NOT NULL DEFAULT '',
         macAddress TEXT NOT NULL DEFAULT '',
@@ -139,6 +192,7 @@ class DbHelper {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS material_usages (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        networkId INTEGER NOT NULL DEFAULT 1,
         purchaseId INTEGER NOT NULL,
         quantityUsed TEXT NOT NULL,
         notes TEXT NOT NULL DEFAULT ''
@@ -156,6 +210,67 @@ class DbHelper {
       await db.execute(
           'ALTER TABLE purchases ADD COLUMN isDemo INTEGER NOT NULL DEFAULT 0');
     }
+  }
+
+  Future<List<Network>> getNetworks() async {
+    final db = await database;
+    final rows = await db.query('networks', orderBy: 'id ASC');
+    return rows.map((row) => Network.fromMap(row)).toList();
+  }
+
+  Future<int> insertNetwork(String name) async {
+    final cleanName = name.trim();
+    if (cleanName.isEmpty) throw ArgumentError('اسم الشبكة مطلوب');
+    final db = await database;
+    final duplicate = await db.rawQuery(
+        'SELECT id FROM networks WHERE lower(name) = lower(?) LIMIT 1',
+        [cleanName]);
+    if (duplicate.isNotEmpty) throw StateError('اسم الشبكة مستخدم مسبقًا.');
+    return db.insert('networks', {
+      'name': cleanName,
+      'createdAt': DateTime.now().toIso8601String(),
+    });
+  }
+
+  Future<int> updateNetwork(int id, String name) async {
+    final cleanName = name.trim();
+    if (cleanName.isEmpty) throw ArgumentError('اسم الشبكة مطلوب');
+    final db = await database;
+    final duplicate = await db.rawQuery(
+        'SELECT id FROM networks WHERE lower(name) = lower(?) AND id != ? LIMIT 1',
+        [cleanName, id]);
+    if (duplicate.isNotEmpty) throw StateError('اسم الشبكة مستخدم مسبقًا.');
+    return db.update('networks', {'name': cleanName},
+        where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<int> deleteNetwork(int id) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final networks = await txn.query('networks', columns: ['id']);
+      if (networks.length <= 1)
+        throw StateError('يجب إبقاء شبكة واحدة على الأقل.');
+      for (final table in [
+        _table,
+        'purchases',
+        'ready_devices',
+        'material_usages',
+      ]) {
+        final rows = await txn.rawQuery(
+            'SELECT COUNT(*) AS count FROM $table WHERE networkId = ?', [id]);
+        if (((rows.first['count'] as num?)?.toInt() ?? 0) > 0) {
+          throw StateError(
+              'لا يمكن حذف شبكة مرتبطة بأجهزة أو مشتريات أو مخزون.');
+        }
+      }
+      return txn.delete('networks', where: 'id = ?', whereArgs: [id]);
+    });
+  }
+
+  Future<bool> _networkExists(DatabaseExecutor db, int id) async {
+    final rows = await db.query('networks',
+        columns: ['id'], where: 'id = ?', whereArgs: [id], limit: 1);
+    return rows.isNotEmpty;
   }
 
   Future<void> _encryptLegacyRows(Database db) async {
@@ -271,18 +386,27 @@ class DbHelper {
 
   Future<int> insert(Device device) async {
     final db = await database;
+    if (!await _networkExists(db, device.networkId)) {
+      throw StateError('الشبكة المحددة غير موجودة.');
+    }
     final map = await _encryptedMap(device);
     map.remove('id');
     return db.insert(_table, map);
   }
 
-  Future<void> insertMany(List<Device> devices) async {
+  Future<void> insertMany(List<Device> devices, {int? networkId}) async {
     if (devices.isEmpty) return;
+    final db = await database;
+    final targetNetworkId = networkId ?? devices.first.networkId;
+    if (!await _networkExists(db, targetNetworkId)) {
+      throw StateError('الشبكة المحددة غير موجودة.');
+    }
     final maps = <Map<String, Object?>>[];
     for (final device in devices) {
-      maps.add(await _encryptedMap(device));
+      final map = await _encryptedMap(device);
+      map['networkId'] = targetNetworkId;
+      maps.add(map);
     }
-    final db = await database;
     await db.transaction((txn) async {
       final batch = txn.batch();
       for (final map in maps) {
@@ -295,6 +419,9 @@ class DbHelper {
 
   Future<int> update(Device device) async {
     final db = await database;
+    if (!await _networkExists(db, device.networkId)) {
+      throw StateError('الشبكة المحددة غير موجودة.');
+    }
     return db.update(_table, await _encryptedMap(device),
         where: 'id = ?', whereArgs: [device.id]);
   }
@@ -304,9 +431,11 @@ class DbHelper {
     return db.delete(_table, where: 'id = ?', whereArgs: [id]);
   }
 
-  Future<List<Device>> getAll() async {
+  Future<List<Device>> getAll({int? networkId}) async {
     final db = await database;
-    final rows = await db.query(_table);
+    final rows = await db.query(_table,
+        where: networkId == null ? null : 'networkId = ?',
+        whereArgs: networkId == null ? null : [networkId]);
     final devices = <Device>[];
     for (final row in rows) {
       devices.add(await _decryptRow(row));
@@ -325,6 +454,9 @@ class DbHelper {
 
   Future<int> insertPurchase(Purchase purchase) async {
     final db = await database;
+    if (!await _networkExists(db, purchase.networkId)) {
+      throw StateError('الشبكة المحددة غير موجودة.');
+    }
     final map = await _encryptedPurchaseMap(purchase);
     map.remove('id');
     return db.insert('purchases', map);
@@ -335,6 +467,9 @@ class DbHelper {
     final db = await database;
     final values = await _encryptedPurchaseMap(purchase);
     return db.transaction((txn) async {
+      if (!await _networkExists(txn, purchase.networkId)) {
+        throw StateError('الشبكة المحددة غير موجودة.');
+      }
       final rows = await txn.query('purchases',
           where: 'id = ?', whereArgs: [purchase.id], limit: 1);
       if (rows.isEmpty) return 0;
@@ -348,6 +483,10 @@ class DbHelper {
       if (_purchasedQuantity(purchase) + 0.000001 < readyCount + materialUsed) {
         throw StateError('الكمية الجديدة أقل من الكمية المصروفة أو المركبة.');
       }
+      await txn.update('ready_devices', {'networkId': purchase.networkId},
+          where: 'purchaseId = ?', whereArgs: [purchase.id]);
+      await txn.update('material_usages', {'networkId': purchase.networkId},
+          where: 'purchaseId = ?', whereArgs: [purchase.id]);
       return txn.update('purchases', values,
           where: 'id = ?', whereArgs: [purchase.id]);
     });
@@ -364,9 +503,11 @@ class DbHelper {
     });
   }
 
-  Future<List<Purchase>> getAllPurchases() async {
+  Future<List<Purchase>> getAllPurchases({int? networkId}) async {
     final db = await database;
-    final rows = await db.query('purchases');
+    final rows = await db.query('purchases',
+        where: networkId == null ? null : 'networkId = ?',
+        whereArgs: networkId == null ? null : [networkId]);
     final purchases = <Purchase>[];
     for (final row in rows) {
       purchases.add(await _decryptPurchaseRow(row));
@@ -397,7 +538,8 @@ class DbHelper {
         purchased: _purchasedQuantity(purchase), used: ready.toDouble());
   }
 
-  Future<int> insertReadyDevice(ReadyDevice readyDevice) async {
+  Future<int> insertReadyDevice(ReadyDevice readyDevice,
+      {int? networkId}) async {
     final db = await database;
     final map = await _encryptedReadyDeviceMap(readyDevice);
     map.remove('id');
@@ -406,6 +548,11 @@ class DbHelper {
           where: 'id = ?', whereArgs: [readyDevice.purchaseId], limit: 1);
       if (rows.isEmpty) throw StateError('سجل الشراء المحدد غير موجود.');
       final purchase = await _decryptPurchaseRow(rows.first);
+      if (readyDevice.networkId != purchase.networkId ||
+          (networkId != null && networkId != purchase.networkId)) {
+        throw StateError('لا يمكن استخدام مخزون تابع لشبكة أخرى.');
+      }
+      map['networkId'] = purchase.networkId;
       if (!_isReadyDeviceCategory(purchase.category)) {
         throw StateError('اختر جهازًا أو سويتشًا أو صنفًا قابلًا للبرمجة.');
       }
@@ -421,9 +568,12 @@ class DbHelper {
     });
   }
 
-  Future<List<ReadyDevice>> getReadyDevices() async {
+  Future<List<ReadyDevice>> getReadyDevices({int? networkId}) async {
     final db = await database;
-    final rows = await db.query('ready_devices', orderBy: 'id DESC');
+    final rows = await db.query('ready_devices',
+        where: networkId == null ? null : 'networkId = ?',
+        whereArgs: networkId == null ? null : [networkId],
+        orderBy: 'id DESC');
     final devices = <ReadyDevice>[];
     for (final source in rows) {
       final row = Map<String, Object?>.from(source);
@@ -439,6 +589,7 @@ class DbHelper {
       }
       devices.add(ReadyDevice(
         id: row['id'] as int?,
+        networkId: (row['networkId'] as num?)?.toInt() ?? 1,
         purchaseId: row['purchaseId'] as int,
         ipAddress: (row['ipAddress'] ?? '').toString(),
         macAddress: (row['macAddress'] ?? '').toString(),
@@ -455,7 +606,7 @@ class DbHelper {
     return db.delete('ready_devices', where: 'id = ?', whereArgs: [id]);
   }
 
-  Future<int> insertMaterialUsage(MaterialUsage usage) async {
+  Future<int> insertMaterialUsage(MaterialUsage usage, {int? networkId}) async {
     final db = await database;
     final map = await _encryptedMaterialUsageMap(usage);
     map.remove('id');
@@ -464,6 +615,11 @@ class DbHelper {
           where: 'id = ?', whereArgs: [usage.purchaseId], limit: 1);
       if (rows.isEmpty) throw StateError('سجل الشراء المحدد غير موجود.');
       final purchase = await _decryptPurchaseRow(rows.first);
+      if (usage.networkId != purchase.networkId ||
+          (networkId != null && networkId != purchase.networkId)) {
+        throw StateError('لا يمكن استخدام مخزون تابع لشبكة أخرى.');
+      }
+      map['networkId'] = purchase.networkId;
       if (!_isConsumableCategory(purchase.category)) {
         throw StateError('اختر سلكًا أو صندوقًا لتسجيل استخدامه.');
       }
@@ -485,9 +641,12 @@ class DbHelper {
     });
   }
 
-  Future<List<MaterialUsage>> getMaterialUsages() async {
+  Future<List<MaterialUsage>> getMaterialUsages({int? networkId}) async {
     final db = await database;
-    final rows = await db.query('material_usages', orderBy: 'id DESC');
+    final rows = await db.query('material_usages',
+        where: networkId == null ? null : 'networkId = ?',
+        whereArgs: networkId == null ? null : [networkId],
+        orderBy: 'id DESC');
     final usages = <MaterialUsage>[];
     for (final source in rows) {
       final row = Map<String, Object?>.from(source);
@@ -497,6 +656,7 @@ class DbHelper {
           await CredentialVault.decrypt((row['notes'] ?? '').toString());
       usages.add(MaterialUsage(
         id: row['id'] as int?,
+        networkId: (row['networkId'] as num?)?.toInt() ?? 1,
         purchaseId: row['purchaseId'] as int,
         quantityUsed: (row['quantityUsed'] ?? '').toString(),
         notes: (row['notes'] ?? '').toString(),
@@ -693,7 +853,10 @@ class DbHelper {
   Future<Map<String, Object?>> _encryptedPurchaseMap(Purchase purchase) async {
     final values = Map<String, Object?>.from(purchase.toMap());
     for (final entry in values.entries.toList()) {
-      if (entry.key != 'id' && entry.key != 'isDemo' && entry.value != null) {
+      if (entry.key != 'id' &&
+          entry.key != 'networkId' &&
+          entry.key != 'isDemo' &&
+          entry.value != null) {
         values[entry.key] =
             await CredentialVault.encrypt(entry.value.toString());
       }
@@ -704,7 +867,10 @@ class DbHelper {
   Future<Purchase> _decryptPurchaseRow(Map<String, Object?> row) async {
     final values = Map<String, Object?>.from(row);
     for (final entry in values.entries.toList()) {
-      if (entry.key != 'id' && entry.key != 'isDemo' && entry.value != null) {
+      if (entry.key != 'id' &&
+          entry.key != 'networkId' &&
+          entry.key != 'isDemo' &&
+          entry.value != null) {
         values[entry.key] =
             await CredentialVault.decrypt(entry.value.toString());
       }

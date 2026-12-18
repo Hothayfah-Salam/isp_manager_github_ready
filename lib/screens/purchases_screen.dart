@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/purchase_model.dart';
+import '../models/network_model.dart';
 import '../services/db_helper.dart';
 import '../services/purchase_excel_service.dart';
 import '../utils/app_theme.dart';
@@ -17,6 +18,8 @@ class PurchasesScreen extends StatefulWidget {
 
 class _PurchasesScreenState extends State<PurchasesScreen> {
   List<Purchase> _purchases = [];
+  List<Network> _networks = [];
+  int _networkId = 1;
   String _query = '';
   bool _loading = true;
   bool _exporting = false;
@@ -28,9 +31,16 @@ class _PurchasesScreenState extends State<PurchasesScreen> {
   }
 
   Future<void> _load() async {
-    final purchases = await DbHelper.instance.getAllPurchases();
+    final networks = await DbHelper.instance.getNetworks();
+    if (networks.isNotEmpty &&
+        !networks.any((network) => network.id == _networkId)) {
+      _networkId = networks.first.id!;
+    }
+    final purchases =
+        await DbHelper.instance.getAllPurchases(networkId: _networkId);
     if (!mounted) return;
     setState(() {
+      _networks = networks;
       _purchases = purchases;
       _loading = false;
     });
@@ -50,7 +60,8 @@ class _PurchasesScreenState extends State<PurchasesScreen> {
 
   Future<void> _openForm([Purchase? purchase]) async {
     await Navigator.of(context).push<bool>(MaterialPageRoute(
-      builder: (_) => PurchaseFormScreen(purchase: purchase),
+      builder: (_) => PurchaseFormScreen(
+          purchase: purchase, networkId: purchase?.networkId ?? _networkId),
     ));
     await _load();
   }
@@ -111,6 +122,32 @@ class _PurchasesScreenState extends State<PurchasesScreen> {
               maxWidth: 1200,
               child: Column(
                 children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                    child: DropdownButtonFormField<int>(
+                      initialValue:
+                          _networks.any((network) => network.id == _networkId)
+                              ? _networkId
+                              : null,
+                      decoration: fieldDecoration('مشتريات الشبكة',
+                          icon: Icons.wifi_tethering),
+                      dropdownColor: AppColors.card,
+                      items: _networks
+                          .map((network) => DropdownMenuItem(
+                                value: network.id!,
+                                child: Text(network.name),
+                              ))
+                          .toList(),
+                      onChanged: (value) async {
+                        if (value == null) return;
+                        setState(() {
+                          _networkId = value;
+                          _loading = true;
+                        });
+                        await _load();
+                      },
+                    ),
+                  ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
                     child: AppCard(

@@ -19,6 +19,7 @@ extension PurchaseCategoryLabel on PurchaseCategory {
 
 class Purchase {
   final int? id;
+  final int networkId;
   final PurchaseCategory category;
   final String invoiceNumber;
   final String purchaseDate;
@@ -36,6 +37,7 @@ class Purchase {
 
   const Purchase({
     this.id,
+    this.networkId = 1,
     required this.category,
     this.invoiceNumber = '',
     required this.purchaseDate,
@@ -69,6 +71,7 @@ class Purchase {
 
   Map<String, Object?> toMap() => {
         if (id != null) 'id': id,
+        'networkId': networkId,
         'category': category.name,
         'invoiceNumber': invoiceNumber,
         'purchaseDate': purchaseDate,
@@ -93,6 +96,7 @@ class Purchase {
     );
     return Purchase(
       id: map['id'] as int?,
+      networkId: (map['networkId'] as num?)?.toInt() ?? 1,
       category: category,
       invoiceNumber: (map['invoiceNumber'] ?? '').toString(),
       purchaseDate: (map['purchaseDate'] ?? '').toString(),

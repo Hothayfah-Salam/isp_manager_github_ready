@@ -3,13 +3,15 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../models/device_model.dart';
+import '../models/network_model.dart';
 import '../services/db_helper.dart';
 import '../utils/app_theme.dart';
 import '../utils/helpers.dart';
 
 class DeviceFormScreen extends StatefulWidget {
   final Device? device;
-  const DeviceFormScreen({super.key, this.device});
+  final int? networkId;
+  const DeviceFormScreen({super.key, this.device, this.networkId});
 
   @override
   State<DeviceFormScreen> createState() => _DeviceFormScreenState();
@@ -29,6 +31,8 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
   late DateTime _installDate;
   late DeviceStatus _status;
   late BroadcastType _broadcastType;
+  List<Network> _networks = [];
+  int _networkId = 1;
   bool _obscurePassword = true;
   bool _saving = false;
 
@@ -51,6 +55,19 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
         DateTime.tryParse(device?.installDate ?? '') ?? DateTime.now();
     _status = device?.status ?? DeviceStatus.monitoring;
     _broadcastType = device?.broadcastType ?? BroadcastType.home;
+    _networkId = device?.networkId ?? widget.networkId ?? 1;
+    _loadNetworks();
+  }
+
+  Future<void> _loadNetworks() async {
+    final networks = await DbHelper.instance.getNetworks();
+    if (!mounted) return;
+    setState(() {
+      _networks = networks;
+      if (!networks.any((network) => network.id == _networkId)) {
+        _networkId = networks.isEmpty ? 1 : networks.first.id!;
+      }
+    });
   }
 
   @override
@@ -97,6 +114,7 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
       final old = widget.device;
       final device = Device(
         id: old?.id,
+        networkId: _networkId,
         ipAddress: _ipAddress.text.trim(),
         macAddress: _macAddress.text.trim(),
         broadcastType: _broadcastType,
@@ -127,6 +145,23 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
   @override
   Widget build(BuildContext context) {
     final fields = <Widget>[
+      DropdownButtonFormField<int>(
+        initialValue: _networks.any((network) => network.id == _networkId)
+            ? _networkId
+            : null,
+        decoration: fieldDecoration('الشبكة', icon: Icons.wifi_tethering),
+        dropdownColor: AppColors.card,
+        items: _networks
+            .map((network) => DropdownMenuItem(
+                  value: network.id!,
+                  child: Text(network.name),
+                ))
+            .toList(),
+        onChanged: (value) {
+          if (value != null) setState(() => _networkId = value);
+        },
+        validator: (value) => value == null ? 'أضف شبكة أولًا' : null,
+      ),
       TextFormField(
         controller: _ipAddress,
         keyboardType: TextInputType.url,

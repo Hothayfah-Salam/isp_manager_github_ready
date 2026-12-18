@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
 
 import '../models/purchase_model.dart';
+import '../models/network_model.dart';
 import '../services/db_helper.dart';
 import '../utils/app_theme.dart';
 import '../utils/helpers.dart';
 
 class PurchaseFormScreen extends StatefulWidget {
   final Purchase? purchase;
-  const PurchaseFormScreen({super.key, this.purchase});
+  final int? networkId;
+  const PurchaseFormScreen({super.key, this.purchase, this.networkId});
 
   @override
   State<PurchaseFormScreen> createState() => _PurchaseFormScreenState();
@@ -28,6 +30,8 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
   late DateTime _date;
   String _cableType = 'كهرباء';
   String _switchSpeed = 'على 100';
+  List<Network> _networks = [];
+  int _networkId = 1;
   bool _saving = false;
 
   bool get _isEdit => widget.purchase != null;
@@ -57,6 +61,19 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
         item?.cableType.isNotEmpty == true ? item!.cableType : 'كهرباء';
     _switchSpeed =
         item?.switchSpeed.isNotEmpty == true ? item!.switchSpeed : 'على 100';
+    _networkId = item?.networkId ?? widget.networkId ?? 1;
+    _loadNetworks();
+  }
+
+  Future<void> _loadNetworks() async {
+    final networks = await DbHelper.instance.getNetworks();
+    if (!mounted) return;
+    setState(() {
+      _networks = networks;
+      if (!networks.any((network) => network.id == _networkId)) {
+        _networkId = networks.isEmpty ? 1 : networks.first.id!;
+      }
+    });
   }
 
   @override
@@ -113,6 +130,7 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
     final old = widget.purchase;
     final item = Purchase(
       id: old?.id,
+      networkId: _networkId,
       category: _category,
       invoiceNumber: _invoice.text.trim(),
       purchaseDate: formatDate(_date),
@@ -287,6 +305,27 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                DropdownButtonFormField<int>(
+                  initialValue:
+                      _networks.any((network) => network.id == _networkId)
+                          ? _networkId
+                          : null,
+                  decoration: _decoration('الشبكة', Icons.wifi_tethering),
+                  dropdownColor: AppColors.card,
+                  items: _networks
+                      .map((network) => DropdownMenuItem(
+                            value: network.id!,
+                            child: Text(network.name),
+                          ))
+                      .toList(),
+                  onChanged: _isEdit
+                      ? null
+                      : (value) {
+                          if (value != null) setState(() => _networkId = value);
+                        },
+                  validator: (value) => value == null ? 'أضف شبكة أولًا' : null,
+                ),
+                const SizedBox(height: 14),
                 DropdownButtonFormField<PurchaseCategory>(
                   initialValue: _category,
                   decoration: _decoration('الصنف', Icons.shopping_bag_outlined),

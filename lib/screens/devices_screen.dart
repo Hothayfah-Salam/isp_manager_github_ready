@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 
 import '../models/device_model.dart';
+import '../models/network_model.dart';
 import '../services/db_helper.dart';
 import '../services/device_excel_service.dart';
 import '../services/export_service.dart';
@@ -31,6 +32,8 @@ class DevicesScreen extends StatefulWidget {
 
 class _DevicesScreenState extends State<DevicesScreen> {
   List<Device> _devices = [];
+  List<Network> _networks = [];
+  int _networkId = 1;
   DeviceStatus? _statusFilter;
   String _query = '';
   final Set<int> _selectedIds = {};
@@ -45,9 +48,15 @@ class _DevicesScreenState extends State<DevicesScreen> {
   }
 
   Future<void> _load() async {
-    final devices = await DbHelper.instance.getAll();
+    final networks = await DbHelper.instance.getNetworks();
+    if (networks.isNotEmpty &&
+        !networks.any((network) => network.id == _networkId)) {
+      _networkId = networks.first.id!;
+    }
+    final devices = await DbHelper.instance.getAll(networkId: _networkId);
     if (!mounted) return;
     setState(() {
+      _networks = networks;
       _devices = devices;
       _loading = false;
     });
@@ -121,7 +130,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
       setState(() => _importing = true);
       final bytes = await files.single.readAsBytes();
       final parsed = DeviceExcelService.readBytes(bytes);
-      await DbHelper.instance.insertMany(parsed.devices);
+      await DbHelper.instance.insertMany(parsed.devices, networkId: _networkId);
       final inserted = parsed.devices.length;
       await _load();
       if (!mounted) return;
@@ -147,7 +156,8 @@ class _DevicesScreenState extends State<DevicesScreen> {
 
   Future<void> _add() async {
     await Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (_) => const DeviceFormScreen()),
+      MaterialPageRoute(
+          builder: (_) => DeviceFormScreen(networkId: _networkId)),
     );
     await _load();
   }
@@ -195,15 +205,15 @@ class _DevicesScreenState extends State<DevicesScreen> {
               itemBuilder: (context) => const [
                 PopupMenuItem(
                   value: _ExportChoice.allCsv,
-                  child: Text('كل قاعدة البيانات — CSV'),
+                  child: Text('كل أجهزة الشبكة المحددة — CSV'),
                 ),
                 PopupMenuItem(
                   value: _ExportChoice.allExcel,
-                  child: Text('كل قاعدة البيانات — Excel XLSX'),
+                  child: Text('كل أجهزة الشبكة المحددة — Excel XLSX'),
                 ),
                 PopupMenuItem(
                   value: _ExportChoice.allPdf,
-                  child: Text('كل قاعدة البيانات — PDF للطباعة'),
+                  child: Text('كل أجهزة الشبكة المحددة — PDF للطباعة'),
                 ),
                 PopupMenuDivider(),
                 PopupMenuItem(
@@ -247,6 +257,33 @@ class _DevicesScreenState extends State<DevicesScreen> {
               maxWidth: 1400,
               child: Column(
                 children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                    child: DropdownButtonFormField<int>(
+                      initialValue:
+                          _networks.any((network) => network.id == _networkId)
+                              ? _networkId
+                              : null,
+                      decoration: fieldDecoration('عرض أجهزة الشبكة',
+                          icon: Icons.wifi_tethering),
+                      dropdownColor: AppColors.card,
+                      items: _networks
+                          .map((network) => DropdownMenuItem(
+                                value: network.id!,
+                                child: Text(network.name),
+                              ))
+                          .toList(),
+                      onChanged: (value) async {
+                        if (value == null) return;
+                        setState(() {
+                          _networkId = value;
+                          _selectedIds.clear();
+                          _loading = true;
+                        });
+                        await _load();
+                      },
+                    ),
+                  ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                     child: TextField(

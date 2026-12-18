@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/material_usage_model.dart';
+import '../models/network_model.dart';
 import '../models/purchase_model.dart';
 import '../models/ready_device_model.dart';
 import '../services/db_helper.dart';
@@ -15,156 +16,39 @@ class InventoryScreen extends StatefulWidget {
 }
 
 class _InventoryScreenState extends State<InventoryScreen> {
-  bool _hasDemo = false;
-  bool _loading = true;
-  bool _working = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    final hasDemo = await DbHelper.instance.hasDemoInventoryData();
-    if (mounted)
-      setState(() {
-        _hasDemo = hasDemo;
-        _loading = false;
-      });
-  }
-
-  Future<void> _addDemo() async {
-    setState(() => _working = true);
-    try {
-      final count = await DbHelper.instance.addDemoInventoryData();
-      await _load();
-      if (mounted)
-        showSnack(
-            context,
-            count == 0
-                ? 'البيانات التجريبية موجودة بالفعل'
-                : 'أضيفت بيانات تجريبية: $count مشتريات مع أجهزة ومواد مسجلة');
-    } catch (error) {
-      if (mounted)
-        showSnack(context, 'تعذر إنشاء البيانات التجريبية: $error',
-            error: true);
-    } finally {
-      if (mounted) setState(() => _working = false);
-    }
-  }
-
-  Future<void> _deleteDemo() async {
-    final accepted = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('إزالة البيانات التجريبية'),
-        content: const Text(
-            'سيتم حذف سجلات الشراء التجريبية وما يرتبط بها فقط. لن تتأثر بياناتك الحقيقية.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('إلغاء')),
-          FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('إزالة التجريبيات')),
-        ],
-      ),
-    );
-    if (accepted != true) return;
-    setState(() => _working = true);
-    try {
-      final count = await DbHelper.instance.deleteDemoInventoryData();
-      await _load();
-      if (mounted)
-        showSnack(context,
-            'تم حذف $count من سجلات الشراء التجريبية وسجلاتها المرتبطة');
-    } catch (error) {
-      if (mounted)
-        showSnack(context, 'تعذر حذف البيانات التجريبية: $error', error: true);
-    } finally {
-      if (mounted) setState(() => _working = false);
-    }
-  }
-
   Future<void> _open(Widget screen) async {
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
-    await _load();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('الأجهزة والمواد الجاهزة')),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : Centered(
-              maxWidth: 850,
-              child: ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  _InventoryAction(
-                    icon: Icons.router_outlined,
-                    title: 'الأجهزة المبرمجة الجاهزة',
-                    subtitle:
-                        'إضافة جهاز من المشتريات وخصم وحدته فورًا، مع بيانات فنية اختيارية',
-                    color: AppColors.cyan,
-                    onTap: () => _open(const ReadyDevicesScreen()),
-                  ),
-                  const SizedBox(height: 14),
-                  _InventoryAction(
-                    icon: Icons.cable,
-                    title: 'الصناديق والأسلاك المركّبة',
-                    subtitle:
-                        'تسجيل أمتار الكابل والصناديق المستخدمة وخصمها من بند الشراء',
-                    color: AppColors.green,
-                    onTap: () => _open(const InstalledMaterialsScreen()),
-                  ),
-                  const SizedBox(height: 20),
-                  AppCard(
-                    borderColor: AppColors.orange.withValues(alpha: .6),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const Text('بيانات تجريبية',
-                            style: TextStyle(
-                                fontWeight: FontWeight.bold, fontSize: 17)),
-                        const SizedBox(height: 6),
-                        const Text(
-                            'تشمل مشتريات وأجهزة جاهزة واستخدام كابل وصناديق، وتظهر بوسم تجريبي في التطبيق.'),
-                        const SizedBox(height: 14),
-                        Wrap(spacing: 10, runSpacing: 8, children: [
-                          FilledButton.icon(
-                            onPressed: _working || _hasDemo ? null : _addDemo,
-                            icon: _working
-                                ? const SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(
-                                        strokeWidth: 2))
-                                : const Icon(Icons.science_outlined),
-                            label: const Text('إضافة بيانات تجريبية'),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed:
-                                _working || !_hasDemo ? null : _deleteDemo,
-                            icon: const Icon(Icons.delete_outline),
-                            label: const Text('حذف التجريبيات فقط'),
-                          ),
-                        ]),
-                        if (_hasDemo)
-                          const Padding(
-                            padding: EdgeInsets.only(top: 10),
-                            child: Text(
-                                'توجد بيانات تجريبية؛ زر الحذف لا يمس المشتريات الحقيقية.',
-                                style: TextStyle(color: AppColors.orange)),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+      body: Centered(
+        maxWidth: 850,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            _InventoryAction(
+              icon: Icons.router_outlined,
+              title: 'الأجهزة المبرمجة الجاهزة',
+              subtitle:
+                  'إضافة جهاز من المشتريات وخصم وحدته فورًا، مع بيانات فنية اختيارية',
+              color: AppColors.cyan,
+              onTap: () => _open(const ReadyDevicesScreen()),
             ),
+            const SizedBox(height: 14),
+            _InventoryAction(
+              icon: Icons.cable,
+              title: 'الصناديق والأسلاك المركّبة',
+              subtitle:
+                  'تسجيل أمتار الكابل والصناديق المستخدمة وخصمها من بند الشراء',
+              color: AppColors.green,
+              onTap: () => _open(const InstalledMaterialsScreen()),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -232,9 +116,11 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
   final _broadcast = TextEditingController();
   final _notes = TextEditingController();
   List<Purchase> _purchases = [];
+  List<Network> _networks = [];
   List<ReadyDevice> _devices = [];
   Map<int, double> _available = {};
   int? _selectedId;
+  int _networkId = 1;
   bool _loading = true;
   bool _saving = false;
 
@@ -255,8 +141,15 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
   }
 
   Future<void> _load() async {
-    final purchases = await DbHelper.instance.getAllPurchases();
-    final devices = await DbHelper.instance.getReadyDevices();
+    final networks = await DbHelper.instance.getNetworks();
+    if (networks.isNotEmpty &&
+        !networks.any((network) => network.id == _networkId)) {
+      _networkId = networks.first.id!;
+    }
+    final purchases =
+        await DbHelper.instance.getAllPurchases(networkId: _networkId);
+    final devices =
+        await DbHelper.instance.getReadyDevices(networkId: _networkId);
     final availability = <int, double>{};
     for (final purchase in purchases) {
       if (purchase.id != null)
@@ -277,6 +170,7 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
       _available = availability;
       if (_selectedId == null || !options.any((p) => p.id == _selectedId))
         _selectedId = options.isEmpty ? null : options.first.id;
+      _networks = networks;
       _loading = false;
     });
   }
@@ -290,14 +184,17 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _saving = true);
     try {
-      await DbHelper.instance.insertReadyDevice(ReadyDevice(
-        purchaseId: _selectedId!,
-        ipAddress: _ip.text.trim(),
-        macAddress: _mac.text.trim(),
-        vlanId: _vlan.text.trim(),
-        broadcastType: _broadcast.text.trim(),
-        notes: _notes.text.trim(),
-      ));
+      await DbHelper.instance.insertReadyDevice(
+          ReadyDevice(
+            networkId: _networkId,
+            purchaseId: _selectedId!,
+            ipAddress: _ip.text.trim(),
+            macAddress: _mac.text.trim(),
+            vlanId: _vlan.text.trim(),
+            broadcastType: _broadcast.text.trim(),
+            notes: _notes.text.trim(),
+          ),
+          networkId: _networkId);
       _ip.clear();
       _mac.clear();
       _vlan.clear();
@@ -339,6 +236,29 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                DropdownButtonFormField<int>(
+                  initialValue:
+                      _networks.any((network) => network.id == _networkId)
+                          ? _networkId
+                          : null,
+                  decoration: fieldDecoration('شبكة المخزون',
+                      icon: Icons.wifi_tethering),
+                  dropdownColor: AppColors.card,
+                  items: _networks
+                      .map((network) => DropdownMenuItem(
+                          value: network.id!, child: Text(network.name)))
+                      .toList(),
+                  onChanged: (value) async {
+                    if (value == null) return;
+                    setState(() {
+                      _networkId = value;
+                      _selectedId = null;
+                      _loading = true;
+                    });
+                    await _load();
+                  },
+                ),
+                const SizedBox(height: 12),
                 AppCard(
                     child: Form(
                         key: _formKey,
@@ -470,6 +390,8 @@ class _InstalledMaterialsScreenState extends State<InstalledMaterialsScreen> {
   final _formKey = GlobalKey<FormState>();
   final _quantity = TextEditingController();
   final _notes = TextEditingController();
+  List<Network> _networks = [];
+  int _networkId = 1;
   List<Purchase> _purchases = [];
   List<MaterialUsage> _usages = [];
   Map<int, double> _available = {};
@@ -491,8 +413,15 @@ class _InstalledMaterialsScreenState extends State<InstalledMaterialsScreen> {
   }
 
   Future<void> _load() async {
-    final purchases = await DbHelper.instance.getAllPurchases();
-    final usages = await DbHelper.instance.getMaterialUsages();
+    final networks = await DbHelper.instance.getNetworks();
+    if (networks.isNotEmpty &&
+        !networks.any((network) => network.id == _networkId)) {
+      _networkId = networks.first.id!;
+    }
+    final purchases =
+        await DbHelper.instance.getAllPurchases(networkId: _networkId);
+    final usages =
+        await DbHelper.instance.getMaterialUsages(networkId: _networkId);
     final availability = <int, double>{};
     for (final purchase in purchases) {
       if (purchase.id != null)
@@ -513,6 +442,7 @@ class _InstalledMaterialsScreenState extends State<InstalledMaterialsScreen> {
       _available = availability;
       if (_selectedId == null || !options.any((p) => p.id == _selectedId))
         _selectedId = options.isEmpty ? null : options.first.id;
+      _networks = networks;
       _loading = false;
     });
   }
@@ -526,10 +456,13 @@ class _InstalledMaterialsScreenState extends State<InstalledMaterialsScreen> {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _saving = true);
     try {
-      await DbHelper.instance.insertMaterialUsage(MaterialUsage(
-          purchaseId: _selectedId!,
-          quantityUsed: _quantity.text.trim(),
-          notes: _notes.text.trim()));
+      await DbHelper.instance.insertMaterialUsage(
+          MaterialUsage(
+              networkId: _networkId,
+              purchaseId: _selectedId!,
+              quantityUsed: _quantity.text.trim(),
+              notes: _notes.text.trim()),
+          networkId: _networkId);
       _quantity.clear();
       _notes.clear();
       await _load();
@@ -573,6 +506,29 @@ class _InstalledMaterialsScreenState extends State<InstalledMaterialsScreen> {
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                DropdownButtonFormField<int>(
+                  initialValue:
+                      _networks.any((network) => network.id == _networkId)
+                          ? _networkId
+                          : null,
+                  decoration: fieldDecoration('شبكة المخزون',
+                      icon: Icons.wifi_tethering),
+                  dropdownColor: AppColors.card,
+                  items: _networks
+                      .map((network) => DropdownMenuItem(
+                          value: network.id!, child: Text(network.name)))
+                      .toList(),
+                  onChanged: (value) async {
+                    if (value == null) return;
+                    setState(() {
+                      _networkId = value;
+                      _selectedId = null;
+                      _loading = true;
+                    });
+                    await _load();
+                  },
+                ),
+                const SizedBox(height: 12),
                 AppCard(
                     child: Form(
                         key: _formKey,

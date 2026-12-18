@@ -7,6 +7,7 @@ import '../utils/helpers.dart';
 import 'device_form_screen.dart';
 import 'devices_screen.dart';
 import 'inventory_screen.dart';
+import 'networks_screen.dart';
 import 'purchases_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -93,61 +94,46 @@ class _HomeScreenState extends State<HomeScreen> {
                         );
                       }),
                       const SizedBox(height: 24),
-                      LayoutBuilder(builder: (context, constraints) {
-                        final addCard = _ActionCard(
-                          icon: Icons.add_circle_outline,
-                          title: 'إضافة جهاز جديد',
-                          subtitle:
-                              'إدخال بيانات العميل والجهاز والحالة يدويًا',
-                          color: AppColors.blue,
-                          onTap: () => _open(const DeviceFormScreen()),
-                        );
-                        final viewCard = _ActionCard(
-                          icon: Icons.list_alt,
-                          title: 'عرض الأجهزة',
-                          subtitle: 'البحث والتصفية والتعديل والتصدير',
-                          color: AppColors.cyan,
-                          onTap: () => _open(const DevicesScreen()),
-                        );
-                        final purchasesCard = _ActionCard(
-                          icon: Icons.shopping_bag_outlined,
-                          title: 'المشتريات',
-                          subtitle: 'إضافة السجلات وتعديلها وتصديرها',
-                          color: AppColors.green,
-                          onTap: () => _open(const PurchasesScreen()),
-                        );
-                        final inventoryCard = _ActionCard(
-                          icon: Icons.inventory_2_outlined,
-                          title: 'المخزون الجاهز',
-                          subtitle: 'الأجهزة المبرمجة والمواد المركبة',
-                          color: AppColors.orange,
-                          onTap: () => _open(const InventoryScreen()),
-                        );
-                        if (constraints.maxWidth >= 700) {
-                          return Row(
-                            children: [
-                              Expanded(child: addCard),
-                              const SizedBox(width: 16),
-                              Expanded(child: viewCard),
-                              const SizedBox(width: 16),
-                              Expanded(child: purchasesCard),
-                              const SizedBox(width: 16),
-                              Expanded(child: inventoryCard),
-                            ],
-                          );
-                        }
-                        return Column(
-                          children: [
-                            addCard,
-                            const SizedBox(height: 14),
-                            viewCard,
-                            const SizedBox(height: 14),
-                            purchasesCard,
-                            const SizedBox(height: 14),
-                            inventoryCard,
-                          ],
-                        );
-                      }),
+                      _ActionCard(
+                        icon: Icons.add_circle_outline,
+                        title: 'إضافة جهاز جديد',
+                        subtitle: 'إدخال بيانات العميل والجهاز والحالة يدويًا',
+                        color: AppColors.blue,
+                        onTap: () => _open(const DeviceFormScreen()),
+                      ),
+                      const SizedBox(height: 14),
+                      _ActionCard(
+                        icon: Icons.list_alt,
+                        title: 'عرض الأجهزة',
+                        subtitle: 'البحث والتصفية والتعديل والتصدير',
+                        color: AppColors.cyan,
+                        onTap: () => _open(const DevicesScreen()),
+                      ),
+                      const SizedBox(height: 14),
+                      _ActionCard(
+                        icon: Icons.shopping_bag_outlined,
+                        title: 'المشتريات',
+                        subtitle: 'إضافة السجلات وتعديلها وتصديرها',
+                        color: AppColors.green,
+                        onTap: () => _open(const PurchasesScreen()),
+                      ),
+                      const SizedBox(height: 14),
+                      _ActionCard(
+                        icon: Icons.inventory_2_outlined,
+                        title: 'المخزون الجاهز',
+                        subtitle: 'الأجهزة المبرمجة والمواد المركبة',
+                        color: AppColors.orange,
+                        onTap: () => _open(const InventoryScreen()),
+                      ),
+                      const SizedBox(height: 14),
+                      _ActionCard(
+                        icon: Icons.hub_outlined,
+                        title: 'إدارة الشبكات',
+                        subtitle:
+                            'إضافة شبكة وتعديل اسمها وإدارة سجلاتها بشكل مستقل',
+                        color: AppColors.blue,
+                        onTap: () => _open(const NetworksScreen()),
+                      ),
                     ],
                   ),
                 ),
