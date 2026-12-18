@@ -44,7 +44,13 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
     _price = TextEditingController(text: item?.unitPrice ?? '');
     _length = TextEditingController(text: item?.lengthMeters ?? '');
     _meterPrice = TextEditingController(text: item?.meterPrice ?? '');
-    _quantity = TextEditingController(text: item?.quantity ?? '');
+    _quantity = TextEditingController(
+        text: item == null
+            ? ''
+            : item.quantity.isEmpty &&
+                    item.category == PurchaseCategory.broadcastDevice
+                ? '1'
+                : item.quantity);
     _boxSize = TextEditingController(text: item?.boxSize ?? '');
     _date = DateTime.tryParse(item?.purchaseDate ?? '') ?? DateTime.now();
     _cableType =
@@ -79,6 +85,15 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
     if (required != null) return required;
     final number = double.tryParse(value!.trim().replaceAll(',', '.'));
     if (number == null || number <= 0) return 'أدخل $field أكبر من صفر';
+    return null;
+  }
+
+  String? _positiveInteger(String? value, String field) {
+    final required = _required(value, field);
+    if (required != null) return required;
+    final number = int.tryParse(value!.trim());
+    if (number == null || number <= 0)
+      return 'أدخل $field كعدد صحيح أكبر من صفر';
     return null;
   }
 
@@ -121,10 +136,12 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
           _category == PurchaseCategory.networkSwitch ? _switchSpeed : '',
       quantity: _category == PurchaseCategory.networkSwitch ||
               _category == PurchaseCategory.box ||
-              _category == PurchaseCategory.other
+              _category == PurchaseCategory.other ||
+              _category == PurchaseCategory.broadcastDevice
           ? _quantity.text.trim()
           : '',
       boxSize: _category == PurchaseCategory.box ? _boxSize.text.trim() : '',
+      isDemo: old?.isDemo ?? false,
     );
     try {
       if (old == null) {
@@ -168,6 +185,10 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
               icon: Icons.router, validator: (v) => _required(v, 'نوع الجهاز')),
           _textField(_model, 'الموديل',
               icon: Icons.category, validator: (v) => _required(v, 'الموديل')),
+          _textField(_quantity, 'الكمية',
+              icon: Icons.numbers,
+              numeric: true,
+              validator: (v) => _positiveInteger(v, 'الكمية')),
           _textField(_price, 'السعر',
               icon: Icons.payments_outlined,
               numeric: true,
@@ -213,7 +234,7 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
           _textField(_quantity, 'الكمية',
               icon: Icons.numbers,
               numeric: true,
-              validator: (v) => _positiveNumber(v, 'الكمية')),
+              validator: (v) => _positiveInteger(v, 'الكمية')),
           _textField(_type, 'النوع',
               icon: Icons.category, validator: (v) => _required(v, 'النوع')),
           _textField(_model, 'الموديل',
@@ -230,7 +251,7 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
           _textField(_quantity, 'الكمية',
               icon: Icons.numbers,
               numeric: true,
-              validator: (v) => _positiveNumber(v, 'الكمية')),
+              validator: (v) => _positiveInteger(v, 'الكمية')),
           _textField(_price, 'السعر للوحدة',
               icon: Icons.payments_outlined,
               numeric: true,
@@ -243,7 +264,7 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
           _textField(_quantity, 'الكمية',
               icon: Icons.numbers,
               numeric: true,
-              validator: (v) => _positiveNumber(v, 'الكمية')),
+              validator: (v) => _positiveInteger(v, 'الكمية')),
           _textField(_price, 'السعر للوحدة',
               icon: Icons.payments_outlined,
               numeric: true,

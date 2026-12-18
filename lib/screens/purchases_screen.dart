@@ -168,7 +168,7 @@ class _PurchasesScreenState extends State<PurchasesScreen> {
                                     ),
                                     title: Text(purchase.category.label),
                                     subtitle: Text(
-                                      '${purchase.purchaseDate}${purchase.invoiceNumber.isEmpty ? '' : ' · فاتورة ${purchase.invoiceNumber}'}',
+                                      '${purchase.purchaseDate}${purchase.category == PurchaseCategory.broadcastDevice ? ' · الكمية ${purchase.quantity.isEmpty ? '1' : purchase.quantity}' : ''}${purchase.invoiceNumber.isEmpty ? '' : ' · فاتورة ${purchase.invoiceNumber}'}${purchase.isDemo ? ' · بيانات تجريبية' : ''}',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                     ),

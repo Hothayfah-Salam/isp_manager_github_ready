@@ -5,7 +5,10 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../models/device_model.dart';
+import '../models/inventory_stock.dart';
+import '../models/material_usage_model.dart';
 import '../models/purchase_model.dart';
+import '../models/ready_device_model.dart';
 import 'credential_vault.dart';
 
 class DbHelper {
@@ -47,7 +50,7 @@ class DbHelper {
     final path = p.join(dir.path, 'isp_devices.db');
     return openDatabase(
       path,
-      version: 6,
+      version: 7,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE $_table (
@@ -70,6 +73,7 @@ class DbHelper {
           )
         ''');
         await _createPurchasesTable(db);
+        await _createInventoryTables(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -89,6 +93,10 @@ class DbHelper {
         }
         if (oldVersion < 6) {
           await _createPurchasesTable(db);
+        }
+        if (oldVersion < 7) {
+          await _addIsDemoColumnIfMissing(db);
+          await _createInventoryTables(db);
         }
       },
     );
@@ -110,9 +118,44 @@ class DbHelper {
         meterPrice TEXT NOT NULL DEFAULT '',
         switchSpeed TEXT NOT NULL DEFAULT '',
         quantity TEXT NOT NULL DEFAULT '',
-        boxSize TEXT NOT NULL DEFAULT ''
+        boxSize TEXT NOT NULL DEFAULT '',
+        isDemo INTEGER NOT NULL DEFAULT 0
       )
     ''');
+  }
+
+  Future<void> _createInventoryTables(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS ready_devices (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        purchaseId INTEGER NOT NULL,
+        ipAddress TEXT NOT NULL DEFAULT '',
+        macAddress TEXT NOT NULL DEFAULT '',
+        vlanId TEXT NOT NULL DEFAULT '',
+        broadcastType TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT ''
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS material_usages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        purchaseId INTEGER NOT NULL,
+        quantityUsed TEXT NOT NULL,
+        notes TEXT NOT NULL DEFAULT ''
+      )
+    ''');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_ready_devices_purchase ON ready_devices(purchaseId)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_material_usages_purchase ON material_usages(purchaseId)');
+  }
+
+  Future<void> _addIsDemoColumnIfMissing(DatabaseExecutor db) async {
+    final columns = await db.rawQuery('PRAGMA table_info(purchases)');
+    if (!columns.any((column) => column['name'] == 'isDemo')) {
+      await db.execute(
+          'ALTER TABLE purchases ADD COLUMN isDemo INTEGER NOT NULL DEFAULT 0');
+    }
   }
 
   Future<void> _encryptLegacyRows(Database db) async {
@@ -290,13 +333,35 @@ class DbHelper {
   Future<int> updatePurchase(Purchase purchase) async {
     if (purchase.id == null) throw ArgumentError('معرف سجل الشراء مطلوب');
     final db = await database;
-    return db.update('purchases', await _encryptedPurchaseMap(purchase),
-        where: 'id = ?', whereArgs: [purchase.id]);
+    final values = await _encryptedPurchaseMap(purchase);
+    return db.transaction((txn) async {
+      final rows = await txn.query('purchases',
+          where: 'id = ?', whereArgs: [purchase.id], limit: 1);
+      if (rows.isEmpty) return 0;
+      final previous = await _decryptPurchaseRow(rows.first);
+      final readyCount = await _readyCount(txn, purchase.id!);
+      final materialUsed = await _materialUsed(txn, purchase.id!);
+      if (previous.category != purchase.category &&
+          (readyCount > 0 || materialUsed > 0)) {
+        throw StateError('لا يمكن تغيير صنف شراء مرتبط بمخزون مستخدم.');
+      }
+      if (_purchasedQuantity(purchase) + 0.000001 < readyCount + materialUsed) {
+        throw StateError('الكمية الجديدة أقل من الكمية المصروفة أو المركبة.');
+      }
+      return txn.update('purchases', values,
+          where: 'id = ?', whereArgs: [purchase.id]);
+    });
   }
 
   Future<int> deletePurchase(int id) async {
     final db = await database;
-    return db.delete('purchases', where: 'id = ?', whereArgs: [id]);
+    return db.transaction((txn) async {
+      if (await _readyCount(txn, id) > 0 || await _materialUsed(txn, id) > 0) {
+        throw StateError(
+            'لا يمكن حذف شراء له أجهزة جاهزة أو مواد مسجلة كمركبة.');
+      }
+      return txn.delete('purchases', where: 'id = ?', whereArgs: [id]);
+    });
   }
 
   Future<List<Purchase>> getAllPurchases() async {
@@ -310,10 +375,325 @@ class DbHelper {
     return purchases;
   }
 
+  Future<int> getReadyDeviceCount(int purchaseId) async {
+    final db = await database;
+    return _readyCount(db, purchaseId);
+  }
+
+  Future<double> getAvailableQuantity(int purchaseId) async {
+    final db = await database;
+    final rows = await db.query('purchases',
+        where: 'id = ?', whereArgs: [purchaseId], limit: 1);
+    if (rows.isEmpty) return 0;
+    final purchase = await _decryptPurchaseRow(rows.first);
+    if (purchase.category == PurchaseCategory.cable ||
+        purchase.category == PurchaseCategory.box) {
+      final used = await _materialUsed(db, purchaseId);
+      return InventoryStock.remaining(
+          purchased: _purchasedQuantity(purchase), used: used);
+    }
+    final ready = await _readyCount(db, purchaseId);
+    return InventoryStock.remaining(
+        purchased: _purchasedQuantity(purchase), used: ready.toDouble());
+  }
+
+  Future<int> insertReadyDevice(ReadyDevice readyDevice) async {
+    final db = await database;
+    final map = await _encryptedReadyDeviceMap(readyDevice);
+    map.remove('id');
+    return db.transaction((txn) async {
+      final rows = await txn.query('purchases',
+          where: 'id = ?', whereArgs: [readyDevice.purchaseId], limit: 1);
+      if (rows.isEmpty) throw StateError('سجل الشراء المحدد غير موجود.');
+      final purchase = await _decryptPurchaseRow(rows.first);
+      if (!_isReadyDeviceCategory(purchase.category)) {
+        throw StateError('اختر جهازًا أو سويتشًا أو صنفًا قابلًا للبرمجة.');
+      }
+      final used = (await _readyCount(txn, readyDevice.purchaseId)).toDouble();
+      if (!InventoryStock.canConsume(
+        purchased: _purchasedQuantity(purchase),
+        used: used,
+        requested: 1,
+      )) {
+        throw StateError('لا توجد كمية متاحة من هذا الصنف.');
+      }
+      return txn.insert('ready_devices', map);
+    });
+  }
+
+  Future<List<ReadyDevice>> getReadyDevices() async {
+    final db = await database;
+    final rows = await db.query('ready_devices', orderBy: 'id DESC');
+    final devices = <ReadyDevice>[];
+    for (final source in rows) {
+      final row = Map<String, Object?>.from(source);
+      for (final field in const [
+        'ipAddress',
+        'macAddress',
+        'vlanId',
+        'broadcastType',
+        'notes',
+      ]) {
+        row[field] =
+            await CredentialVault.decrypt((row[field] ?? '').toString());
+      }
+      devices.add(ReadyDevice(
+        id: row['id'] as int?,
+        purchaseId: row['purchaseId'] as int,
+        ipAddress: (row['ipAddress'] ?? '').toString(),
+        macAddress: (row['macAddress'] ?? '').toString(),
+        vlanId: (row['vlanId'] ?? '').toString(),
+        broadcastType: (row['broadcastType'] ?? '').toString(),
+        notes: (row['notes'] ?? '').toString(),
+      ));
+    }
+    return devices;
+  }
+
+  Future<int> deleteReadyDevice(int id) async {
+    final db = await database;
+    return db.delete('ready_devices', where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<int> insertMaterialUsage(MaterialUsage usage) async {
+    final db = await database;
+    final map = await _encryptedMaterialUsageMap(usage);
+    map.remove('id');
+    return db.transaction((txn) async {
+      final rows = await txn.query('purchases',
+          where: 'id = ?', whereArgs: [usage.purchaseId], limit: 1);
+      if (rows.isEmpty) throw StateError('سجل الشراء المحدد غير موجود.');
+      final purchase = await _decryptPurchaseRow(rows.first);
+      if (!_isConsumableCategory(purchase.category)) {
+        throw StateError('اختر سلكًا أو صندوقًا لتسجيل استخدامه.');
+      }
+      final requested = _number(usage.quantityUsed);
+      final used = await _materialUsed(txn, usage.purchaseId);
+      if (requested <= 0) throw StateError('أدخل كمية أكبر من صفر.');
+      if (purchase.category == PurchaseCategory.box &&
+          requested != requested.roundToDouble()) {
+        throw StateError('عدد الصناديق يجب أن يكون عددًا صحيحًا.');
+      }
+      if (!InventoryStock.canConsume(
+        purchased: _purchasedQuantity(purchase),
+        used: used,
+        requested: requested,
+      )) {
+        throw StateError('الكمية المستخدمة أكبر من المخزون المتاح.');
+      }
+      return txn.insert('material_usages', map);
+    });
+  }
+
+  Future<List<MaterialUsage>> getMaterialUsages() async {
+    final db = await database;
+    final rows = await db.query('material_usages', orderBy: 'id DESC');
+    final usages = <MaterialUsage>[];
+    for (final source in rows) {
+      final row = Map<String, Object?>.from(source);
+      row['quantityUsed'] =
+          await CredentialVault.decrypt((row['quantityUsed'] ?? '').toString());
+      row['notes'] =
+          await CredentialVault.decrypt((row['notes'] ?? '').toString());
+      usages.add(MaterialUsage(
+        id: row['id'] as int?,
+        purchaseId: row['purchaseId'] as int,
+        quantityUsed: (row['quantityUsed'] ?? '').toString(),
+        notes: (row['notes'] ?? '').toString(),
+      ));
+    }
+    return usages;
+  }
+
+  Future<int> deleteMaterialUsage(int id) async {
+    final db = await database;
+    return db.delete('material_usages', where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<bool> hasDemoInventoryData() async {
+    final db = await database;
+    final rows = await db.query('purchases',
+        columns: ['id'], where: 'isDemo = 1', limit: 1);
+    return rows.isNotEmpty;
+  }
+
+  Future<int> addDemoInventoryData() async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final existing = await txn.query('purchases',
+          columns: ['id'], where: 'isDemo = 1', limit: 1);
+      if (existing.isNotEmpty) return 0;
+      final today = DateTime.now().toIso8601String().substring(0, 10);
+      final samples = <Purchase>[
+        Purchase(
+            category: PurchaseCategory.broadcastDevice,
+            purchaseDate: today,
+            type: 'جهاز بث تجريبي',
+            model: 'Demo-AP-01',
+            quantity: '4',
+            unitPrice: '250',
+            notes: 'بيانات تجريبية قابلة للحذف',
+            isDemo: true),
+        Purchase(
+            category: PurchaseCategory.networkSwitch,
+            purchaseDate: today,
+            type: 'سويتش تجريبي',
+            model: 'Demo-SW-08',
+            quantity: '3',
+            unitPrice: '180',
+            switchSpeed: '1000',
+            notes: 'بيانات تجريبية قابلة للحذف',
+            isDemo: true),
+        Purchase(
+            category: PurchaseCategory.cable,
+            purchaseDate: today,
+            cableType: 'بيانات FTP',
+            lengthMeters: '300',
+            meterPrice: '2',
+            notes: 'بيانات تجريبية قابلة للحذف',
+            isDemo: true),
+        Purchase(
+            category: PurchaseCategory.box,
+            purchaseDate: today,
+            boxSize: '20×30 تجريبي',
+            quantity: '12',
+            unitPrice: '8',
+            notes: 'بيانات تجريبية قابلة للحذف',
+            isDemo: true),
+        Purchase(
+            category: PurchaseCategory.other,
+            purchaseDate: today,
+            type: 'ملحق شبكات تجريبي',
+            model: 'Demo-ACC',
+            quantity: '2',
+            unitPrice: '25',
+            notes: 'بيانات تجريبية قابلة للحذف',
+            isDemo: true),
+      ];
+      final ids = <int>[];
+      for (final purchase in samples) {
+        ids.add(await txn.insert(
+            'purchases', await _encryptedPurchaseMap(purchase)));
+      }
+      await txn.insert(
+          'ready_devices',
+          await _encryptedReadyDeviceMap(ReadyDevice(
+              purchaseId: ids[0],
+              ipAddress: '192.0.2.10',
+              macAddress: '02:00:00:00:00:10',
+              vlanId: '120',
+              broadcastType: 'منزلي',
+              notes: 'جهاز تجريبي جاهز')));
+      await txn.insert(
+          'ready_devices',
+          await _encryptedReadyDeviceMap(
+              ReadyDevice(purchaseId: ids[1], notes: 'سويتش تجريبي جاهز')));
+      await txn.insert(
+          'material_usages',
+          await _encryptedMaterialUsageMap(MaterialUsage(
+              purchaseId: ids[2],
+              quantityUsed: '25.5',
+              notes: 'كابل تجريبي مركّب')));
+      await txn.insert(
+          'material_usages',
+          await _encryptedMaterialUsageMap(MaterialUsage(
+              purchaseId: ids[3],
+              quantityUsed: '2',
+              notes: 'صندوقان تجريبيان مركّبان')));
+      return ids.length;
+    });
+  }
+
+  Future<int> deleteDemoInventoryData() async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final demoRows =
+          await txn.query('purchases', columns: ['id'], where: 'isDemo = 1');
+      final ids = demoRows.map((row) => row['id'] as int).toList();
+      for (final id in ids) {
+        await txn
+            .delete('ready_devices', where: 'purchaseId = ?', whereArgs: [id]);
+        await txn.delete('material_usages',
+            where: 'purchaseId = ?', whereArgs: [id]);
+        await txn.delete('purchases', where: 'id = ?', whereArgs: [id]);
+      }
+      return ids.length;
+    });
+  }
+
+  Future<int> _readyCount(DatabaseExecutor executor, int purchaseId) async {
+    final result = await executor.rawQuery(
+      'SELECT COUNT(*) AS count FROM ready_devices WHERE purchaseId = ?',
+      [purchaseId],
+    );
+    return (result.first['count'] as num?)?.toInt() ?? 0;
+  }
+
+  Future<double> _materialUsed(
+      DatabaseExecutor executor, int purchaseId) async {
+    final rows = await executor.query('material_usages',
+        columns: ['quantityUsed'],
+        where: 'purchaseId = ?',
+        whereArgs: [purchaseId]);
+    var total = 0.0;
+    for (final row in rows) {
+      final decrypted =
+          await CredentialVault.decrypt((row['quantityUsed'] ?? '').toString());
+      total += _number(decrypted);
+    }
+    return total;
+  }
+
+  double _purchasedQuantity(Purchase purchase) {
+    if (purchase.category == PurchaseCategory.cable)
+      return _number(purchase.lengthMeters);
+    final raw = purchase.quantity.trim();
+    if (raw.isEmpty && purchase.category == PurchaseCategory.broadcastDevice)
+      return 1;
+    return _number(raw);
+  }
+
+  double _number(String value) =>
+      double.tryParse(value.trim().replaceAll(',', '.')) ?? 0;
+
+  bool _isReadyDeviceCategory(PurchaseCategory category) =>
+      category == PurchaseCategory.broadcastDevice ||
+      category == PurchaseCategory.networkSwitch ||
+      category == PurchaseCategory.other;
+
+  bool _isConsumableCategory(PurchaseCategory category) =>
+      category == PurchaseCategory.cable || category == PurchaseCategory.box;
+
+  Future<Map<String, Object?>> _encryptedReadyDeviceMap(
+      ReadyDevice device) async {
+    final values = Map<String, Object?>.from(device.toMap());
+    for (final field in const [
+      'ipAddress',
+      'macAddress',
+      'vlanId',
+      'broadcastType',
+      'notes'
+    ]) {
+      values[field] =
+          await CredentialVault.encrypt((values[field] ?? '').toString());
+    }
+    return values;
+  }
+
+  Future<Map<String, Object?>> _encryptedMaterialUsageMap(
+      MaterialUsage usage) async {
+    final values = Map<String, Object?>.from(usage.toMap());
+    values['quantityUsed'] = await CredentialVault.encrypt(
+        (values['quantityUsed'] ?? '').toString());
+    values['notes'] =
+        await CredentialVault.encrypt((values['notes'] ?? '').toString());
+    return values;
+  }
+
   Future<Map<String, Object?>> _encryptedPurchaseMap(Purchase purchase) async {
     final values = Map<String, Object?>.from(purchase.toMap());
     for (final entry in values.entries.toList()) {
-      if (entry.key != 'id' && entry.value != null) {
+      if (entry.key != 'id' && entry.key != 'isDemo' && entry.value != null) {
         values[entry.key] =
             await CredentialVault.encrypt(entry.value.toString());
       }
@@ -324,7 +704,7 @@ class DbHelper {
   Future<Purchase> _decryptPurchaseRow(Map<String, Object?> row) async {
     final values = Map<String, Object?>.from(row);
     for (final entry in values.entries.toList()) {
-      if (entry.key != 'id' && entry.value != null) {
+      if (entry.key != 'id' && entry.key != 'isDemo' && entry.value != null) {
         values[entry.key] =
             await CredentialVault.decrypt(entry.value.toString());
       }

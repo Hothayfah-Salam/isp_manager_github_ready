@@ -81,20 +81,63 @@ class DeviceExcelService {
     }
     final index = <String, int>{};
     for (var i = 0; i < rows.first.length; i++) {
-      final header = _cellText(rows.first[i]?.value).trim();
+      final header = _normalize(_cellText(rows.first[i]?.value));
       if (header.isNotEmpty) index[header] = i;
     }
-    final ipColumn = index['عنوان IP الجهاز'];
-    final macColumn = index['عنوان MAC'];
-    final broadcastColumn = index['نوع البث'];
-    final vlanColumn = index['VLAN'];
-    final customerColumn = index['اسم العميل'];
-    final phoneColumn = index['الهاتف'];
-    final locationColumn = index['الموقع / القطاع'];
-    final modelColumn = index['نوع / موديل الجهاز'];
-    final statusColumn = index['حالة الجهاز'];
-    final installDateColumn = index['تاريخ التسجيل'];
-    final notesColumn = index['الملاحظات'];
+    int? findColumn(List<String> aliases) {
+      for (final alias in aliases) {
+        final column = index[_normalize(alias)];
+        if (column != null) return column;
+      }
+      return null;
+    }
+
+    final ipColumn = findColumn([
+      'عنوان IP الجهاز',
+      'عنوان IP',
+      'عنوان الـ IP',
+      'عنوان الاي بي',
+      'IP Address',
+      'IP',
+    ]);
+    final macColumn = findColumn([
+      'عنوان MAC',
+      'ماك الجهاز MAC',
+      'MAC الجهاز',
+      'MAC Address',
+      'MAC',
+    ]);
+    final broadcastColumn = findColumn(['نوع البث', 'نوع بث']);
+    final vlanColumn = findColumn(['VLAN', 'رقم VLAN', 'رقم الفيلان']);
+    final customerColumn = findColumn(['اسم العميل', 'العميل', 'اسم المشترك']);
+    final phoneColumn = findColumn([
+      'الهاتف',
+      'رقم جوال العميل',
+      'رقم الهاتف',
+      'الجوال',
+    ]);
+    final locationColumn = findColumn([
+      'الموقع / القطاع',
+      'مكان التركيب',
+      'موقع التركيب',
+      'الموقع',
+    ]);
+    final modelColumn = findColumn([
+      'نوع / موديل الجهاز',
+      'نوع الجهاز',
+      'الموديل',
+      'موديل الجهاز',
+      'model',
+    ]);
+    final deviceNameColumn = findColumn(['اسم الجهاز', 'اسم المودم']);
+    final statusColumn = findColumn(['حالة الجهاز', 'الحالة']);
+    final installDateColumn = findColumn([
+      'تاريخ التسجيل',
+      'تاريخ التركيب',
+      'تاريخ التثبيت',
+      'تاريخ التنصيب',
+    ]);
+    final notesColumn = findColumn(['الملاحظات', 'ملاحظة', 'ملاحظات أخرى']);
     if (customerColumn == null ||
         locationColumn == null ||
         modelColumn == null) {
@@ -128,16 +171,18 @@ class DeviceExcelService {
         continue;
       }
       final statusLabel = valueAt(row, statusColumn);
-      final status = DeviceStatus.values.firstWhere(
-        (candidate) =>
-            candidate.name == statusLabel ||
-            statusText(candidate) == statusLabel,
-        orElse: () => DeviceStatus.monitoring,
-      );
+      final status = _parseStatus(statusLabel);
       final broadcastLabel = valueAt(row, broadcastColumn);
-      final broadcastType = broadcastLabel == 'شوارع'
+      final broadcastType = _normalize(broadcastLabel) == _normalize('شوارع')
           ? BroadcastType.streets
           : BroadcastType.home;
+      final notes = valueAt(row, notesColumn);
+      final deviceName = valueAt(row, deviceNameColumn);
+      final combinedNotes = deviceName.isEmpty
+          ? notes
+          : notes.isEmpty
+              ? 'اسم الجهاز: $deviceName'
+              : '$notes\nاسم الجهاز: $deviceName';
       devices.add(Device(
         ipAddress: ipAddress,
         macAddress: macAddress,
@@ -151,7 +196,7 @@ class DeviceExcelService {
             ? formatDate(DateTime.now())
             : valueAt(row, installDateColumn),
         status: status,
-        notes: valueAt(row, notesColumn),
+        notes: combinedNotes,
       ));
     }
     return DeviceImportResult(devices: devices, skippedRows: skipped);
@@ -165,5 +210,45 @@ class DeviceExcelService {
       return '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
     }
     return value.toString();
+  }
+
+  static String _normalize(String value) {
+    final normalized = value
+        .trim()
+        .toLowerCase()
+        .replaceAll('ـ', '')
+        .replaceAll(RegExp(r'[\u064B-\u065F\u0670]'), '')
+        .replaceAll('أ', 'ا')
+        .replaceAll('إ', 'ا')
+        .replaceAll('آ', 'ا')
+        .replaceAll('ى', 'ي')
+        .replaceAll('ة', 'ه');
+    return normalized.replaceAll(RegExp(r'[^a-z0-9\u0621-\u064A]'), '');
+  }
+
+  static DeviceStatus _parseStatus(String value) {
+    final normalized = _normalize(value);
+    for (final status in DeviceStatus.values) {
+      if (normalized == _normalize(status.name) ||
+          normalized == _normalize(statusText(status))) {
+        return status;
+      }
+    }
+    if ({'موقف', 'متوقف', 'واقف', 'stop', 'stopped'}.contains(normalized)) {
+      return DeviceStatus.stopped;
+    }
+    if ({'نشط', 'شغال', 'فعال', 'active', 'working'}.contains(normalized)) {
+      return DeviceStatus.active;
+    }
+    if ({'تالف', 'معطل', 'damaged', 'broken'}.contains(normalized)) {
+      return DeviceStatus.damaged;
+    }
+    if ({'متابعه', 'محتاجمتابعه', 'followup'}.contains(normalized)) {
+      return DeviceStatus.followUp;
+    }
+    if ({'مراقبه', 'تحتالمراقبه', 'monitoring'}.contains(normalized)) {
+      return DeviceStatus.monitoring;
+    }
+    return DeviceStatus.monitoring;
   }
 }

@@ -51,8 +51,12 @@ class _PurchaseDetailsScreenState extends State<PurchaseDetailsScreen> {
       ),
     );
     if (accepted != true || _purchase.id == null) return;
-    await DbHelper.instance.deletePurchase(_purchase.id!);
-    if (mounted) Navigator.of(context).pop(true);
+    try {
+      await DbHelper.instance.deletePurchase(_purchase.id!);
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (error) {
+      if (mounted) showSnack(context, 'تعذر حذف الشراء: $error', error: true);
+    }
   }
 
   @override
@@ -65,6 +69,7 @@ class _PurchaseDetailsScreenState extends State<PurchaseDetailsScreen> {
       if (item.category == PurchaseCategory.broadcastDevice) ...[
         ('نوع الجهاز', item.type),
         ('الموديل', item.model),
+        ('الكمية', item.quantity.isEmpty ? '1' : item.quantity),
         ('السعر', item.unitPrice),
       ],
       if (item.category == PurchaseCategory.cable) ...[
@@ -100,6 +105,14 @@ class _PurchaseDetailsScreenState extends State<PurchaseDetailsScreen> {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              if (item.isDemo) ...[
+                const AppCard(
+                  borderColor: AppColors.orange,
+                  child: Text(
+                      'بيانات تجريبية — يمكن حذفها من قسم المخزون دون التأثير على مشترياتك الحقيقية.'),
+                ),
+                const SizedBox(height: 12),
+              ],
               AppCard(
                 child: Column(
                   children: [

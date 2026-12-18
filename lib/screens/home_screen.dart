@@ -6,6 +6,7 @@ import '../utils/app_theme.dart';
 import '../utils/helpers.dart';
 import 'device_form_screen.dart';
 import 'devices_screen.dart';
+import 'inventory_screen.dart';
 import 'purchases_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -115,6 +116,13 @@ class _HomeScreenState extends State<HomeScreen> {
                           color: AppColors.green,
                           onTap: () => _open(const PurchasesScreen()),
                         );
+                        final inventoryCard = _ActionCard(
+                          icon: Icons.inventory_2_outlined,
+                          title: 'المخزون الجاهز',
+                          subtitle: 'الأجهزة المبرمجة والمواد المركبة',
+                          color: AppColors.orange,
+                          onTap: () => _open(const InventoryScreen()),
+                        );
                         if (constraints.maxWidth >= 700) {
                           return Row(
                             children: [
@@ -123,6 +131,8 @@ class _HomeScreenState extends State<HomeScreen> {
                               Expanded(child: viewCard),
                               const SizedBox(width: 16),
                               Expanded(child: purchasesCard),
+                              const SizedBox(width: 16),
+                              Expanded(child: inventoryCard),
                             ],
                           );
                         }
@@ -133,6 +143,8 @@ class _HomeScreenState extends State<HomeScreen> {
                             viewCard,
                             const SizedBox(height: 14),
                             purchasesCard,
+                            const SizedBox(height: 14),
+                            inventoryCard,
                           ],
                         );
                       }),

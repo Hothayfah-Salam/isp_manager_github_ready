@@ -21,6 +21,7 @@ class PurchaseExcelService {
     'السعر للوحدة',
     'الإجمالي',
     'ملاحظات أخرى',
+    'حالة السجل',
   ];
 
   static List<int> createBytes(List<Purchase> purchases) {
@@ -59,6 +60,7 @@ class PurchaseExcelService {
         _text(item.unitPrice),
         _text(item.total.toStringAsFixed(2)),
         _text(item.notes),
+        _text(item.isDemo ? 'تجريبي' : 'حقيقي'),
       ]);
     }
     final bytes = workbook.encode();

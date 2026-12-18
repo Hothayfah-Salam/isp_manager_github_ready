@@ -2,12 +2,59 @@ import 'package:excel_plus/excel_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:isp_manager/models/device_model.dart';
+import 'package:isp_manager/models/inventory_stock.dart';
 import 'package:isp_manager/models/purchase_model.dart';
 import 'package:isp_manager/screens/purchase_form_screen.dart';
 import 'package:isp_manager/services/device_excel_service.dart';
 import 'package:isp_manager/services/purchase_excel_service.dart';
 
 void main() {
+  test('imports device worksheets using common Arabic column aliases', () {
+    final workbook = Excel.createExcel();
+    final sheetName = workbook.getDefaultSheet() ?? 'Sheet1';
+    workbook.rename(sheetName, 'ورقة1');
+    final sheet = workbook['ورقة1'];
+    sheet.appendRow([
+      'رقم VLAN',
+      'اسم الجهاز ',
+      'نوع الجهاز',
+      'عنوان الـ IP',
+      'ماك الجهاز MAC',
+      'مكان التركيب',
+      'اسم العميل',
+      'رقم جوال العميل',
+      'حالة الجهاز',
+      'تاريخ التركيب',
+      'ملاحظة',
+    ].map(TextCellValue.new).toList());
+    sheet.appendRow([
+      '23',
+      'Device-A',
+      'NETIS',
+      '10.0.0.23',
+      '',
+      'القطاع الأول',
+      'عميل اختبار',
+      '',
+      'موقف ',
+      '',
+      'ملاحظة اختبار',
+    ].map(TextCellValue.new).toList());
+
+    final result = DeviceExcelService.readBytes(workbook.encode()!);
+
+    expect(result.devices, hasLength(1));
+    final device = result.devices.single;
+    expect(device.ipAddress, '10.0.0.23');
+    expect(device.vlanId, '23');
+    expect(device.model, 'NETIS');
+    expect(device.location, 'القطاع الأول');
+    expect(device.status, DeviceStatus.stopped);
+    expect(device.notes, 'ملاحظة اختبار\nاسم الجهاز: Device-A');
+    expect(device.macAddress, isEmpty);
+    expect(result.skippedRows, 0);
+  });
+
   test('device Excel keeps blank VLAN in its fixed column and round-trips MAC',
       () {
     const device = Device(
@@ -60,11 +107,36 @@ void main() {
       purchaseDate: '2026-12-18',
       unitPrice: '60',
     );
+    const broadcastBatch = Purchase(
+      category: PurchaseCategory.broadcastDevice,
+      purchaseDate: '2026-12-18',
+      quantity: '4',
+      unitPrice: '60',
+    );
 
     expect(cable.total, 300);
     expect(switches.total, 45);
     expect(broadcast.total, 60);
+    expect(broadcastBatch.total, 240);
+    expect(Purchase.fromMap(broadcastBatch.toMap()).total, 240);
     expect(Purchase.fromMap(cable.toMap()).total, 300);
+  });
+
+  test('inventory stock only permits positive use within the available balance',
+      () {
+    expect(InventoryStock.remaining(purchased: 300, used: 25.5), 274.5);
+    expect(
+        InventoryStock.canConsume(purchased: 300, used: 25.5, requested: 274.5),
+        isTrue);
+    expect(
+        InventoryStock.canConsume(
+            purchased: 300, used: 25.5, requested: 274.51),
+        isFalse);
+    expect(InventoryStock.canConsume(purchased: 4, used: 4, requested: 1),
+        isFalse);
+    expect(InventoryStock.canConsume(purchased: 4, used: 0, requested: 0),
+        isFalse);
+    expect(InventoryStock.remaining(purchased: 4, used: 7), 0);
   });
 
   test('purchase Excel exports stable columns and preserves blank details', () {
@@ -80,6 +152,20 @@ void main() {
     expect(bytes, isNotEmpty);
     expect(PurchaseExcelService.headers, contains('نوع السلك'));
     expect(PurchaseExcelService.headers, contains('الإجمالي'));
+    expect(PurchaseExcelService.headers, contains('حالة السجل'));
+
+    const demo = Purchase(
+      category: PurchaseCategory.other,
+      purchaseDate: '2026-12-18',
+      quantity: '1',
+      unitPrice: '10',
+      isDemo: true,
+    );
+    expect(Purchase.fromMap(demo.toMap()).isDemo, isTrue);
+    final demoSheet = Excel.decodeBytes(
+      PurchaseExcelService.createBytes([demo]),
+    ).tables.values.first;
+    expect(demoSheet.rows[1][14]?.value?.toString(), 'تجريبي');
   });
 
   testWidgets('purchase form changes detailed fields by selected category',
@@ -89,6 +175,7 @@ void main() {
     );
 
     expect(find.text('نوع الجهاز'), findsOneWidget);
+    expect(find.text('الكمية'), findsOneWidget);
     await tester.tap(find.text('أجهزة البث').first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('أسلاك').last);

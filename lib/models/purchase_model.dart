@@ -32,6 +32,7 @@ class Purchase {
   final String switchSpeed;
   final String quantity;
   final String boxSize;
+  final bool isDemo;
 
   const Purchase({
     this.id,
@@ -48,6 +49,7 @@ class Purchase {
     this.switchSpeed = '',
     this.quantity = '',
     this.boxSize = '',
+    this.isDemo = false,
   });
 
   double get total {
@@ -55,7 +57,7 @@ class Purchase {
         double.tryParse(value.trim().replaceAll(',', '.')) ?? 0;
     switch (category) {
       case PurchaseCategory.broadcastDevice:
-        return number(unitPrice);
+        return number(quantity.isEmpty ? '1' : quantity) * number(unitPrice);
       case PurchaseCategory.cable:
         return number(lengthMeters) * number(meterPrice);
       case PurchaseCategory.networkSwitch:
@@ -80,6 +82,7 @@ class Purchase {
         'switchSpeed': switchSpeed,
         'quantity': quantity,
         'boxSize': boxSize,
+        'isDemo': isDemo ? 1 : 0,
       };
 
   factory Purchase.fromMap(Map<String, Object?> map) {
@@ -103,6 +106,8 @@ class Purchase {
       switchSpeed: (map['switchSpeed'] ?? '').toString(),
       quantity: (map['quantity'] ?? '').toString(),
       boxSize: (map['boxSize'] ?? '').toString(),
+      isDemo: (map['isDemo'] ?? 0).toString() == '1' ||
+          (map['isDemo'] ?? false) == true,
     );
   }
 }
