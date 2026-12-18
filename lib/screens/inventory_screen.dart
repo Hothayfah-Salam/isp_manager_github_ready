@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/material_usage_model.dart';
 import '../models/network_model.dart';
 import '../models/purchase_model.dart';
+import '../models/inventory_stock.dart';
 import '../models/ready_device_model.dart';
 import '../services/db_helper.dart';
 import '../utils/app_theme.dart';
@@ -114,6 +115,7 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
   final _mac = TextEditingController();
   final _vlan = TextEditingController();
   final _broadcast = TextEditingController();
+  final _location = TextEditingController();
   final _notes = TextEditingController();
   List<Purchase> _purchases = [];
   List<Network> _networks = [];
@@ -136,6 +138,7 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
     _mac.dispose();
     _vlan.dispose();
     _broadcast.dispose();
+    _location.dispose();
     _notes.dispose();
     super.dispose();
   }
@@ -192,6 +195,8 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
             macAddress: _mac.text.trim(),
             vlanId: _vlan.text.trim(),
             broadcastType: _broadcast.text.trim(),
+            location: _location.text.trim(),
+            createdAt: DateTime.now().toIso8601String(),
             notes: _notes.text.trim(),
           ),
           networkId: _networkId);
@@ -199,6 +204,7 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
       _mac.clear();
       _vlan.clear();
       _broadcast.clear();
+      _location.clear();
       _notes.clear();
       await _load();
       if (mounted)
@@ -229,6 +235,17 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
             p.category != PurchaseCategory.box &&
             (_available[p.id!] ?? 0) >= 1)
         .toList();
+    final lowStock = _purchases.where((purchase) {
+      final minimum = double.tryParse(
+            purchase.minimumQuantity.trim().replaceAll(',', '.'),
+          ) ??
+          0;
+      return purchase.id != null &&
+          InventoryStock.isLow(
+            available: _available[purchase.id!] ?? 0,
+            minimum: minimum,
+          );
+    }).toList();
     return Scaffold(
       appBar: AppBar(title: const Text('الأجهزة المبرمجة الجاهزة')),
       body: _loading
@@ -316,6 +333,12 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
                                       icon: Icons.wifi_tethering)),
                               const SizedBox(height: 10),
                               TextFormField(
+                                  controller: _location,
+                                  decoration: fieldDecoration(
+                                      'موقع التركيب (اختياري)',
+                                      icon: Icons.location_on_outlined)),
+                              const SizedBox(height: 10),
+                              TextFormField(
                                   controller: _notes,
                                   decoration: fieldDecoration(
                                       'ملاحظات (اختياري)',
@@ -333,6 +356,26 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
                                       : const Icon(Icons.add),
                                   label: const Text('إضافة وخصم وحدة')),
                             ]))),
+                if (lowStock.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  AppCard(
+                    borderColor: AppColors.orange,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('تنبيه انخفاض المخزون',
+                            style: TextStyle(
+                                color: AppColors.orange,
+                                fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 6),
+                        for (final purchase in lowStock)
+                          Text(
+                            '${_purchaseLabel(purchase)} — المتاح ${_quantityLabel(_available[purchase.id!] ?? 0)}، حد التنبيه ${purchase.minimumQuantity}',
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 14),
                 Text('الأجهزة الموجودة (${_devices.length})',
                     style: const TextStyle(
@@ -353,6 +396,10 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
                       if (device.vlanId.isNotEmpty) 'VLAN: ${device.vlanId}',
                       if (device.broadcastType.isNotEmpty)
                         'البث: ${device.broadcastType}',
+                      if (device.location.isNotEmpty)
+                        'الموقع: ${device.location}',
+                      if (device.createdAt.isNotEmpty)
+                        'أُضيف: ${device.createdAt}',
                       if (device.notes.isNotEmpty) device.notes,
                     ];
                     return AppCard(
@@ -389,6 +436,7 @@ class InstalledMaterialsScreen extends StatefulWidget {
 class _InstalledMaterialsScreenState extends State<InstalledMaterialsScreen> {
   final _formKey = GlobalKey<FormState>();
   final _quantity = TextEditingController();
+  final _location = TextEditingController();
   final _notes = TextEditingController();
   List<Network> _networks = [];
   int _networkId = 1;
@@ -408,6 +456,7 @@ class _InstalledMaterialsScreenState extends State<InstalledMaterialsScreen> {
   @override
   void dispose() {
     _quantity.dispose();
+    _location.dispose();
     _notes.dispose();
     super.dispose();
   }
@@ -461,9 +510,12 @@ class _InstalledMaterialsScreenState extends State<InstalledMaterialsScreen> {
               networkId: _networkId,
               purchaseId: _selectedId!,
               quantityUsed: _quantity.text.trim(),
+              usedAt: DateTime.now().toIso8601String(),
+              location: _location.text.trim(),
               notes: _notes.text.trim()),
           networkId: _networkId);
       _quantity.clear();
+      _location.clear();
       _notes.clear();
       await _load();
       if (mounted)
@@ -564,8 +616,34 @@ class _InstalledMaterialsScreenState extends State<InstalledMaterialsScreen> {
                                     : null,
                               ),
                               const SizedBox(height: 10),
+                              Builder(builder: (context) {
+                                final available = _selectedId == null
+                                    ? 0.0
+                                    : (_available[_selectedId!] ?? 0);
+                                final requested = double.tryParse(_quantity.text
+                                        .trim()
+                                        .replaceAll(',', '.')) ??
+                                    0;
+                                final enough = requested <= available;
+                                return AppCard(
+                                  borderColor: requested > 0 && !enough
+                                      ? AppColors.orange
+                                      : AppColors.cyan.withValues(alpha: .4),
+                                  child: Text(
+                                    'المتاح الآن: ${_quantityLabel(available)}  •  بعد التسجيل: ${_quantityLabel((available - requested).clamp(0, double.infinity).toDouble())}',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      color: requested > 0 && !enough
+                                          ? AppColors.orange
+                                          : null,
+                                    ),
+                                  ),
+                                );
+                              }),
+                              const SizedBox(height: 10),
                               TextFormField(
                                 controller: _quantity,
+                                onChanged: (_) => setState(() {}),
                                 keyboardType:
                                     const TextInputType.numberWithOptions(
                                         decimal: true),
@@ -591,6 +669,12 @@ class _InstalledMaterialsScreenState extends State<InstalledMaterialsScreen> {
                                   return null;
                                 },
                               ),
+                              const SizedBox(height: 10),
+                              TextFormField(
+                                  controller: _location,
+                                  decoration: fieldDecoration(
+                                      'موقع الاستخدام (المنطقة أو النقطة)',
+                                      icon: Icons.location_on_outlined)),
                               const SizedBox(height: 10),
                               TextFormField(
                                   controller: _notes,
@@ -624,9 +708,27 @@ class _InstalledMaterialsScreenState extends State<InstalledMaterialsScreen> {
                     padding: EdgeInsets.zero,
                     child: ListTile(
                       title: Text(_purchaseLabel(purchase)),
+                      subtitle:
+                          double.tryParse(purchase.minimumQuantity) != null &&
+                                  (_available[purchase.id!] ?? 0) <=
+                                      double.parse(purchase.minimumQuantity) &&
+                                  double.parse(purchase.minimumQuantity) > 0
+                              ? const Text(
+                                  'تنبيه: وصل المخزون إلى الحد الأدنى أو دونه',
+                                  style: TextStyle(color: AppColors.orange))
+                              : Text('حد التنبيه: ${purchase.minimumQuantity}'),
                       trailing: Text(
                         '${_quantityLabel(_available[purchase.id!] ?? 0)} ${purchase.category == PurchaseCategory.cable ? 'متر' : 'صندوق'}',
-                        style: const TextStyle(fontWeight: FontWeight.bold),
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: double.tryParse(purchase.minimumQuantity) !=
+                                      null &&
+                                  double.parse(purchase.minimumQuantity) > 0 &&
+                                  (_available[purchase.id!] ?? 0) <=
+                                      double.parse(purchase.minimumQuantity)
+                              ? AppColors.orange
+                              : null,
+                        ),
                       ),
                     ),
                   ),
@@ -654,7 +756,7 @@ class _InstalledMaterialsScreenState extends State<InstalledMaterialsScreen> {
                               ? 'بند شراء غير متوفر'
                               : _purchaseLabel(purchase)),
                           subtitle: Text(
-                              '${usage.quantityUsed} ${isCable ? 'متر مستخدم' : 'صندوق مستخدم'}${usage.notes.isEmpty ? '' : ' · ${usage.notes}'}'),
+                              '${usage.quantityUsed} ${isCable ? 'متر مستخدم' : 'صندوق مستخدم'}${usage.location.isEmpty ? '' : ' · الموقع: ${usage.location}'}${usage.usedAt.isEmpty ? '' : ' · ${usage.usedAt}'}${usage.notes.isEmpty ? '' : ' · ${usage.notes}'}'),
                           trailing: IconButton(
                               tooltip: 'إزالة سجل الاستخدام وإعادة الكمية',
                               icon: const Icon(Icons.undo,

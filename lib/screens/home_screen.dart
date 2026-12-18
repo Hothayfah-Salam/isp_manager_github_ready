@@ -6,9 +6,13 @@ import '../utils/app_theme.dart';
 import '../utils/helpers.dart';
 import 'device_form_screen.dart';
 import 'devices_screen.dart';
+import 'backup_restore_screen.dart';
+import 'distribution_points_screen.dart';
 import 'inventory_screen.dart';
+import 'network_dashboard_screen.dart';
 import 'networks_screen.dart';
 import 'purchases_screen.dart';
+import 'reports_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -133,6 +137,41 @@ class _HomeScreenState extends State<HomeScreen> {
                             'إضافة شبكة وتعديل اسمها وإدارة سجلاتها بشكل مستقل',
                         color: AppColors.blue,
                         onTap: () => _open(const NetworksScreen()),
+                      ),
+                      const SizedBox(height: 14),
+                      _ActionCard(
+                        icon: Icons.dashboard_outlined,
+                        title: 'ملخص الشبكة',
+                        subtitle:
+                            'حالات الأجهزة والمشتريات والمخزون والتنبيهات',
+                        color: AppColors.cyan,
+                        onTap: () => _open(const NetworkDashboardScreen()),
+                      ),
+                      const SizedBox(height: 14),
+                      _ActionCard(
+                        icon: Icons.assessment_outlined,
+                        title: 'التقارير',
+                        subtitle: 'تقارير حسب الشبكة والفترة بصيغتي Excel وPDF',
+                        color: AppColors.green,
+                        onTap: () => _open(const ReportsScreen()),
+                      ),
+                      const SizedBox(height: 14),
+                      _ActionCard(
+                        icon: Icons.hub,
+                        title: 'نقاط البث والتوزيع',
+                        subtitle:
+                            'المناطق والنقاط والأصول ومنافذ السويتش ومسارات البث',
+                        color: AppColors.orange,
+                        onTap: () => _open(const DistributionPointsScreen()),
+                      ),
+                      const SizedBox(height: 14),
+                      _ActionCard(
+                        icon: Icons.backup_outlined,
+                        title: 'النسخ الاحتياطي والاستعادة',
+                        subtitle:
+                            'نسخة محمولة مشفرة مع فحص وتحذير قبل الاستعادة',
+                        color: AppColors.blue,
+                        onTap: () => _open(const BackupRestoreScreen()),
                       ),
                     ],
                   ),

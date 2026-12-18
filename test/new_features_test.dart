@@ -3,12 +3,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:isp_manager/models/device_model.dart';
 import 'package:isp_manager/models/inventory_stock.dart';
+import 'package:isp_manager/models/material_usage_model.dart';
 import 'package:isp_manager/models/purchase_model.dart';
 import 'package:isp_manager/screens/purchase_form_screen.dart';
 import 'package:isp_manager/services/device_excel_service.dart';
 import 'package:isp_manager/services/purchase_excel_service.dart';
+import 'package:isp_manager/services/report_export_service.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   test('imports device worksheets using common Arabic column aliases', () {
     final workbook = Excel.createExcel();
     final sheetName = workbook.getDefaultSheet() ?? 'Sheet1';
@@ -137,6 +141,75 @@ void main() {
     expect(InventoryStock.canConsume(purchased: 4, used: 0, requested: 0),
         isFalse);
     expect(InventoryStock.remaining(purchased: 4, used: 7), 0);
+  });
+
+  test('inventory minimum alert boundary is inclusive and disabled at zero',
+      () {
+    expect(InventoryStock.isLow(available: 2, minimum: 2), isTrue);
+    expect(InventoryStock.isLow(available: 1, minimum: 2), isTrue);
+    expect(InventoryStock.isLow(available: 2.01, minimum: 2), isFalse);
+    expect(InventoryStock.isLow(available: 0, minimum: 0), isFalse);
+  });
+
+  test('usage records preserve network, date-time, and field location', () {
+    const usage = MaterialUsage(
+      id: 9,
+      networkId: 3,
+      purchaseId: 44,
+      quantityUsed: '12.5',
+      usedAt: '2026-12-19T01:20:00.000',
+      location: 'المنطقة الشرقية / نقطة 4',
+      notes: 'تمديد إلى السطح',
+    );
+    final map = usage.toMap();
+    expect(map['networkId'], 3);
+    expect(map['usedAt'], usage.usedAt);
+    expect(map['location'], usage.location);
+  });
+
+  test('report date filter includes both boundary dates and rejects invalids',
+      () {
+    final from = DateTime(2026, 12, 1, 23);
+    final to = DateTime(2026, 12, 19, 1);
+    expect(ReportExportService.isInRange('2026-12-01', from, to), isTrue);
+    expect(
+        ReportExportService.isInRange('2026-12-19T00:05:00', from, to), isTrue);
+    expect(ReportExportService.isInRange('2026-11-30', from, to), isFalse);
+    expect(ReportExportService.isInRange('not-a-date', from, to), isFalse);
+  });
+
+  test('report PDF generation accepts older inventory and linked usage',
+      () async {
+    const oldPurchase = Purchase(
+      id: 44,
+      networkId: 2,
+      category: PurchaseCategory.cable,
+      purchaseDate: '2025-01-01',
+      cableType: 'FTP',
+      lengthMeters: '100',
+      meterPrice: '2',
+      minimumQuantity: '20',
+    );
+    final bytes = await ReportExportService.createPdfBytes(
+      networkName: 'شبكة الاختبار',
+      from: DateTime(2026, 12, 1),
+      to: DateTime(2026, 12, 19),
+      devices: const [],
+      purchases: const [],
+      allInventoryPurchases: const [oldPurchase],
+      usages: const [
+        MaterialUsage(
+          networkId: 2,
+          purchaseId: 44,
+          quantityUsed: '12',
+          usedAt: '2026-12-10T10:00:00',
+          location: 'نقطة الاختبار',
+        ),
+      ],
+      remaining: const {44: 88},
+    );
+    expect(bytes.length, greaterThan(1000));
+    expect(String.fromCharCodes(bytes.take(5)), '%PDF-');
   });
 
   test('purchase Excel exports stable columns and preserves blank details', () {

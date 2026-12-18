@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -12,6 +13,11 @@ class CredentialVault {
   static const _prefix = 'enc:v1:';
   static final FlutterSecureStorage _storage = FlutterSecureStorage();
   static final AesGcm _cipher = AesGcm.with256bits();
+  static final Pbkdf2 _keyWrapKdf = Pbkdf2(
+    macAlgorithm: Hmac.sha256(),
+    iterations: 210000,
+    bits: 256,
+  );
   static Future<SecretKey>? _keyFuture;
 
   static bool isEncrypted(String value) => value.startsWith(_prefix);
@@ -70,6 +76,62 @@ class CredentialVault {
       secretKey: await _loadExistingKey(),
     );
     return utf8.decode(clear);
+  }
+
+  /// Wraps the database's AES key with a password-derived key for portable backups.
+  static Future<String> createBackupKeyEnvelope(String password) async {
+    if (password.length < 8) {
+      throw ArgumentError(
+          'يجب أن تتكون كلمة مرور النسخة الاحتياطية من 8 أحرف على الأقل.');
+    }
+    final salt = List<int>.generate(16, (_) => Random.secure().nextInt(256));
+    final wrappingKey = await _keyWrapKdf.deriveKey(
+      secretKey: SecretKey(utf8.encode(password)),
+      nonce: salt,
+    );
+    final keyBytes = await (await _loadOrCreateKey()).extractBytes();
+    final box = await _cipher.encrypt(keyBytes, secretKey: wrappingKey);
+    return [
+      'v1',
+      base64UrlEncode(salt),
+      base64UrlEncode(box.nonce),
+      base64UrlEncode(box.cipherText),
+      base64UrlEncode(box.mac.bytes),
+    ].join(':');
+  }
+
+  /// Restores a wrapped database key after a backup file has been validated.
+  static Future<void> restoreBackupKeyEnvelope(
+      String password, String envelope) async {
+    if (password.length < 8) {
+      throw ArgumentError('كلمة مرور النسخة الاحتياطية غير صالحة.');
+    }
+    final parts = envelope.split(':');
+    if (parts.length != 5 || parts.first != 'v1') {
+      throw const FormatException('صيغة مفتاح النسخة الاحتياطية غير صالحة.');
+    }
+    try {
+      final salt = base64Url.decode(base64Url.normalize(parts[1]));
+      final wrappingKey = await _keyWrapKdf.deriveKey(
+        secretKey: SecretKey(utf8.encode(password)),
+        nonce: salt,
+      );
+      final box = SecretBox(
+        base64Url.decode(base64Url.normalize(parts[3])),
+        nonce: base64Url.decode(base64Url.normalize(parts[2])),
+        mac: Mac(base64Url.decode(base64Url.normalize(parts[4]))),
+      );
+      final keyBytes = await _cipher.decrypt(box, secretKey: wrappingKey);
+      if (keyBytes.length != 32) {
+        throw const FormatException('مفتاح النسخة الاحتياطية غير صالح.');
+      }
+      final encoded = base64UrlEncode(keyBytes);
+      await _storage.write(key: _keyName, value: encoded);
+      _keyFuture = Future.value(SecretKey(keyBytes));
+    } catch (_) {
+      throw const FormatException(
+          'كلمة المرور غير صحيحة أو النسخة الاحتياطية تالفة.');
+    }
   }
 
   static Future<SecretKey> _loadExistingKey() =>

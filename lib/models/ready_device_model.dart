@@ -6,6 +6,8 @@ class ReadyDevice {
   final String macAddress;
   final String vlanId;
   final String broadcastType;
+  final String location;
+  final String createdAt;
   final String notes;
 
   const ReadyDevice({
@@ -16,6 +18,8 @@ class ReadyDevice {
     this.macAddress = '',
     this.vlanId = '',
     this.broadcastType = '',
+    this.location = '',
+    this.createdAt = '',
     this.notes = '',
   });
 
@@ -27,6 +31,8 @@ class ReadyDevice {
         'macAddress': macAddress,
         'vlanId': vlanId,
         'broadcastType': broadcastType,
+        'location': location,
+        'createdAt': createdAt,
         'notes': notes,
       };
 }

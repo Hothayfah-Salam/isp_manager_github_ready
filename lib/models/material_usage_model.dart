@@ -3,6 +3,8 @@ class MaterialUsage {
   final int networkId;
   final int purchaseId;
   final String quantityUsed;
+  final String usedAt;
+  final String location;
   final String notes;
 
   const MaterialUsage({
@@ -10,6 +12,8 @@ class MaterialUsage {
     this.networkId = 1,
     required this.purchaseId,
     required this.quantityUsed,
+    this.usedAt = '',
+    this.location = '',
     this.notes = '',
   });
 
@@ -18,6 +22,8 @@ class MaterialUsage {
         'networkId': networkId,
         'purchaseId': purchaseId,
         'quantityUsed': quantityUsed,
+        'usedAt': usedAt,
+        'location': location,
         'notes': notes,
       };
 }

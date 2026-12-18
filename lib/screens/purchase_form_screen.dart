@@ -26,6 +26,7 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
   late final TextEditingController _meterPrice;
   late final TextEditingController _quantity;
   late final TextEditingController _boxSize;
+  late final TextEditingController _minimumQuantity;
   late PurchaseCategory _category;
   late DateTime _date;
   String _cableType = 'كهرباء';
@@ -56,6 +57,8 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
                 ? '1'
                 : item.quantity);
     _boxSize = TextEditingController(text: item?.boxSize ?? '');
+    _minimumQuantity =
+        TextEditingController(text: item?.minimumQuantity ?? '0');
     _date = DateTime.tryParse(item?.purchaseDate ?? '') ?? DateTime.now();
     _cableType =
         item?.cableType.isNotEmpty == true ? item!.cableType : 'كهرباء';
@@ -88,6 +91,7 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
       _meterPrice,
       _quantity,
       _boxSize,
+      _minimumQuantity,
     ]) {
       controller.dispose();
     }
@@ -159,6 +163,9 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
           ? _quantity.text.trim()
           : '',
       boxSize: _category == PurchaseCategory.box ? _boxSize.text.trim() : '',
+      minimumQuantity: _minimumQuantity.text.trim().isEmpty
+          ? '0'
+          : _minimumQuantity.text.trim(),
       isDemo: old?.isDemo ?? false,
     );
     try {
@@ -361,6 +368,21 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
                   field,
                   const SizedBox(height: 14),
                 ],
+                _textField(
+                  _minimumQuantity,
+                  'حد التنبيه عند انخفاض المخزون (0 لتعطيل التنبيه)',
+                  icon: Icons.notifications_active_outlined,
+                  numeric: true,
+                  validator: (value) {
+                    final number = double.tryParse(
+                        (value ?? '').trim().replaceAll(',', '.'));
+                    if (number == null || number < 0) {
+                      return 'أدخل حدًا يساوي صفرًا أو أكبر';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 14),
                 _textField(_notes, 'ملاحظات أخرى (اختياري)', icon: Icons.notes),
                 const SizedBox(height: 24),
                 SizedBox(

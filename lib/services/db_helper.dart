@@ -46,12 +46,23 @@ class DbHelper {
 
   Future<Database> get database async => _db ??= await _open();
 
+  Future<String> getDatabasePath() async {
+    final dir = await getApplicationDocumentsDirectory();
+    return p.join(dir.path, 'isp_devices.db');
+  }
+
+  Future<void> closeDatabase() async {
+    final current = _db;
+    _db = null;
+    if (current != null && current.isOpen) await current.close();
+  }
+
   Future<Database> _open() async {
     final dir = await getApplicationDocumentsDirectory();
     final path = p.join(dir.path, 'isp_devices.db');
     return openDatabase(
       path,
-      version: 8,
+      version: 10,
       onCreate: (db, version) async {
         await _createNetworksTable(db);
         await db.execute('''
@@ -78,6 +89,8 @@ class DbHelper {
         await _createPurchasesTable(db);
         await _createInventoryTables(db);
         await migrateNetworks(db);
+        await migrateInventoryEnhancements(db);
+        await migrateDistributionTables(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -104,6 +117,12 @@ class DbHelper {
         }
         if (oldVersion < 8) {
           await migrateNetworks(db);
+        }
+        if (oldVersion < 9) {
+          await migrateInventoryEnhancements(db);
+        }
+        if (oldVersion < 10) {
+          await migrateDistributionTables(db);
         }
       },
     );
@@ -153,6 +172,99 @@ class DbHelper {
         'CREATE INDEX IF NOT EXISTS idx_material_usages_network ON material_usages(networkId)');
   }
 
+  Future<void> migrateInventoryEnhancements(DatabaseExecutor db) async {
+    await _addColumnIfMissing(
+        db, 'purchases', 'minimumQuantity', "TEXT NOT NULL DEFAULT '0'");
+    await _addColumnIfMissing(
+        db, 'material_usages', 'usedAt', "TEXT NOT NULL DEFAULT ''");
+    await _addColumnIfMissing(
+        db, 'material_usages', 'location', "TEXT NOT NULL DEFAULT ''");
+    await _addColumnIfMissing(
+        db, 'ready_devices', 'createdAt', "TEXT NOT NULL DEFAULT ''");
+    await _addColumnIfMissing(
+        db, 'ready_devices', 'location', "TEXT NOT NULL DEFAULT ''");
+  }
+
+  Future<void> migrateDistributionTables(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS distribution_areas (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        networkId INTEGER NOT NULL DEFAULT 1,
+        name TEXT NOT NULL,
+        parentId INTEGER,
+        areaType TEXT NOT NULL DEFAULT 'main'
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS distribution_points (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        networkId INTEGER NOT NULL DEFAULT 1,
+        areaId INTEGER,
+        pointNumber TEXT NOT NULL DEFAULT '',
+        name TEXT NOT NULL,
+        placeType TEXT NOT NULL DEFAULT 'other',
+        location TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT ''
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS point_assets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        networkId INTEGER NOT NULL DEFAULT 1,
+        pointId INTEGER NOT NULL,
+        assetType TEXT NOT NULL DEFAULT 'other',
+        name TEXT NOT NULL DEFAULT '',
+        type TEXT NOT NULL DEFAULT '',
+        model TEXT NOT NULL DEFAULT '',
+        quantity REAL NOT NULL DEFAULT 1,
+        notes TEXT NOT NULL DEFAULT ''
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS switch_ports (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        networkId INTEGER NOT NULL DEFAULT 1,
+        pointId INTEGER NOT NULL,
+        switchAssetId INTEGER NOT NULL,
+        portNumber INTEGER NOT NULL,
+        isUplink INTEGER NOT NULL DEFAULT 0,
+        customerName TEXT NOT NULL DEFAULT '',
+        modemReference TEXT NOT NULL DEFAULT '',
+        deviceId INTEGER,
+        notes TEXT NOT NULL DEFAULT ''
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS switch_broadcast_links (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        networkId INTEGER NOT NULL DEFAULT 1,
+        pointId INTEGER NOT NULL,
+        switchAssetId INTEGER NOT NULL,
+        deviceId INTEGER NOT NULL,
+        notes TEXT NOT NULL DEFAULT ''
+      )
+    ''');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_areas_network ON distribution_areas(networkId)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_points_network_area ON distribution_points(networkId, areaId)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_point_assets_point ON point_assets(pointId)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_switch_ports_switch ON switch_ports(switchAssetId)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_switch_links_switch ON switch_broadcast_links(switchAssetId)');
+  }
+
+  Future<void> _addColumnIfMissing(DatabaseExecutor db, String table,
+      String column, String definition) async {
+    final columns = await db.rawQuery('PRAGMA table_info($table)');
+    if (columns.isNotEmpty &&
+        !columns.any((entry) => entry['name'] == column)) {
+      await db.execute('ALTER TABLE $table ADD COLUMN $column $definition');
+    }
+  }
+
   Future<void> _createPurchasesTable(DatabaseExecutor db) async {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS purchases (
@@ -171,6 +283,7 @@ class DbHelper {
         switchSpeed TEXT NOT NULL DEFAULT '',
         quantity TEXT NOT NULL DEFAULT '',
         boxSize TEXT NOT NULL DEFAULT '',
+        minimumQuantity TEXT NOT NULL DEFAULT '0',
         isDemo INTEGER NOT NULL DEFAULT 0
       )
     ''');
@@ -186,6 +299,8 @@ class DbHelper {
         macAddress TEXT NOT NULL DEFAULT '',
         vlanId TEXT NOT NULL DEFAULT '',
         broadcastType TEXT NOT NULL DEFAULT '',
+        location TEXT NOT NULL DEFAULT '',
+        createdAt TEXT NOT NULL DEFAULT '',
         notes TEXT NOT NULL DEFAULT ''
       )
     ''');
@@ -195,6 +310,8 @@ class DbHelper {
         networkId INTEGER NOT NULL DEFAULT 1,
         purchaseId INTEGER NOT NULL,
         quantityUsed TEXT NOT NULL,
+        usedAt TEXT NOT NULL DEFAULT '',
+        location TEXT NOT NULL DEFAULT '',
         notes TEXT NOT NULL DEFAULT ''
       )
     ''');
@@ -543,6 +660,9 @@ class DbHelper {
     final db = await database;
     final map = await _encryptedReadyDeviceMap(readyDevice);
     map.remove('id');
+    map['createdAt'] = readyDevice.createdAt.isEmpty
+        ? DateTime.now().toIso8601String()
+        : readyDevice.createdAt;
     return db.transaction((txn) async {
       final rows = await txn.query('purchases',
           where: 'id = ?', whereArgs: [readyDevice.purchaseId], limit: 1);
@@ -582,6 +702,7 @@ class DbHelper {
         'macAddress',
         'vlanId',
         'broadcastType',
+        'location',
         'notes',
       ]) {
         row[field] =
@@ -595,6 +716,8 @@ class DbHelper {
         macAddress: (row['macAddress'] ?? '').toString(),
         vlanId: (row['vlanId'] ?? '').toString(),
         broadcastType: (row['broadcastType'] ?? '').toString(),
+        location: (row['location'] ?? '').toString(),
+        createdAt: (row['createdAt'] ?? '').toString(),
         notes: (row['notes'] ?? '').toString(),
       ));
     }
@@ -610,6 +733,8 @@ class DbHelper {
     final db = await database;
     final map = await _encryptedMaterialUsageMap(usage);
     map.remove('id');
+    map['usedAt'] =
+        usage.usedAt.isEmpty ? DateTime.now().toIso8601String() : usage.usedAt;
     return db.transaction((txn) async {
       final rows = await txn.query('purchases',
           where: 'id = ?', whereArgs: [usage.purchaseId], limit: 1);
@@ -654,11 +779,15 @@ class DbHelper {
           await CredentialVault.decrypt((row['quantityUsed'] ?? '').toString());
       row['notes'] =
           await CredentialVault.decrypt((row['notes'] ?? '').toString());
+      row['location'] =
+          await CredentialVault.decrypt((row['location'] ?? '').toString());
       usages.add(MaterialUsage(
         id: row['id'] as int?,
         networkId: (row['networkId'] as num?)?.toInt() ?? 1,
         purchaseId: row['purchaseId'] as int,
         quantityUsed: (row['quantityUsed'] ?? '').toString(),
+        usedAt: (row['usedAt'] ?? '').toString(),
+        location: (row['location'] ?? '').toString(),
         notes: (row['notes'] ?? '').toString(),
       ));
     }
@@ -832,6 +961,7 @@ class DbHelper {
       'macAddress',
       'vlanId',
       'broadcastType',
+      'location',
       'notes'
     ]) {
       values[field] =
@@ -845,6 +975,8 @@ class DbHelper {
     final values = Map<String, Object?>.from(usage.toMap());
     values['quantityUsed'] = await CredentialVault.encrypt(
         (values['quantityUsed'] ?? '').toString());
+    values['location'] =
+        await CredentialVault.encrypt((values['location'] ?? '').toString());
     values['notes'] =
         await CredentialVault.encrypt((values['notes'] ?? '').toString());
     return values;

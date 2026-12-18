@@ -33,6 +33,7 @@ class Purchase {
   final String switchSpeed;
   final String quantity;
   final String boxSize;
+  final String minimumQuantity;
   final bool isDemo;
 
   const Purchase({
@@ -51,6 +52,7 @@ class Purchase {
     this.switchSpeed = '',
     this.quantity = '',
     this.boxSize = '',
+    this.minimumQuantity = '0',
     this.isDemo = false,
   });
 
@@ -85,6 +87,7 @@ class Purchase {
         'switchSpeed': switchSpeed,
         'quantity': quantity,
         'boxSize': boxSize,
+        'minimumQuantity': minimumQuantity,
         'isDemo': isDemo ? 1 : 0,
       };
 
@@ -110,6 +113,7 @@ class Purchase {
       switchSpeed: (map['switchSpeed'] ?? '').toString(),
       quantity: (map['quantity'] ?? '').toString(),
       boxSize: (map['boxSize'] ?? '').toString(),
+      minimumQuantity: (map['minimumQuantity'] ?? '0').toString(),
       isDemo: (map['isDemo'] ?? 0).toString() == '1' ||
           (map['isDemo'] ?? false) == true,
     );

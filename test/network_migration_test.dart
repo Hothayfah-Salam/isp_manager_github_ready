@@ -63,4 +63,77 @@ void main() {
 
     await db.close();
   });
+
+  test('v9 inventory migrates to v10 distribution tables safely', () async {
+    final db = await openDatabase(
+      inMemoryDatabasePath,
+      version: 9,
+      onCreate: (db, version) async {
+        await db.execute(
+            'CREATE TABLE purchases (id INTEGER PRIMARY KEY, category TEXT NOT NULL, purchaseDate TEXT NOT NULL)');
+        await db.execute(
+            'CREATE TABLE material_usages (id INTEGER PRIMARY KEY, purchaseId INTEGER NOT NULL, quantityUsed TEXT NOT NULL)');
+        await db.execute(
+            'CREATE TABLE ready_devices (id INTEGER PRIMARY KEY, purchaseId INTEGER NOT NULL)');
+        await db.execute(
+            'CREATE TABLE devices (id INTEGER PRIMARY KEY, networkId INTEGER NOT NULL DEFAULT 1)');
+        await db.insert('purchases', {
+          'id': 5,
+          'category': 'cable',
+          'purchaseDate': '2025-01-01',
+        });
+        await db.insert('material_usages', {
+          'id': 7,
+          'purchaseId': 5,
+          'quantityUsed': '12',
+        });
+      },
+    );
+
+    await DbHelper.instance.migrateNetworks(db);
+    await DbHelper.instance.migrateInventoryEnhancements(db);
+    await DbHelper.instance.migrateDistributionTables(db);
+
+    final purchaseColumns = await db.rawQuery('PRAGMA table_info(purchases)');
+    final usageColumns =
+        await db.rawQuery('PRAGMA table_info(material_usages)');
+    final readyColumns = await db.rawQuery('PRAGMA table_info(ready_devices)');
+    expect(
+        purchaseColumns.map((row) => row['name']), contains('minimumQuantity'));
+    expect(usageColumns.map((row) => row['name']),
+        containsAll(['usedAt', 'location']));
+    expect(readyColumns.map((row) => row['name']),
+        containsAll(['createdAt', 'location']));
+    expect((await db.query('material_usages')).single['usedAt'], '');
+
+    final tables = (await db.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type = 'table'",
+    ))
+        .map((row) => row['name'])
+        .toSet();
+    expect(
+        tables,
+        containsAll([
+          'distribution_areas',
+          'distribution_points',
+          'point_assets',
+          'switch_ports',
+          'switch_broadcast_links',
+        ]));
+    final columns = await db.rawQuery('PRAGMA table_info(switch_ports)');
+    expect(columns.map((row) => row['name']), contains('networkId'));
+    await db.insert('distribution_points', {
+      'networkId': 1,
+      'name': 'نقطة أ',
+    });
+    await db.insert('distribution_points', {
+      'networkId': 2,
+      'name': 'نقطة ب',
+    });
+    expect(
+        await db.query('distribution_points',
+            where: 'networkId = ?', whereArgs: [1]),
+        hasLength(1));
+    await db.close();
+  });
 }
