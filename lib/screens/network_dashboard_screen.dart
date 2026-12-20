@@ -7,6 +7,7 @@ import '../services/db_helper.dart';
 import '../utils/app_theme.dart';
 import '../utils/helpers.dart';
 import 'reports_screen.dart';
+import '../services/points_report_service.dart';
 
 class NetworkDashboardScreen extends StatefulWidget {
   const NetworkDashboardScreen({super.key});
@@ -76,7 +77,8 @@ class _NetworkDashboardScreenState extends State<NetworkDashboardScreen> {
     final boxes = _purchases
         .where((p) => p.category == PurchaseCategory.box)
         .fold<double>(0, (sum, p) => sum + (_remaining[p.id] ?? 0));
-    final purchaseTotal = _purchases.fold<double>(0, (sum, p) => sum + p.total);
+    final purchaseTotal = PointsReportService.formatTotals(
+        PointsReportService.totalsByCurrency(_purchases));
     final lowStock = _purchases.where((p) {
       final limit =
           double.tryParse(p.minimumQuantity.replaceAll(',', '.')) ?? 0;
@@ -125,7 +127,7 @@ class _NetworkDashboardScreenState extends State<NetworkDashboardScreen> {
                           Icons.shopping_bag_outlined, AppColors.green),
                       _metric(
                           'قيمة المشتريات',
-                          purchaseTotal.toStringAsFixed(2),
+                          purchaseTotal,
                           Icons.payments_outlined,
                           AppColors.blue),
                       _metric('أجهزة وسويتشات متاحة', _amount(equipment),

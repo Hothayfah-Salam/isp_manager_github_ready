@@ -1,16 +1,46 @@
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:excel_plus/excel_plus.dart';
 
 import '../models/device_model.dart';
+import '../models/import_models.dart';
 import '../utils/helpers.dart';
+import '../utils/validators.dart';
+
+/// One spreadsheet row after validation, kept so the user can review why a
+/// row was rejected before anything is written.
+class ImportRow {
+  final int rowNumber;
+  final Device? device;
+  final List<String> errors;
+  final List<String> warnings;
+  final bool statusGiven;
+  final bool broadcastGiven;
+  const ImportRow({
+    required this.rowNumber,
+    this.device,
+    this.errors = const [],
+    this.warnings = const [],
+    this.statusGiven = false,
+    this.broadcastGiven = false,
+  });
+  bool get isValid => errors.isEmpty && device != null;
+  ImportCandidate? get candidate => isValid
+      ? ImportCandidate(device!,
+          statusGiven: statusGiven, broadcastGiven: broadcastGiven)
+      : null;
+}
 
 class DeviceImportResult {
-  final List<Device> devices;
-  final int skippedRows;
+  final List<ImportRow> rows;
+  const DeviceImportResult(this.rows);
 
-  const DeviceImportResult({required this.devices, required this.skippedRows});
+  List<Device> get devices =>
+      [for (final r in rows) if (r.isValid) r.device!];
+  List<ImportCandidate> get candidates =>
+      [for (final r in rows) if (r.candidate != null) r.candidate!];
+  List<ImportRow> get rejected => [for (final r in rows) if (!r.isValid) r];
+  int get skippedRows => rejected.length;
 }
 
 class DeviceExcelService {
@@ -149,29 +179,41 @@ class DeviceExcelService {
       return _cellText(row[column]?.value).trim();
     }
 
-    final devices = <Device>[];
-    var skipped = 0;
+    final result = <ImportRow>[];
+    var rowNumber = 1;
     for (final row in rows.skip(1)) {
+      rowNumber++;
       if (row.every((cell) => _cellText(cell?.value).trim().isEmpty)) continue;
+      final errors = <String>[];
+      final warnings = <String>[];
       final customer = valueAt(row, customerColumn);
       final location = valueAt(row, locationColumn);
       final model = valueAt(row, modelColumn);
-      final ipAddress = valueAt(row, ipColumn);
-      final macAddress = valueAt(row, macColumn);
-      final validMac = macAddress.isEmpty ||
-          RegExp(r'^(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$')
-              .hasMatch(macAddress);
-      if (customer.isEmpty ||
-          location.isEmpty ||
-          model.isEmpty ||
-          (ipAddress.isNotEmpty &&
-              InternetAddress.tryParse(ipAddress) == null) ||
-          !validMac) {
-        skipped++;
+      final rawIp = valueAt(row, ipColumn);
+      final rawMac = valueAt(row, macColumn);
+      if (customer.isEmpty) errors.add('اسم العميل مطلوب');
+      if (location.isEmpty) errors.add('الموقع / القطاع مطلوب');
+      if (model.isEmpty) errors.add('نوع / موديل الجهاز مطلوب');
+      final ipAddress = normalizeIp(rawIp);
+      if (ipAddress == null) errors.add('عنوان IP غير صالح: $rawIp');
+      final macAddress = normalizeMac(rawMac);
+      if (macAddress == null) errors.add('عنوان MAC غير صالح: $rawMac');
+      final rawDate = valueAt(row, installDateColumn);
+      var installDate = formatDate(DateTime.now());
+      if (rawDate.isNotEmpty) {
+        final parsed = normalizeDate(rawDate);
+        if (parsed == null) {
+          warnings.add('تاريخ غير مفهوم "$rawDate"، استُخدم تاريخ اليوم');
+        } else {
+          installDate = parsed;
+        }
+      }
+      if (errors.isNotEmpty) {
+        result.add(ImportRow(
+            rowNumber: rowNumber, errors: errors, warnings: warnings));
         continue;
       }
       final statusLabel = valueAt(row, statusColumn);
-      final status = _parseStatus(statusLabel);
       final broadcastLabel = valueAt(row, broadcastColumn);
       final broadcastType = _normalize(broadcastLabel) == _normalize('شوارع')
           ? BroadcastType.streets
@@ -183,23 +225,27 @@ class DeviceExcelService {
           : notes.isEmpty
               ? 'اسم الجهاز: $deviceName'
               : '$notes\nاسم الجهاز: $deviceName';
-      devices.add(Device(
-        ipAddress: ipAddress,
-        macAddress: macAddress,
-        broadcastType: broadcastType,
-        vlanId: valueAt(row, vlanColumn),
-        customerName: customer,
-        phone: valueAt(row, phoneColumn),
-        location: location,
-        model: model,
-        installDate: valueAt(row, installDateColumn).isEmpty
-            ? formatDate(DateTime.now())
-            : valueAt(row, installDateColumn),
-        status: status,
-        notes: combinedNotes,
+      result.add(ImportRow(
+        rowNumber: rowNumber,
+        warnings: warnings,
+        statusGiven: statusLabel.isNotEmpty,
+        broadcastGiven: broadcastLabel.isNotEmpty,
+        device: Device(
+          ipAddress: ipAddress!,
+          macAddress: macAddress!,
+          broadcastType: broadcastType,
+          vlanId: valueAt(row, vlanColumn),
+          customerName: customer,
+          phone: valueAt(row, phoneColumn),
+          location: location,
+          model: model,
+          installDate: installDate,
+          status: _parseStatus(statusLabel),
+          notes: combinedNotes,
+        ),
       ));
     }
-    return DeviceImportResult(devices: devices, skippedRows: skipped);
+    return DeviceImportResult(result);
   }
 
   static String _cellText(CellValue? value) {

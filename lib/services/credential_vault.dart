@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -19,6 +20,7 @@ class CredentialVault {
     bits: 256,
   );
   static Future<SecretKey>? _keyFuture;
+  static Future<SecretKey>? _indexKeyFuture;
 
   static bool isEncrypted(String value) => value.startsWith(_prefix);
 
@@ -78,6 +80,41 @@ class CredentialVault {
     return utf8.decode(clear);
   }
 
+
+  /// Deterministic keyed hash used to look records up (duplicate checks)
+  /// without storing the value itself. HMAC-SHA256 under a key derived from
+  /// the data key, so it cannot be recomputed without the secure-storage key.
+  static Future<String> blindIndex(String field, String value) async {
+    if (value.isEmpty) return '';
+    final key = await (_indexKeyFuture ??= _deriveIndexKey());
+    final mac = await Hmac.sha256()
+        .calculateMac(utf8.encode('$field\u0000$value'), secretKey: key);
+    return mac.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  }
+
+  static Future<SecretKey> _deriveIndexKey() async {
+    final dataKey = await _loadOrCreateKey();
+    final mac = await Hmac.sha256().calculateMac(
+      utf8.encode('makari-blind-index-v1'),
+      secretKey: dataKey,
+    );
+    return SecretKey(mac.bytes);
+  }
+
+  /// Encrypts binary data (photos). Layout: nonce(12) + ciphertext + mac(16).
+  static Future<Uint8List> encryptBytes(List<int> plain) async {
+    final box = await _cipher.encrypt(plain, secretKey: await _loadOrCreateKey());
+    return Uint8List.fromList(box.concatenation());
+  }
+
+  static Future<Uint8List> decryptBytes(List<int> stored) async {
+    final box = SecretBox.fromConcatenation(stored,
+        nonceLength: 12, macLength: 16, copy: false);
+    final clear =
+        await _cipher.decrypt(box, secretKey: await _loadExistingKey());
+    return Uint8List.fromList(clear);
+  }
+
   /// Wraps the database's AES key with a password-derived key for portable backups.
   static Future<String> createBackupKeyEnvelope(String password) async {
     if (password.length < 8) {
@@ -128,6 +165,7 @@ class CredentialVault {
       final encoded = base64UrlEncode(keyBytes);
       await _storage.write(key: _keyName, value: encoded);
       _keyFuture = Future.value(SecretKey(keyBytes));
+      _indexKeyFuture = null;
     } catch (_) {
       throw const FormatException(
           'كلمة المرور غير صحيحة أو النسخة الاحتياطية تالفة.');

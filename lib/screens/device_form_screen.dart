@@ -1,13 +1,11 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 
 import '../models/device_model.dart';
 import '../models/network_model.dart';
 import '../services/db_helper.dart';
-import '../services/distribution_service.dart';
 import '../utils/app_theme.dart';
 import '../utils/helpers.dart';
+import '../utils/validators.dart';
 
 class DeviceFormScreen extends StatefulWidget {
   final Device? device;
@@ -33,9 +31,7 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
   late DeviceStatus _status;
   late BroadcastType _broadcastType;
   List<Network> _networks = [];
-  List<Map<String, Object?>> _points = [];
   int _networkId = 1;
-  int? _siteId;
   bool _obscurePassword = true;
   bool _saving = false;
 
@@ -59,7 +55,6 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
     _status = device?.status ?? DeviceStatus.monitoring;
     _broadcastType = device?.broadcastType ?? BroadcastType.home;
     _networkId = device?.networkId ?? widget.networkId ?? 1;
-    _siteId = device?.siteId;
     _loadNetworks();
   }
 
@@ -71,12 +66,6 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
       if (!networks.any((network) => network.id == _networkId)) {
         _networkId = networks.isEmpty ? 1 : networks.first.id!;
       }
-    });
-    final points = await DistributionService.instance.getPoints(_networkId);
-    if (!mounted) return;
-    setState(() {
-      _points = points;
-      if (!_points.any((point) => point['id'] == _siteId)) _siteId = null;
     });
   }
 
@@ -103,7 +92,7 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
 
   String? _validateIp(String? value) {
     final input = value?.trim() ?? '';
-    if (input.isEmpty || InternetAddress.tryParse(input) != null) return null;
+    if (input.isEmpty || normalizeIp(input) != null) return null;
     return 'أدخل عنوان IP صحيحًا';
   }
 
@@ -122,12 +111,11 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
     setState(() => _saving = true);
     try {
       final old = widget.device;
-        final device = Device(
-          id: old?.id,
-          networkId: _networkId,
-          siteId: _siteId,
-        ipAddress: _ipAddress.text.trim(),
-        macAddress: _macAddress.text.trim(),
+      final device = Device(
+        id: old?.id,
+        networkId: _networkId,
+        ipAddress: normalizeIp(_ipAddress.text) ?? '',
+        macAddress: normalizeMac(_macAddress.text) ?? '',
         broadcastType: _broadcastType,
         vlanId: _vlan.text.trim(),
         customerName: _customer.text.trim(),
@@ -149,7 +137,8 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
-      showSnack(context, 'تعذر حفظ الجهاز: $error', error: true);
+      showSnack(context, 'تعذر حفظ الجهاز: ${friendlyError(error)}',
+          error: true);
     }
   }
 
@@ -169,29 +158,9 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
                 ))
             .toList(),
         onChanged: (value) {
-          if (value != null) {
-            setState(() {
-              _networkId = value;
-              _siteId = null;
-              _points = [];
-            });
-            _loadNetworks();
-          }
+          if (value != null) setState(() => _networkId = value);
         },
         validator: (value) => value == null ? 'أضف شبكة أولًا' : null,
-      ),
-      DropdownButtonFormField<int?>(
-        initialValue: _points.any((point) => point['id'] == _siteId) ? _siteId : null,
-        decoration: fieldDecoration('نقطة البث / الموقع (اختياري)', icon: Icons.hub_outlined),
-        dropdownColor: AppColors.card,
-        items: [
-          const DropdownMenuItem<int?>(value: null, child: Text('غير محددة')),
-          ..._points.map((point) => DropdownMenuItem<int?>(
-                value: point['id'] as int,
-                child: Text('${point['pointNumber'] ?? ''} ${point['name']}'),
-              )),
-        ],
-        onChanged: (value) => setState(() => _siteId = value),
       ),
       TextFormField(
         controller: _ipAddress,
@@ -207,11 +176,9 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
         validator: (value) {
           final input = value?.trim() ?? '';
           if (input.isEmpty) return null;
-          final normalized = input.replaceAll('-', ':');
-          return RegExp(r'^(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$')
-                  .hasMatch(normalized)
-              ? null
-              : 'أدخل عنوان MAC بصيغة صحيحة';
+          return normalizeMac(input) == null
+              ? 'أدخل عنوان MAC بصيغة صحيحة'
+              : null;
         },
       ),
       DropdownButtonFormField<BroadcastType>(

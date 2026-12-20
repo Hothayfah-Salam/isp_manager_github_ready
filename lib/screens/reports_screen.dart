@@ -5,6 +5,7 @@ import '../models/material_usage_model.dart';
 import '../models/network_model.dart';
 import '../models/purchase_model.dart';
 import '../services/db_helper.dart';
+import '../services/points_report_service.dart';
 import '../services/report_export_service.dart';
 import '../utils/app_theme.dart';
 import '../utils/helpers.dart';
@@ -128,6 +129,29 @@ class _ReportsScreenState extends State<ReportsScreen> {
     }
   }
 
+  Future<void> _exportPointsReport() async {
+    final network = _networks.where((n) => n.id == _networkId).firstOrNull;
+    if (network == null) return;
+    setState(() => _exporting = true);
+    try {
+      await PointsReportService.exportPdf(
+        networkId: _networkId,
+        networkName: network.name,
+        from: _from,
+        to: _to,
+        devices: _devices,
+        purchasesInPeriod: _purchases,
+      );
+    } catch (error) {
+      if (mounted) {
+        showSnack(context, 'تعذر إنشاء التقرير: ${friendlyError(error)}',
+            error: true);
+      }
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final network = _networks.where((n) => n.id == _networkId).firstOrNull;
@@ -137,7 +161,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
             d.status == DeviceStatus.followUp ||
             d.status == DeviceStatus.monitoring)
         .toList();
-    final purchaseTotal = _purchases.fold<double>(0, (sum, p) => sum + p.total);
+    final purchaseTotals = PointsReportService.totalsByCurrency(_purchases);
     return Scaffold(
       appBar: AppBar(title: const Text('التقارير')),
       body: _loading
@@ -189,7 +213,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                       Text('الأجهزة المسجلة: ${_devices.length}'),
                       Text('متوقفة أو تحتاج متابعة: ${actionable.length}'),
                       Text(
-                          'المشتريات في الفترة: ${_purchases.length} بقيمة ${purchaseTotal.toStringAsFixed(2)}'),
+                          'المشتريات في الفترة: ${_purchases.length} بقيمة ${PointsReportService.formatTotals(purchaseTotals)}'),
                       Text('مواد مصروفة في الفترة: ${_usages.length} سجلًا'),
                       const SizedBox(height: 6),
                       const Text(
@@ -225,6 +249,11 @@ class _ReportsScreenState extends State<ReportsScreen> {
                     onPressed: _exporting ? null : () => _export(pdf: true),
                     icon: const Icon(Icons.picture_as_pdf),
                     label: const Text('تصدير PDF')),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                    onPressed: _exporting ? null : _exportPointsReport,
+                    icon: const Icon(Icons.hub_outlined),
+                    label: const Text('تقرير نقاط البث (PDF)')),
                 if (_exporting)
                   const Padding(
                       padding: EdgeInsets.all(12),

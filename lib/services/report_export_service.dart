@@ -11,6 +11,8 @@ import '../models/device_model.dart';
 import '../models/material_usage_model.dart';
 import '../models/purchase_model.dart';
 import '../utils/helpers.dart';
+import 'temp_files.dart';
+import 'points_report_service.dart';
 
 class ReportExportService {
   static final _arabic = RegExp(r'[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]');
@@ -62,7 +64,8 @@ class ReportExportService {
         [TextCellValue('عدد المشتريات'), IntCellValue(purchases.length)]);
     summary.appendRow([
       TextCellValue('قيمة المشتريات'),
-      DoubleCellValue(purchases.fold<double>(0, (s, p) => s + p.total))
+      TextCellValue(PointsReportService.formatTotals(
+          PointsReportService.totalsByCurrency(purchases)))
     ]);
 
     final deviceSheet = workbook['الأجهزة للمتابعة'];
@@ -118,7 +121,7 @@ class ReportExportService {
         purchase.model,
         quantity,
         price,
-        purchase.total.toStringAsFixed(2),
+        '${purchase.total.toStringAsFixed(2)} ${purchase.currency}',
         purchase.invoiceNumber,
         purchase.notes
       ].map(TextCellValue.new).toList());
@@ -175,6 +178,7 @@ class ReportExportService {
     final file = File(
         '${Directory.systemTemp.path}${Platform.pathSeparator}makari_report_${_safeName(networkName)}_${formatDate(from)}.xlsx');
     await file.writeAsBytes(bytes, flush: true);
+    TempFiles.scheduleDelete(file);
     await SharePlus.instance.share(ShareParams(
         title: 'تقرير شبكة $networkName',
         subject: 'تقرير الفترة ${formatDate(from)} إلى ${formatDate(to)}',
@@ -251,7 +255,7 @@ class ReportExportService {
                   text('تقرير شبكة $networkName', bold: true, size: 18),
                   text('الفترة: ${formatDate(from)} — ${formatDate(to)}'),
                   text(
-                      'إجمالي الأجهزة: ${devices.length} | أجهزة تحتاج متابعة: ${actionable.length} | المشتريات: ${purchases.length} | قيمة المشتريات: ${purchases.fold<double>(0, (s, p) => s + p.total).toStringAsFixed(2)}'),
+                      'إجمالي الأجهزة: ${devices.length} | أجهزة تحتاج متابعة: ${actionable.length} | المشتريات: ${purchases.length} | قيمة المشتريات: ${PointsReportService.formatTotals(PointsReportService.totalsByCurrency(purchases))}'),
                   pw.SizedBox(height: 12),
                   text('الأجهزة المتوقفة أو التي تحتاج متابعة',
                       bold: true, size: 12),
@@ -299,7 +303,7 @@ class ReportExportService {
                                 p.category == PurchaseCategory.cable
                                     ? p.meterPrice
                                     : p.unitPrice,
-                                p.total.toStringAsFixed(2),
+                                '${p.total.toStringAsFixed(2)} ${p.currency}',
                                 p.invoiceNumber
                               ])
                           .toList()),

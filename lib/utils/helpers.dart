@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/device_model.dart';
 import 'app_theme.dart';
+export 'validators.dart' show friendlyError;
 
 String _two(int number) => number.toString().padLeft(2, '0');
 

@@ -1,7 +1,6 @@
 class ReadyDevice {
   final int? id;
   final int networkId;
-  final int? pointId;
   final int purchaseId;
   final String ipAddress;
   final String macAddress;
@@ -11,10 +10,13 @@ class ReadyDevice {
   final String createdAt;
   final String notes;
 
+  /// Set when the unit was installed at a distribution point.
+  final int? pointId;
+  final int? assetId;
+
   const ReadyDevice({
     this.id,
     this.networkId = 1,
-    this.pointId,
     required this.purchaseId,
     this.ipAddress = '',
     this.macAddress = '',
@@ -23,12 +25,13 @@ class ReadyDevice {
     this.location = '',
     this.createdAt = '',
     this.notes = '',
+    this.pointId,
+    this.assetId,
   });
 
   Map<String, Object?> toMap() => {
         if (id != null) 'id': id,
         'networkId': networkId,
-        'pointId': pointId,
         'purchaseId': purchaseId,
         'ipAddress': ipAddress,
         'macAddress': macAddress,
@@ -37,5 +40,7 @@ class ReadyDevice {
         'location': location,
         'createdAt': createdAt,
         'notes': notes,
+        'pointId': pointId,
+        'assetId': assetId,
       };
 }

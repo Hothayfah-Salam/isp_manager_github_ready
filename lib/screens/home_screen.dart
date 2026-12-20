@@ -7,7 +7,11 @@ import '../utils/helpers.dart';
 import 'device_form_screen.dart';
 import 'devices_screen.dart';
 import 'backup_restore_screen.dart';
-import 'distribution_points_screen.dart';
+import 'alerts_screen.dart';
+import 'audit_log_screen.dart';
+import 'device_qr.dart';
+import 'distribution/distribution_points_screen.dart';
+import 'security_settings_screen.dart';
 import 'inventory_screen.dart';
 import 'network_dashboard_screen.dart';
 import 'networks_screen.dart';
@@ -163,6 +167,39 @@ class _HomeScreenState extends State<HomeScreen> {
                             'المناطق والنقاط والأصول ومنافذ السويتش ومسارات البث',
                         color: AppColors.orange,
                         onTap: () => _open(const DistributionPointsScreen()),
+                      ),
+                      const SizedBox(height: 14),
+                      _ActionCard(
+                        icon: Icons.notifications_active_outlined,
+                        title: 'التنبيهات وإشغال السويتشات',
+                        subtitle:
+                            'مخزون منخفض، سويتشات ممتلئة، أجهزة متأخرة المتابعة',
+                        color: AppColors.red,
+                        onTap: () => _open(const AlertsScreen()),
+                      ),
+                      const SizedBox(height: 14),
+                      _ActionCard(
+                        icon: Icons.qr_code_scanner,
+                        title: 'مسح ملصق جهاز',
+                        subtitle: 'افتح بطاقة الجهاز مباشرة من ملصق QR',
+                        color: AppColors.cyan,
+                        onTap: () => _open(const ScanDeviceScreen()),
+                      ),
+                      const SizedBox(height: 14),
+                      _ActionCard(
+                        icon: Icons.history,
+                        title: 'سجل التغييرات',
+                        subtitle: 'من أضاف أو عدّل أو حذف، ومتى',
+                        color: AppColors.green,
+                        onTap: () => _open(const AuditLogScreen()),
+                      ),
+                      const SizedBox(height: 14),
+                      _ActionCard(
+                        icon: Icons.lock_outline,
+                        title: 'الأمان وقفل التطبيق',
+                        subtitle: 'رمز قفل وبصمة وقفل تلقائي',
+                        color: AppColors.orange,
+                        onTap: () => _open(const SecuritySettingsScreen()),
                       ),
                       const SizedBox(height: 14),
                       _ActionCard(

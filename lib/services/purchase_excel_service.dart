@@ -4,6 +4,7 @@ import 'package:excel_plus/excel_plus.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../models/purchase_model.dart';
+import 'temp_files.dart';
 
 class PurchaseExcelService {
   static const headers = <String>[
@@ -58,7 +59,7 @@ class PurchaseExcelService {
         _text(item.boxSize),
         _text(item.quantity),
         _text(item.unitPrice),
-        _text(item.total.toStringAsFixed(2)),
+        _text('${item.total.toStringAsFixed(2)} ${item.currency}'.trim()),
         _text(item.notes),
         _text(item.isDemo ? 'تجريبي' : 'حقيقي'),
       ]);
@@ -78,6 +79,7 @@ class PurchaseExcelService {
       '${Directory.systemTemp.path}${Platform.pathSeparator}makari_purchases_$stamp.xlsx',
     );
     await file.writeAsBytes(createBytes(purchases), flush: true);
+    TempFiles.scheduleDelete(file);
     await SharePlus.instance.share(ShareParams(
       title: 'تصدير المشتريات إلى Excel',
       subject: 'سجل المشتريات',

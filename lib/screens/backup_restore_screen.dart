@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import '../services/backup_service.dart';
 import '../utils/app_theme.dart';
 import '../utils/helpers.dart';
+import '../services/temp_files.dart';
 
 class BackupRestoreScreen extends StatefulWidget {
   const BackupRestoreScreen({super.key});
@@ -81,7 +82,8 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
       final file = File(
           '${Directory.systemTemp.path}${Platform.pathSeparator}makari_backup_$stamp.makari-backup');
       await file.writeAsBytes(bytes, flush: true);
-      await SharePlus.instance.share(ShareParams(
+      TempFiles.scheduleDelete(file);
+    await SharePlus.instance.share(ShareParams(
           title: 'نسخة احتياطية مشفرة من مكاري سوفت',
           subject: 'احتفظ بالملف وكلمة المرور في مكان آمن.',
           files: [XFile(file.path, mimeType: 'application/octet-stream')]));

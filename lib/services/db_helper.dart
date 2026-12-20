@@ -5,11 +5,14 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../models/device_model.dart';
+import '../models/import_models.dart';
 import '../models/inventory_stock.dart';
 import '../models/material_usage_model.dart';
 import '../models/network_model.dart';
 import '../models/purchase_model.dart';
 import '../models/ready_device_model.dart';
+import '../utils/validators.dart';
+import 'audit_service.dart';
 import 'credential_vault.dart';
 
 class DbHelper {
@@ -33,8 +36,19 @@ class DbHelper {
     'notes',
     'macAddress',
     'broadcastType',
+    'statusChangedAt',
   ];
   static Database? _db;
+  static List<Device>? _deviceCache;
+
+  /// Drops decrypted devices held in memory (called on lock and restore).
+  static void clearCache() => _deviceCache = null;
+
+  /// Lets tests run the real queries against an in-memory database.
+  static void useDatabaseForTesting(Database db) {
+    _db = db;
+    clearCache();
+  }
 
   /// Must be called once before runApp(). Enables SQLite over FFI on desktop.
   static void initPlatform() {
@@ -54,6 +68,7 @@ class DbHelper {
   Future<void> closeDatabase() async {
     final current = _db;
     _db = null;
+    clearCache();
     if (current != null && current.isOpen) await current.close();
   }
 
@@ -62,38 +77,11 @@ class DbHelper {
     final path = p.join(dir.path, 'isp_devices.db');
     return openDatabase(
       path,
-      version: 12,
-      onCreate: (db, version) async {
-        await _createNetworksTable(db);
-        await db.execute('''
-          CREATE TABLE $_table (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            networkId INTEGER NOT NULL DEFAULT 1,
-            siteId INTEGER,
-            ssid TEXT NOT NULL,
-            vlanId TEXT NOT NULL,
-            ipAddress TEXT NOT NULL,
-            macAddress TEXT NOT NULL DEFAULT '',
-            broadcastType TEXT NOT NULL DEFAULT 'home',
-            username TEXT NOT NULL,
-            password TEXT NOT NULL,
-            location TEXT NOT NULL,
-            clientPhone TEXT NOT NULL,
-            deviceType TEXT NOT NULL,
-            installDate TEXT NOT NULL,
-            lastBytesTotal INTEGER NOT NULL DEFAULT 0,
-            lastActiveDate TEXT NOT NULL,
-            status TEXT NOT NULL,
-            notes TEXT NOT NULL DEFAULT ''
-          )
-        ''');
-        await _createPurchasesTable(db);
-        await _createInventoryTables(db);
-        await migrateNetworks(db);
-        await migrateInventoryEnhancements(db);
-        await migrateDistributionTables(db);
-        await migratePointInventoryLinks(db);
+      version: 11,
+      onConfigure: (db) async {
+        await db.execute('PRAGMA foreign_keys = ON');
       },
+      onCreate: (db, version) => createSchema(db),
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
           await _encryptLegacyRows(db);
@@ -127,13 +115,42 @@ class DbHelper {
           await migrateDistributionTables(db);
         }
         if (oldVersion < 11) {
-          await migratePhaseOneEnhancements(db);
-        }
-        if (oldVersion < 12) {
-          await migratePointInventoryLinks(db);
+          await migrateV11(db);
         }
       },
     );
+  }
+
+  /// Creates the full current schema on a fresh database.
+  Future<void> createSchema(DatabaseExecutor db) async {
+    await _createNetworksTable(db);
+    await db.execute('''
+      CREATE TABLE $_table (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        networkId INTEGER NOT NULL DEFAULT 1,
+        ssid TEXT NOT NULL,
+        vlanId TEXT NOT NULL,
+        ipAddress TEXT NOT NULL,
+        macAddress TEXT NOT NULL DEFAULT '',
+        broadcastType TEXT NOT NULL DEFAULT 'home',
+        username TEXT NOT NULL,
+        password TEXT NOT NULL,
+        location TEXT NOT NULL,
+        clientPhone TEXT NOT NULL,
+        deviceType TEXT NOT NULL,
+        installDate TEXT NOT NULL,
+        lastBytesTotal INTEGER NOT NULL DEFAULT 0,
+        lastActiveDate TEXT NOT NULL,
+        status TEXT NOT NULL,
+        notes TEXT NOT NULL DEFAULT ''
+      )
+    ''');
+    await _createPurchasesTable(db);
+    await _createInventoryTables(db);
+    await migrateNetworks(db);
+    await migrateInventoryEnhancements(db);
+    await migrateDistributionTables(db);
+    await migrateV11(db);
   }
 
   Future<void> _createNetworksTable(DatabaseExecutor db) async {
@@ -141,12 +158,6 @@ class DbHelper {
       CREATE TABLE IF NOT EXISTS networks (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL UNIQUE,
-        code TEXT NOT NULL DEFAULT '',
-        colorHex TEXT NOT NULL DEFAULT '#0d9488',
-        isActive INTEGER NOT NULL DEFAULT 1,
-        area TEXT NOT NULL DEFAULT '',
-        phone TEXT NOT NULL DEFAULT '',
-        notes TEXT NOT NULL DEFAULT '',
         createdAt TEXT NOT NULL DEFAULT ''
       )
     ''');
@@ -155,9 +166,6 @@ class DbHelper {
       {
         'id': 1,
         'name': 'مكاري نت',
-        'code': 'MKR',
-        'colorHex': '#0d9488',
-        'isActive': 1,
         'createdAt': DateTime.now().toIso8601String()
       },
       conflictAlgorithm: ConflictAlgorithm.ignore,
@@ -202,35 +210,6 @@ class DbHelper {
         db, 'ready_devices', 'location', "TEXT NOT NULL DEFAULT ''");
   }
 
-  Future<void> migratePhaseOneEnhancements(DatabaseExecutor db) async {
-    await _addColumnIfMissing(db, 'networks', 'code', "TEXT NOT NULL DEFAULT ''");
-    await _addColumnIfMissing(db, 'networks', 'colorHex', "TEXT NOT NULL DEFAULT '#0d9488'");
-    await _addColumnIfMissing(db, 'networks', 'isActive', 'INTEGER NOT NULL DEFAULT 1');
-    await _addColumnIfMissing(db, 'networks', 'area', "TEXT NOT NULL DEFAULT ''");
-    await _addColumnIfMissing(db, 'networks', 'phone', "TEXT NOT NULL DEFAULT ''");
-    await _addColumnIfMissing(db, 'networks', 'notes', "TEXT NOT NULL DEFAULT ''");
-    await _addColumnIfMissing(db, 'devices', 'siteId', 'INTEGER');
-    await _addColumnIfMissing(db, 'distribution_points', 'latitude', 'REAL');
-    await _addColumnIfMissing(db, 'distribution_points', 'longitude', 'REAL');
-    await _addColumnIfMissing(db, 'distribution_points', 'ownerName', "TEXT NOT NULL DEFAULT ''");
-    await _addColumnIfMissing(db, 'distribution_points', 'ownerPhone', "TEXT NOT NULL DEFAULT ''");
-    await _addColumnIfMissing(db, 'distribution_points', 'powerSourceType', "TEXT NOT NULL DEFAULT ''");
-    await _addColumnIfMissing(db, 'distribution_points', 'powerSourceNote', "TEXT NOT NULL DEFAULT ''");
-    await _addColumnIfMissing(db, 'distribution_points', 'netSourceType', "TEXT NOT NULL DEFAULT ''");
-    await _addColumnIfMissing(db, 'distribution_points', 'netSourcePointId', 'INTEGER');
-    await _addColumnIfMissing(db, 'distribution_points', 'netSourceNote', "TEXT NOT NULL DEFAULT ''");
-    await _addColumnIfMissing(db, 'distribution_points', 'status', "TEXT NOT NULL DEFAULT 'active'");
-  }
-
-  Future<void> migratePointInventoryLinks(DatabaseExecutor db) async {
-    await _addColumnIfMissing(db, 'ready_devices', 'pointId', 'INTEGER');
-    await _addColumnIfMissing(db, 'material_usages', 'pointId', 'INTEGER');
-    await db.execute(
-        'CREATE INDEX IF NOT EXISTS idx_ready_devices_point ON ready_devices(pointId)');
-    await db.execute(
-        'CREATE INDEX IF NOT EXISTS idx_material_usages_point ON material_usages(pointId)');
-  }
-
   Future<void> migrateDistributionTables(DatabaseExecutor db) async {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS distribution_areas (
@@ -250,17 +229,7 @@ class DbHelper {
         name TEXT NOT NULL,
         placeType TEXT NOT NULL DEFAULT 'other',
         location TEXT NOT NULL DEFAULT '',
-        notes TEXT NOT NULL DEFAULT '',
-        latitude REAL,
-        longitude REAL,
-        ownerName TEXT NOT NULL DEFAULT '',
-        ownerPhone TEXT NOT NULL DEFAULT '',
-        powerSourceType TEXT NOT NULL DEFAULT '',
-        powerSourceNote TEXT NOT NULL DEFAULT '',
-        netSourceType TEXT NOT NULL DEFAULT '',
-        netSourcePointId INTEGER,
-        netSourceNote TEXT NOT NULL DEFAULT '',
-        status TEXT NOT NULL DEFAULT 'active'
+        notes TEXT NOT NULL DEFAULT ''
       )
     ''');
     await db.execute('''
@@ -312,6 +281,103 @@ class DbHelper {
         'CREATE INDEX IF NOT EXISTS idx_switch_links_switch ON switch_broadcast_links(switchAssetId)');
   }
 
+
+  Future<bool> _tableExists(DatabaseExecutor db, String table) async {
+    final rows = await db.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+        [table]);
+    return rows.isNotEmpty;
+  }
+
+  /// v11: blind-index columns for duplicate checks, status timestamps,
+  /// purchase currency, stock links between points and purchases, the audit
+  /// log and encrypted device photos.
+  Future<void> migrateV11(DatabaseExecutor db) async {
+    await _addColumnIfMissing(db, _table, 'macHash', "TEXT NOT NULL DEFAULT ''");
+    await _addColumnIfMissing(db, _table, 'ipHash', "TEXT NOT NULL DEFAULT ''");
+    await _addColumnIfMissing(
+        db, _table, 'statusChangedAt', "TEXT NOT NULL DEFAULT ''");
+    await _addColumnIfMissing(
+        db, 'purchases', 'currency', "TEXT NOT NULL DEFAULT ''");
+    for (final table in ['ready_devices', 'material_usages']) {
+      await _addColumnIfMissing(db, table, 'pointId', 'INTEGER');
+      await _addColumnIfMissing(db, table, 'assetId', 'INTEGER');
+    }
+    await _addColumnIfMissing(db, 'point_assets', 'purchaseId', 'INTEGER');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS audit_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        networkId INTEGER NOT NULL DEFAULT 1,
+        at TEXT NOT NULL,
+        action TEXT NOT NULL,
+        entity TEXT NOT NULL,
+        entityId INTEGER,
+        summary TEXT NOT NULL DEFAULT ''
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS device_photos (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        networkId INTEGER NOT NULL DEFAULT 1,
+        deviceId INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+        createdAt TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        data BLOB NOT NULL
+      )
+    ''');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_devices_machash ON $_table(networkId, macHash)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_devices_iphash ON $_table(networkId, ipHash)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_audit_network ON audit_log(networkId, id)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_photos_device ON device_photos(deviceId)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_ready_asset ON ready_devices(assetId)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_usage_asset ON material_usages(assetId)');
+    await _backfillDeviceHashes(db);
+    await _cleanOrphans(db);
+  }
+
+  Future<void> _backfillDeviceHashes(DatabaseExecutor db) async {
+    final rows = await db.query(_table,
+        columns: ['id', 'ipAddress', 'macAddress', 'ipHash', 'macHash']);
+    for (final row in rows) {
+      if ('${row['ipHash'] ?? ''}'.isNotEmpty ||
+          '${row['macHash'] ?? ''}'.isNotEmpty) {
+        continue;
+      }
+      final ip = await CredentialVault.decrypt('${row['ipAddress'] ?? ''}');
+      final mac = await CredentialVault.decrypt('${row['macAddress'] ?? ''}');
+      final ipN = normalizeIp(ip) ?? ip.trim();
+      final macN = normalizeMac(mac) ?? mac.trim().toLowerCase();
+      if (ipN.isEmpty && macN.isEmpty) continue;
+      await db.update(
+          _table,
+          {
+            'ipHash': await CredentialVault.blindIndex('ip', ipN),
+            'macHash': await CredentialVault.blindIndex('mac', macN),
+          },
+          where: 'id = ?',
+          whereArgs: [row['id']]);
+    }
+  }
+
+  /// Removes references left behind by older versions that did not clean up
+  /// when a device, point or switch was deleted.
+  Future<void> _cleanOrphans(DatabaseExecutor db) async {
+    if (await _tableExists(db, 'switch_ports')) {
+      await db.execute(
+          'UPDATE switch_ports SET deviceId = NULL WHERE deviceId IS NOT NULL AND deviceId NOT IN (SELECT id FROM $_table)');
+    }
+    if (await _tableExists(db, 'switch_broadcast_links')) {
+      await db.execute(
+          'DELETE FROM switch_broadcast_links WHERE deviceId NOT IN (SELECT id FROM $_table)');
+    }
+  }
+
   Future<void> _addColumnIfMissing(DatabaseExecutor db, String table,
       String column, String definition) async {
     final columns = await db.rawQuery('PRAGMA table_info($table)');
@@ -350,7 +416,6 @@ class DbHelper {
       CREATE TABLE IF NOT EXISTS ready_devices (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         networkId INTEGER NOT NULL DEFAULT 1,
-        pointId INTEGER,
         purchaseId INTEGER NOT NULL,
         ipAddress TEXT NOT NULL DEFAULT '',
         macAddress TEXT NOT NULL DEFAULT '',
@@ -365,7 +430,6 @@ class DbHelper {
       CREATE TABLE IF NOT EXISTS material_usages (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         networkId INTEGER NOT NULL DEFAULT 1,
-        pointId INTEGER,
         purchaseId INTEGER NOT NULL,
         quantityUsed TEXT NOT NULL,
         usedAt TEXT NOT NULL DEFAULT '',
@@ -393,9 +457,7 @@ class DbHelper {
     return rows.map((row) => Network.fromMap(row)).toList();
   }
 
-  Future<int> insertNetwork(String name,
-      {String code = '', String colorHex = '#0d9488', bool isActive = true,
-      String area = '', String phone = '', String notes = ''}) async {
+  Future<int> insertNetwork(String name) async {
     final cleanName = name.trim();
     if (cleanName.isEmpty) throw ArgumentError('اسم الشبكة مطلوب');
     final db = await database;
@@ -405,19 +467,11 @@ class DbHelper {
     if (duplicate.isNotEmpty) throw StateError('اسم الشبكة مستخدم مسبقًا.');
     return db.insert('networks', {
       'name': cleanName,
-      'code': code.trim(),
-      'colorHex': colorHex.trim().isEmpty ? '#0d9488' : colorHex.trim(),
-      'isActive': isActive ? 1 : 0,
-      'area': area.trim(),
-      'phone': phone.trim(),
-      'notes': notes.trim(),
       'createdAt': DateTime.now().toIso8601String(),
     });
   }
 
-  Future<int> updateNetwork(int id, String name,
-      {String code = '', String colorHex = '#0d9488', bool isActive = true,
-      String area = '', String phone = '', String notes = ''}) async {
+  Future<int> updateNetwork(int id, String name) async {
     final cleanName = name.trim();
     if (cleanName.isEmpty) throw ArgumentError('اسم الشبكة مطلوب');
     final db = await database;
@@ -425,15 +479,7 @@ class DbHelper {
         'SELECT id FROM networks WHERE lower(name) = lower(?) AND id != ? LIMIT 1',
         [cleanName, id]);
     if (duplicate.isNotEmpty) throw StateError('اسم الشبكة مستخدم مسبقًا.');
-    return db.update('networks', {
-      'name': cleanName,
-      'code': code.trim(),
-      'colorHex': colorHex.trim().isEmpty ? '#0d9488' : colorHex.trim(),
-      'isActive': isActive ? 1 : 0,
-      'area': area.trim(),
-      'phone': phone.trim(),
-      'notes': notes.trim(),
-    },
+    return db.update('networks', {'name': cleanName},
         where: 'id = ?', whereArgs: [id]);
   }
 
@@ -441,8 +487,9 @@ class DbHelper {
     final db = await database;
     return db.transaction((txn) async {
       final networks = await txn.query('networks', columns: ['id']);
-      if (networks.length <= 1)
+      if (networks.length <= 1) {
         throw StateError('يجب إبقاء شبكة واحدة على الأقل.');
+      }
       for (final table in [
         _table,
         'purchases',
@@ -450,17 +497,20 @@ class DbHelper {
         'material_usages',
         'distribution_areas',
         'distribution_points',
-        'point_assets',
-        'switch_ports',
-        'switch_broadcast_links',
       ]) {
         final rows = await txn.rawQuery(
             'SELECT COUNT(*) AS count FROM $table WHERE networkId = ?', [id]);
         if (((rows.first['count'] as num?)?.toInt() ?? 0) > 0) {
           throw StateError(
-              'لا يمكن حذف شبكة مرتبطة بأجهزة أو مشتريات أو مخزون.');
+              'لا يمكن حذف شبكة مرتبطة بأجهزة أو مشتريات أو مخزون أو نقاط توزيع.');
         }
       }
+      await AuditService.log(txn,
+          networkId: id,
+          action: 'delete',
+          entity: 'network',
+          entityId: id,
+          summary: 'حذف شبكة');
       return txn.delete('networks', where: 'id = ?', whereArgs: [id]);
     });
   }
@@ -468,15 +518,6 @@ class DbHelper {
   Future<bool> _networkExists(DatabaseExecutor db, int id) async {
     final rows = await db.query('networks',
         columns: ['id'], where: 'id = ?', whereArgs: [id], limit: 1);
-    return rows.isNotEmpty;
-  }
-
-  Future<bool> _pointExists(DatabaseExecutor db, int pointId, int networkId) async {
-    final rows = await db.query('distribution_points',
-        columns: ['id'],
-        where: 'id = ? AND networkId = ?',
-        whereArgs: [pointId, networkId],
-        limit: 1);
     return rows.isNotEmpty;
   }
 
@@ -578,6 +619,10 @@ class DbHelper {
         values[field] = await CredentialVault.encrypt(raw.toString());
       }
     }
+    values['ipHash'] = await CredentialVault.blindIndex(
+        'ip', normalizeIp(device.ipAddress) ?? device.ipAddress.trim());
+    values['macHash'] = await CredentialVault.blindIndex(
+        'mac', normalizeMac(device.macAddress) ?? device.macAddress.trim());
     return values;
   }
 
@@ -596,60 +641,295 @@ class DbHelper {
     if (!await _networkExists(db, device.networkId)) {
       throw StateError('الشبكة المحددة غير موجودة.');
     }
-    final map = await _encryptedMap(device);
+    final prepared = await _prepareDevice(db, device);
+    final map = await _encryptedMap(prepared);
     map.remove('id');
-    return db.insert(_table, map);
+    final id = await db.transaction((txn) async {
+      final newId = await txn.insert(_table, map);
+      await AuditService.log(txn,
+          networkId: prepared.networkId,
+          action: 'create',
+          entity: 'device',
+          entityId: newId,
+          summary: 'إضافة جهاز: ${_deviceLabel(prepared)}');
+      return newId;
+    });
+    clearCache();
+    return id;
+  }
+
+  String _deviceLabel(Device d) {
+    final id = d.ipAddress.isNotEmpty ? d.ipAddress : d.macAddress;
+    return [d.customerName, id].where((e) => e.isNotEmpty).join(' — ');
+  }
+
+  /// Normalises IP/MAC, rejects duplicates inside the network and stamps the
+  /// status-change time. [previous] is the stored version when editing.
+  Future<Device> _prepareDevice(DatabaseExecutor db, Device device,
+      {Device? previous}) async {
+    final ip = normalizeIp(device.ipAddress);
+    if (ip == null) throw ArgumentError('عنوان IP غير صالح.');
+    final mac = normalizeMac(device.macAddress);
+    if (mac == null) throw ArgumentError('عنوان MAC غير صالح.');
+    final duplicate = await duplicateReason(db,
+        networkId: device.networkId, ip: ip, mac: mac, excludeId: device.id);
+    if (duplicate != null) throw StateError(duplicate);
+    final now = DateTime.now().toIso8601String();
+    final changedAt = previous == null || previous.status != device.status
+        ? now
+        : previous.statusChangedAt;
+    return device.copyWith(
+        ipAddress: ip, macAddress: mac, statusChangedAt: changedAt);
+  }
+
+  Future<int?> _findDeviceId(DatabaseExecutor db, int networkId,
+      {String macHash = '', String ipHash = '', int? excludeId}) async {
+    Future<int?> byColumn(String column, String hash) async {
+      if (hash.isEmpty) return null;
+      final rows = await db.query(_table,
+          columns: ['id'],
+          where:
+              'networkId = ? AND $column = ?${excludeId == null ? '' : ' AND id != ?'}',
+          whereArgs: [networkId, hash, if (excludeId != null) excludeId],
+          limit: 1);
+      return rows.isEmpty ? null : (rows.first['id'] as num).toInt();
+    }
+
+    return await byColumn('macHash', macHash) ?? await byColumn('ipHash', ipHash);
+  }
+
+  /// A readable reason when another device in the same network already uses
+  /// this IP or MAC, otherwise null. Empty values never count as duplicates.
+  Future<String?> duplicateReason(DatabaseExecutor db,
+      {required int networkId,
+      required String ip,
+      required String mac,
+      int? excludeId}) async {
+    final macId = mac.isEmpty
+        ? null
+        : await _findDeviceId(db, networkId,
+            macHash: await CredentialVault.blindIndex('mac', mac),
+            excludeId: excludeId);
+    if (macId != null) return 'عنوان MAC مسجل مسبقًا لجهاز آخر في هذه الشبكة.';
+    final ipId = ip.isEmpty
+        ? null
+        : await _findDeviceId(db, networkId,
+            ipHash: await CredentialVault.blindIndex('ip', ip),
+            excludeId: excludeId);
+    if (ipId != null) return 'عنوان IP مسجل مسبقًا لجهاز آخر في هذه الشبكة.';
+    return null;
+  }
+
+  Future<String?> checkDuplicate(
+      {required int networkId,
+      required String ip,
+      required String mac,
+      int? excludeId}) async {
+    final db = await database;
+    return duplicateReason(db,
+        networkId: networkId,
+        ip: normalizeIp(ip) ?? ip.trim(),
+        mac: normalizeMac(mac) ?? mac.trim().toLowerCase(),
+        excludeId: excludeId);
   }
 
   Future<void> insertMany(List<Device> devices, {int? networkId}) async {
     if (devices.isEmpty) return;
+    await importDevices([for (final d in devices) ImportCandidate(d)],
+        networkId: networkId ?? devices.first.networkId);
+  }
+
+  Device _mergeImported(Device existing, ImportCandidate item) {
+    final incoming = item.device;
+    String pick(String old, String value) => value.trim().isEmpty ? old : value;
+    return existing.copyWith(
+      ipAddress: pick(existing.ipAddress, incoming.ipAddress),
+      macAddress: pick(existing.macAddress, incoming.macAddress),
+      broadcastType:
+          item.broadcastGiven ? incoming.broadcastType : existing.broadcastType,
+      vlanId: pick(existing.vlanId, incoming.vlanId),
+      customerName: pick(existing.customerName, incoming.customerName),
+      phone: pick(existing.phone, incoming.phone),
+      location: pick(existing.location, incoming.location),
+      model: pick(existing.model, incoming.model),
+      status: item.statusGiven ? incoming.status : existing.status,
+      notes: pick(existing.notes, incoming.notes),
+    );
+  }
+
+  /// Imports validated rows, skipping or updating devices that already exist
+  /// (matched by MAC, then IP, inside the same network).
+  Future<ImportSummary> importDevices(List<ImportCandidate> items,
+      {required int networkId,
+      ImportDuplicateMode mode = ImportDuplicateMode.skip}) async {
+    if (items.isEmpty) return const ImportSummary();
     final db = await database;
-    final targetNetworkId = networkId ?? devices.first.networkId;
-    if (!await _networkExists(db, targetNetworkId)) {
+    if (!await _networkExists(db, networkId)) {
       throw StateError('الشبكة المحددة غير موجودة.');
     }
-    final maps = <Map<String, Object?>>[];
-    for (final device in devices) {
-      final map = await _encryptedMap(device);
-      map['networkId'] = targetNetworkId;
-      maps.add(map);
+    final now = DateTime.now().toIso8601String();
+    final inserts = <Map<String, Object?>>[];
+    final updates = <int, Map<String, Object?>>{};
+    final seenIp = <String>{};
+    final seenMac = <String>{};
+    var skipped = 0;
+    for (final item in items) {
+      final d = item.device.copyWith(networkId: networkId);
+      final ip = normalizeIp(d.ipAddress) ?? '';
+      final mac = normalizeMac(d.macAddress) ?? '';
+      final ipHash = await CredentialVault.blindIndex('ip', ip);
+      final macHash = await CredentialVault.blindIndex('mac', mac);
+      final existingId =
+          await _findDeviceId(db, networkId, macHash: macHash, ipHash: ipHash);
+      if (existingId != null) {
+        if (mode == ImportDuplicateMode.skip || updates.containsKey(existingId)) {
+          skipped++;
+          continue;
+        }
+        final existing = await getById(existingId);
+        if (existing == null) {
+          skipped++;
+          continue;
+        }
+        final merged = _mergeImported(existing, ImportCandidate(d,
+            statusGiven: item.statusGiven, broadcastGiven: item.broadcastGiven));
+        final changedAt =
+            merged.status != existing.status ? now : existing.statusChangedAt;
+        final conflict = await duplicateReason(db,
+            networkId: networkId,
+            ip: normalizeIp(merged.ipAddress) ?? '',
+            mac: normalizeMac(merged.macAddress) ?? '',
+            excludeId: existingId);
+        if (conflict != null) {
+          skipped++;
+          continue;
+        }
+        updates[existingId] = await _encryptedMap(
+            merged.copyWith(id: existingId, statusChangedAt: changedAt));
+        continue;
+      }
+      if ((macHash.isNotEmpty && seenMac.contains(macHash)) ||
+          (ipHash.isNotEmpty && seenIp.contains(ipHash))) {
+        skipped++;
+        continue;
+      }
+      if (macHash.isNotEmpty) seenMac.add(macHash);
+      if (ipHash.isNotEmpty) seenIp.add(ipHash);
+      inserts.add(await _encryptedMap(
+          d.copyWith(ipAddress: ip, macAddress: mac, statusChangedAt: now)));
     }
     await db.transaction((txn) async {
       final batch = txn.batch();
-      for (final map in maps) {
+      for (final map in inserts) {
         map.remove('id');
         batch.insert(_table, map);
       }
+      for (final entry in updates.entries) {
+        final map = Map<String, Object?>.from(entry.value)..remove('id');
+        batch.update(_table, map, where: 'id = ?', whereArgs: [entry.key]);
+      }
       await batch.commit(noResult: true);
+      await AuditService.log(txn,
+          networkId: networkId,
+          action: 'import',
+          entity: 'device',
+          summary:
+              'استيراد Excel: ${inserts.length} مضاف، ${updates.length} محدّث، $skipped متجاوز');
     });
+    clearCache();
+    return ImportSummary(
+        inserted: inserts.length, updated: updates.length, skipped: skipped);
   }
 
   Future<int> update(Device device) async {
+    final id = device.id;
+    if (id == null) throw ArgumentError('معرف الجهاز مطلوب');
     final db = await database;
     if (!await _networkExists(db, device.networkId)) {
       throw StateError('الشبكة المحددة غير موجودة.');
     }
-    return db.update(_table, await _encryptedMap(device),
-        where: 'id = ?', whereArgs: [device.id]);
+    final rows =
+        await db.query(_table, where: 'id = ?', whereArgs: [id], limit: 1);
+    final previous = rows.isEmpty ? null : await _decryptRow(rows.first);
+    final prepared = await _prepareDevice(db, device, previous: previous);
+    final values = await _encryptedMap(prepared);
+    final changed = await db.transaction((txn) async {
+      final count =
+          await txn.update(_table, values, where: 'id = ?', whereArgs: [id]);
+      final statusChanged = previous != null && previous.status != prepared.status;
+      await AuditService.log(txn,
+          networkId: prepared.networkId,
+          action: statusChanged ? 'status' : 'update',
+          entity: 'device',
+          entityId: id,
+          summary: statusChanged
+              ? '${_deviceLabel(prepared)}: ${statusLabelForAudit(previous!.status)} → ${statusLabelForAudit(prepared.status)}'
+              : 'تعديل جهاز: ${_deviceLabel(prepared)}');
+      return count;
+    });
+    clearCache();
+    return changed;
+  }
+
+  static String statusLabelForAudit(DeviceStatus status) {
+    switch (status) {
+      case DeviceStatus.active:
+        return 'نشط';
+      case DeviceStatus.monitoring:
+        return 'تحت المراقبة';
+      case DeviceStatus.stopped:
+        return 'متوقف';
+      case DeviceStatus.followUp:
+        return 'يحتاج متابعة';
+      case DeviceStatus.damaged:
+        return 'تالف';
+    }
   }
 
   Future<int> delete(int id) async {
     final db = await database;
-    return db.delete(_table, where: 'id = ?', whereArgs: [id]);
+    final result = await db.transaction((txn) async {
+      final rows =
+          await txn.query(_table, where: 'id = ?', whereArgs: [id], limit: 1);
+      if (rows.isEmpty) return 0;
+      final device = await _decryptRow(rows.first);
+      await txn.update('switch_ports', {'deviceId': null},
+          where: 'deviceId = ?', whereArgs: [id]);
+      await txn.delete('switch_broadcast_links',
+          where: 'deviceId = ?', whereArgs: [id]);
+      await txn.delete('device_photos', where: 'deviceId = ?', whereArgs: [id]);
+      final count = await txn.delete(_table, where: 'id = ?', whereArgs: [id]);
+      await AuditService.log(txn,
+          networkId: device.networkId,
+          action: 'delete',
+          entity: 'device',
+          entityId: id,
+          summary: 'حذف جهاز: ${_deviceLabel(device)}');
+      return count;
+    });
+    clearCache();
+    return result;
   }
 
   Future<List<Device>> getAll({int? networkId}) async {
-    final db = await database;
-    final rows = await db.query(_table,
-        where: networkId == null ? null : 'networkId = ?',
-        whereArgs: networkId == null ? null : [networkId]);
-    final devices = <Device>[];
-    for (final row in rows) {
-      devices.add(await _decryptRow(row));
+    var all = _deviceCache;
+    if (all == null) {
+      final db = await database;
+      final rows = await db.query(_table);
+      final loaded = <Device>[];
+      for (var i = 0; i < rows.length; i += 40) {
+        final chunk = rows.skip(i).take(40);
+        loaded.addAll(await Future.wait(chunk.map(_decryptRow)));
+        // Let the UI thread draw between batches on large databases.
+        await Future<void>.delayed(Duration.zero);
+      }
+      loaded.sort((a, b) => compareIp(a.ipAddress, b.ipAddress));
+      all = _deviceCache = loaded;
     }
-    devices.sort((a, b) =>
-        a.ipAddress.toLowerCase().compareTo(b.ipAddress.toLowerCase()));
-    return devices;
+    final selected = networkId == null
+        ? all
+        : all.where((d) => d.networkId == networkId);
+    return List<Device>.of(selected);
   }
 
   Future<Device?> getById(int id) async {
@@ -666,7 +946,16 @@ class DbHelper {
     }
     final map = await _encryptedPurchaseMap(purchase);
     map.remove('id');
-    return db.insert('purchases', map);
+    return db.transaction((txn) async {
+      final id = await txn.insert('purchases', map);
+      await AuditService.log(txn,
+          networkId: purchase.networkId,
+          action: 'create',
+          entity: 'purchase',
+          entityId: id,
+          summary: 'إضافة شراء: ${describePurchase(purchase)}');
+      return id;
+    });
   }
 
   Future<int> updatePurchase(Purchase purchase) async {
@@ -690,6 +979,21 @@ class DbHelper {
       if (_purchasedQuantity(purchase) + 0.000001 < readyCount + materialUsed) {
         throw StateError('الكمية الجديدة أقل من الكمية المصروفة أو المركبة.');
       }
+      if (previous.networkId != purchase.networkId) {
+        final linked = await txn.rawQuery(
+            'SELECT COUNT(*) AS count FROM point_assets WHERE purchaseId = ?',
+            [purchase.id]);
+        if (((linked.first['count'] as num?)?.toInt() ?? 0) > 0) {
+          throw StateError(
+              'لا يمكن نقل شراء مرتبط بنقاط توزيع إلى شبكة أخرى.');
+        }
+      }
+      await AuditService.log(txn,
+          networkId: purchase.networkId,
+          action: 'update',
+          entity: 'purchase',
+          entityId: purchase.id,
+          summary: 'تعديل شراء: ${describePurchase(purchase)}');
       await txn.update('ready_devices', {'networkId': purchase.networkId},
           where: 'purchaseId = ?', whereArgs: [purchase.id]);
       await txn.update('material_usages', {'networkId': purchase.networkId},
@@ -706,7 +1010,19 @@ class DbHelper {
         throw StateError(
             'لا يمكن حذف شراء له أجهزة جاهزة أو مواد مسجلة كمركبة.');
       }
-      return txn.delete('purchases', where: 'id = ?', whereArgs: [id]);
+      final rows =
+          await txn.query('purchases', where: 'id = ?', whereArgs: [id], limit: 1);
+      final purchase = rows.isEmpty ? null : await _decryptPurchaseRow(rows.first);
+      final count = await txn.delete('purchases', where: 'id = ?', whereArgs: [id]);
+      if (purchase != null) {
+        await AuditService.log(txn,
+            networkId: purchase.networkId,
+            action: 'delete',
+            entity: 'purchase',
+            entityId: id,
+            summary: 'حذف شراء: ${describePurchase(purchase)}');
+      }
+      return count;
     });
   }
 
@@ -762,10 +1078,6 @@ class DbHelper {
           (networkId != null && networkId != purchase.networkId)) {
         throw StateError('لا يمكن استخدام مخزون تابع لشبكة أخرى.');
       }
-      if (readyDevice.pointId != null &&
-          !await _pointExists(txn, readyDevice.pointId!, purchase.networkId)) {
-        throw StateError('نقطة البث المحددة غير موجودة في الشبكة نفسها.');
-      }
       map['networkId'] = purchase.networkId;
       if (!_isReadyDeviceCategory(purchase.category)) {
         throw StateError('اختر جهازًا أو سويتشًا أو صنفًا قابلًا للبرمجة.');
@@ -782,21 +1094,11 @@ class DbHelper {
     });
   }
 
-  Future<List<ReadyDevice>> getReadyDevices({int? networkId, int? pointId}) async {
+  Future<List<ReadyDevice>> getReadyDevices({int? networkId}) async {
     final db = await database;
-    final filters = <String>[];
-    final args = <Object?>[];
-    if (networkId != null) {
-      filters.add('networkId = ?');
-      args.add(networkId);
-    }
-    if (pointId != null) {
-      filters.add('pointId = ?');
-      args.add(pointId);
-    }
     final rows = await db.query('ready_devices',
-        where: filters.isEmpty ? null : filters.join(' AND '),
-        whereArgs: args.isEmpty ? null : args,
+        where: networkId == null ? null : 'networkId = ?',
+        whereArgs: networkId == null ? null : [networkId],
         orderBy: 'id DESC');
     final devices = <ReadyDevice>[];
     for (final source in rows) {
@@ -815,7 +1117,6 @@ class DbHelper {
       devices.add(ReadyDevice(
         id: row['id'] as int?,
         networkId: (row['networkId'] as num?)?.toInt() ?? 1,
-        pointId: (row['pointId'] as num?)?.toInt(),
         purchaseId: row['purchaseId'] as int,
         ipAddress: (row['ipAddress'] ?? '').toString(),
         macAddress: (row['macAddress'] ?? '').toString(),
@@ -831,7 +1132,22 @@ class DbHelper {
 
   Future<int> deleteReadyDevice(int id) async {
     final db = await database;
-    return db.delete('ready_devices', where: 'id = ?', whereArgs: [id]);
+    final rows = await db.query('ready_devices',
+        where: 'id = ?', whereArgs: [id], limit: 1);
+    if (rows.isEmpty) return 0;
+    if (rows.first['assetId'] != null) {
+      throw StateError(
+          'هذه الوحدة مركّبة في نقطة بث. احذف المحتوى من النقطة لتعود إلى المخزون.');
+    }
+    return db.transaction((txn) async {
+      await AuditService.log(txn,
+          networkId: (rows.first['networkId'] as num?)?.toInt() ?? 1,
+          action: 'delete',
+          entity: 'stock',
+          entityId: id,
+          summary: 'حذف جهاز جاهز وإرجاعه للمخزون');
+      return txn.delete('ready_devices', where: 'id = ?', whereArgs: [id]);
+    });
   }
 
   Future<int> insertMaterialUsage(MaterialUsage usage, {int? networkId}) async {
@@ -846,12 +1162,8 @@ class DbHelper {
       if (rows.isEmpty) throw StateError('سجل الشراء المحدد غير موجود.');
       final purchase = await _decryptPurchaseRow(rows.first);
       if (usage.networkId != purchase.networkId ||
-          (networkId != null && usage.networkId != purchase.networkId)) {
+          (networkId != null && networkId != purchase.networkId)) {
         throw StateError('لا يمكن استخدام مخزون تابع لشبكة أخرى.');
-      }
-      if (usage.pointId != null &&
-          !await _pointExists(txn, usage.pointId!, purchase.networkId)) {
-        throw StateError('نقطة البث المحددة غير موجودة في الشبكة نفسها.');
       }
       map['networkId'] = purchase.networkId;
       if (!_isConsumableCategory(purchase.category)) {
@@ -875,21 +1187,11 @@ class DbHelper {
     });
   }
 
-  Future<List<MaterialUsage>> getMaterialUsages({int? networkId, int? pointId}) async {
+  Future<List<MaterialUsage>> getMaterialUsages({int? networkId}) async {
     final db = await database;
-    final filters = <String>[];
-    final args = <Object?>[];
-    if (networkId != null) {
-      filters.add('networkId = ?');
-      args.add(networkId);
-    }
-    if (pointId != null) {
-      filters.add('pointId = ?');
-      args.add(pointId);
-    }
     final rows = await db.query('material_usages',
-        where: filters.isEmpty ? null : filters.join(' AND '),
-        whereArgs: args.isEmpty ? null : args,
+        where: networkId == null ? null : 'networkId = ?',
+        whereArgs: networkId == null ? null : [networkId],
         orderBy: 'id DESC');
     final usages = <MaterialUsage>[];
     for (final source in rows) {
@@ -903,7 +1205,6 @@ class DbHelper {
       usages.add(MaterialUsage(
         id: row['id'] as int?,
         networkId: (row['networkId'] as num?)?.toInt() ?? 1,
-        pointId: (row['pointId'] as num?)?.toInt(),
         purchaseId: row['purchaseId'] as int,
         quantityUsed: (row['quantityUsed'] ?? '').toString(),
         usedAt: (row['usedAt'] ?? '').toString(),
@@ -916,7 +1217,22 @@ class DbHelper {
 
   Future<int> deleteMaterialUsage(int id) async {
     final db = await database;
-    return db.delete('material_usages', where: 'id = ?', whereArgs: [id]);
+    final rows = await db.query('material_usages',
+        where: 'id = ?', whereArgs: [id], limit: 1);
+    if (rows.isEmpty) return 0;
+    if (rows.first['assetId'] != null) {
+      throw StateError(
+          'هذا الاستخدام مسجل من نقطة بث. احذف المحتوى من النقطة لتعود الكمية إلى المخزون.');
+    }
+    return db.transaction((txn) async {
+      await AuditService.log(txn,
+          networkId: (rows.first['networkId'] as num?)?.toInt() ?? 1,
+          action: 'delete',
+          entity: 'stock',
+          entityId: id,
+          summary: 'حذف استخدام مادة وإرجاع الكمية للمخزون');
+      return txn.delete('material_usages', where: 'id = ?', whereArgs: [id]);
+    });
   }
 
   Future<bool> hasDemoInventoryData() async {
@@ -1028,6 +1344,216 @@ class DbHelper {
       }
       return ids.length;
     });
+  }
+
+
+  // ---------------------------------------------------------------------------
+  // Stock linked to distribution points
+  // ---------------------------------------------------------------------------
+
+  /// Purchases of the network that still have unused quantity.
+  Future<List<PurchaseStock>> getStockOptions(int networkId) async {
+    final db = await database;
+    final purchases = await getAllPurchases(networkId: networkId);
+    final options = <PurchaseStock>[];
+    for (final purchase in purchases) {
+      final id = purchase.id;
+      if (id == null) continue;
+      final used = isConsumableCategory(purchase.category)
+          ? await _materialUsed(db, id)
+          : (await _readyCount(db, id)).toDouble();
+      final available =
+          InventoryStock.remaining(purchased: _purchasedQuantity(purchase), used: used);
+      if (available > InventoryStock.tolerance) {
+        options.add(PurchaseStock(purchase, available));
+      }
+    }
+    return options;
+  }
+
+  /// Quantity already taken from [purchaseId] by one point asset.
+  Future<double> assetConsumption(int assetId) async {
+    final db = await database;
+    final ready = await db.rawQuery(
+        'SELECT COUNT(*) AS count FROM ready_devices WHERE assetId = ?',
+        [assetId]);
+    final count = (ready.first['count'] as num?)?.toInt() ?? 0;
+    if (count > 0) return count.toDouble();
+    return _materialUsedWhere(db, 'assetId = ?', [assetId]);
+  }
+
+  Future<double> _materialUsedWhere(
+      DatabaseExecutor db, String where, List<Object?> args) async {
+    final rows = await db.query('material_usages',
+        columns: ['quantityUsed'], where: where, whereArgs: args);
+    var total = 0.0;
+    for (final row in rows) {
+      total += _number(
+          await CredentialVault.decrypt('${row['quantityUsed'] ?? ''}'));
+    }
+    return total;
+  }
+
+  /// Gives back everything a point asset took from stock.
+  Future<void> releaseAssetStock(DatabaseExecutor txn, int assetId) async {
+    await txn.delete('ready_devices', where: 'assetId = ?', whereArgs: [assetId]);
+    await txn.delete('material_usages', where: 'assetId = ?', whereArgs: [assetId]);
+  }
+
+  /// Makes stock match a point asset: releases what it held before, then takes
+  /// [quantity] from [purchaseId] (devices/switches become `ready_devices`
+  /// rows, cables/boxes become `material_usages`). Runs inside the caller's
+  /// transaction so a failed check leaves stock untouched.
+  Future<void> syncAssetStock(
+    DatabaseExecutor txn, {
+    required int networkId,
+    required int pointId,
+    required int assetId,
+    required int? purchaseId,
+    required double quantity,
+    required String pointName,
+  }) async {
+    await releaseAssetStock(txn, assetId);
+    if (purchaseId == null) return;
+    final rows = await txn.query('purchases',
+        where: 'id = ?', whereArgs: [purchaseId], limit: 1);
+    if (rows.isEmpty) throw StateError('سجل الشراء المحدد غير موجود.');
+    final purchase = await _decryptPurchaseRow(rows.first);
+    if (purchase.networkId != networkId) {
+      throw StateError('لا يمكن استخدام مخزون تابع لشبكة أخرى.');
+    }
+    if (quantity <= 0) throw StateError('أدخل كمية أكبر من صفر.');
+    final now = DateTime.now().toIso8601String();
+    if (isConsumableCategory(purchase.category)) {
+      if (purchase.category == PurchaseCategory.box &&
+          quantity != quantity.roundToDouble()) {
+        throw StateError('عدد الصناديق يجب أن يكون عددًا صحيحًا.');
+      }
+      final used = await _materialUsed(txn, purchaseId);
+      if (!InventoryStock.canConsume(
+          purchased: _purchasedQuantity(purchase),
+          used: used,
+          requested: quantity)) {
+        throw StateError('الكمية المطلوبة أكبر من المخزون المتاح.');
+      }
+      final map = await _encryptedMaterialUsageMap(MaterialUsage(
+          networkId: networkId,
+          purchaseId: purchaseId,
+          quantityUsed: _formatQuantity(quantity),
+          usedAt: now,
+          location: pointName,
+          notes: 'مركّب في نقطة: $pointName',
+          pointId: pointId,
+          assetId: assetId));
+      map.remove('id');
+      await txn.insert('material_usages', map);
+    } else {
+      if (!_isReadyDeviceCategory(purchase.category)) {
+        throw StateError('هذا الصنف لا يمكن ربطه بالمخزون.');
+      }
+      if (quantity != quantity.roundToDouble()) {
+        throw StateError('عدد الوحدات يجب أن يكون عددًا صحيحًا.');
+      }
+      final count = quantity.round();
+      final used = (await _readyCount(txn, purchaseId)).toDouble();
+      if (!InventoryStock.canConsume(
+          purchased: _purchasedQuantity(purchase),
+          used: used,
+          requested: quantity)) {
+        throw StateError('الكمية المطلوبة أكبر من المخزون المتاح.');
+      }
+      for (var i = 0; i < count; i++) {
+        final map = await _encryptedReadyDeviceMap(ReadyDevice(
+            networkId: networkId,
+            purchaseId: purchaseId,
+            location: pointName,
+            createdAt: now,
+            notes: 'مركّب في نقطة: $pointName',
+            pointId: pointId,
+            assetId: assetId));
+        map.remove('id');
+        await txn.insert('ready_devices', map);
+      }
+    }
+  }
+
+  String _formatQuantity(double value) => value == value.roundToDouble()
+      ? value.round().toString()
+      : value.toString();
+
+  // ---------------------------------------------------------------------------
+  // Device photos (stored encrypted inside the database so backups include them)
+  // ---------------------------------------------------------------------------
+
+  Future<int> addDevicePhoto(Device device, List<int> bytes,
+      {String note = ''}) async {
+    final id = device.id;
+    if (id == null) throw ArgumentError('احفظ الجهاز أولًا.');
+    if (bytes.length > 4 * 1024 * 1024) {
+      throw StateError('حجم الصورة أكبر من 4 ميجابايت.');
+    }
+    final db = await database;
+    final count = await db.rawQuery(
+        'SELECT COUNT(*) AS count FROM device_photos WHERE deviceId = ?', [id]);
+    if (((count.first['count'] as num?)?.toInt() ?? 0) >= 12) {
+      throw StateError('الحد الأقصى 12 صورة لكل جهاز.');
+    }
+    final data = await CredentialVault.encryptBytes(bytes);
+    final noteCipher = await CredentialVault.encrypt(note.trim());
+    return db.transaction((txn) async {
+      final photoId = await txn.insert('device_photos', {
+        'networkId': device.networkId,
+        'deviceId': id,
+        'createdAt': DateTime.now().toIso8601String(),
+        'note': noteCipher,
+        'data': data,
+      });
+      await AuditService.log(txn,
+          networkId: device.networkId,
+          action: 'create',
+          entity: 'device',
+          entityId: id,
+          summary: 'إرفاق صورة بالجهاز: ${_deviceLabel(device)}');
+      return photoId;
+    });
+  }
+
+  Future<List<Map<String, Object?>>> getDevicePhotos(int deviceId) async {
+    final db = await database;
+    final rows = await db.query('device_photos',
+        columns: ['id', 'createdAt', 'note'],
+        where: 'deviceId = ?',
+        whereArgs: [deviceId],
+        orderBy: 'id DESC');
+    final result = <Map<String, Object?>>[];
+    for (final row in rows) {
+      result.add({
+        'id': row['id'],
+        'createdAt': row['createdAt'],
+        'note': await CredentialVault.decrypt('${row['note'] ?? ''}'),
+      });
+    }
+    return result;
+  }
+
+  Future<List<int>?> getDevicePhotoBytes(int photoId) async {
+    final db = await database;
+    final rows = await db.query('device_photos',
+        columns: ['data'], where: 'id = ?', whereArgs: [photoId], limit: 1);
+    if (rows.isEmpty) return null;
+    return CredentialVault.decryptBytes(rows.first['data'] as List<int>);
+  }
+
+  Future<void> deleteDevicePhoto(int photoId) async {
+    final db = await database;
+    await db.delete('device_photos', where: 'id = ?', whereArgs: [photoId]);
+  }
+
+  Future<List<AuditEntry>> getAuditLog(
+      {int? networkId, String? entity, int limit = 100, int offset = 0}) async {
+    final db = await database;
+    return AuditService.recent(db,
+        networkId: networkId, entity: entity, limit: limit, offset: offset);
   }
 
   Future<int> _readyCount(DatabaseExecutor executor, int purchaseId) async {

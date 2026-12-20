@@ -10,6 +10,8 @@ import 'package:share_plus/share_plus.dart';
 import '../models/device_model.dart';
 import 'device_excel_service.dart';
 import '../utils/helpers.dart';
+import 'temp_files.dart';
+import '../utils/validators.dart';
 
 class ExportService {
   static const headers = [
@@ -46,7 +48,8 @@ class ExportService {
         device.notes,
       ];
 
-  static String _csvCell(String value) => '"${value.replaceAll('"', '""')}"';
+  static String _csvCell(String value) =>
+      '"${sanitizeCsvCell(value).replaceAll('"', '""')}"';
 
   static final _arabicCharacters =
       RegExp(r'[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]');
@@ -186,6 +189,7 @@ class ExportService {
       '${Directory.systemTemp.path}${Platform.pathSeparator}makari_devices_${_timestamp()}.csv',
     );
     await file.writeAsBytes(createCsvBytes(devices), flush: true);
+    TempFiles.scheduleDelete(file);
     await SharePlus.instance.share(ShareParams(
       title: 'تصدير سجلات الأجهزة',
       subject: 'بيانات أجهزة العملاء',
@@ -205,6 +209,7 @@ class ExportService {
       '${Directory.systemTemp.path}${Platform.pathSeparator}makari_devices_${_timestamp()}.xlsx',
     );
     await file.writeAsBytes(createExcelBytes(devices), flush: true);
+    TempFiles.scheduleDelete(file);
     await SharePlus.instance.share(ShareParams(
       title: 'تصدير الأجهزة إلى Excel',
       subject: 'بيانات أجهزة العملاء',

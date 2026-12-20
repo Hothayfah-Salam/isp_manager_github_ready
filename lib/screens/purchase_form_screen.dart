@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/purchase_model.dart';
 import '../models/network_model.dart';
@@ -29,6 +30,7 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
   late final TextEditingController _minimumQuantity;
   late PurchaseCategory _category;
   late DateTime _date;
+  String _currency = supportedCurrencies.keys.first;
   String _cableType = 'كهرباء';
   String _switchSpeed = 'على 100';
   List<Network> _networks = [];
@@ -42,6 +44,8 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
     super.initState();
     final item = widget.purchase;
     _category = item?.category ?? PurchaseCategory.broadcastDevice;
+    if (item != null && item.currency.isNotEmpty) _currency = item.currency;
+    if (item == null) _loadLastCurrency();
     _invoice = TextEditingController(text: item?.invoiceNumber ?? '');
     _notes = TextEditingController(text: item?.notes ?? '');
     _type = TextEditingController(text: item?.type ?? '');
@@ -128,6 +132,14 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
     if (chosen != null) setState(() => _date = chosen);
   }
 
+  Future<void> _loadLastCurrency() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString('makari_last_currency');
+    if (saved != null && supportedCurrencies.containsKey(saved) && mounted) {
+      setState(() => _currency = saved);
+    }
+  }
+
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _saving = true);
@@ -167,6 +179,7 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
           ? '0'
           : _minimumQuantity.text.trim(),
       isDemo: old?.isDemo ?? false,
+      currency: _currency,
     );
     try {
       if (old == null) {
@@ -174,11 +187,14 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
       } else {
         await DbHelper.instance.updatePurchase(item);
       }
+      (await SharedPreferences.getInstance())
+          .setString('makari_last_currency', _currency);
       if (mounted) Navigator.of(context).pop(true);
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
-      showSnack(context, 'تعذر حفظ سجل الشراء: $error', error: true);
+      showSnack(context, 'تعذر حفظ سجل الشراء: ${friendlyError(error)}',
+          error: true);
     }
   }
 
@@ -331,6 +347,19 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
                           if (value != null) setState(() => _networkId = value);
                         },
                   validator: (value) => value == null ? 'أضف شبكة أولًا' : null,
+                ),
+                const SizedBox(height: 14),
+                DropdownButtonFormField<String>(
+                  initialValue: _currency,
+                  decoration: _decoration('العملة', Icons.payments_outlined),
+                  dropdownColor: AppColors.card,
+                  items: supportedCurrencies.entries
+                      .map((e) => DropdownMenuItem(
+                          value: e.key, child: Text('${e.value} (${e.key})')))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setState(() => _currency = v);
+                  },
                 ),
                 const SizedBox(height: 14),
                 DropdownButtonFormField<PurchaseCategory>(

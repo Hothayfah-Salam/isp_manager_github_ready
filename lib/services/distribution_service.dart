@@ -1,6 +1,9 @@
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../models/device_model.dart';
+import '../models/distribution_models.dart';
+import '../models/purchase_model.dart';
+import '../services/audit_service.dart';
 import '../services/credential_vault.dart';
 import '../services/db_helper.dart';
 
@@ -26,6 +29,24 @@ class DistributionService {
       row[field] = await CredentialVault.encrypt((row[field] ?? '').toString());
     }
     return row;
+  }
+
+
+  Future<String> _pointName(DatabaseExecutor db, int pointId) async {
+    final rows = await db.query('distribution_points',
+        columns: ['name'], where: 'id = ?', whereArgs: [pointId], limit: 1);
+    if (rows.isEmpty) return '';
+    return CredentialVault.decrypt('${rows.first['name'] ?? ''}');
+  }
+
+  Future<void> _audit(DatabaseExecutor db, int networkId, String action,
+      String entity, int? entityId, String summary) {
+    return AuditService.log(db,
+        networkId: networkId,
+        action: action,
+        entity: entity,
+        entityId: entityId,
+        summary: summary);
   }
 
   Future<bool> _exists(DatabaseExecutor db, String table, int id,
@@ -100,17 +121,7 @@ class DistributionService {
         where: 'networkId = ?', whereArgs: [networkId], orderBy: 'id DESC');
     final result = <Map<String, Object?>>[];
     for (final row in rows) {
-      result.add(await _decrypt(row, const [
-        'name',
-        'location',
-        'notes',
-        'ownerName',
-        'ownerPhone',
-        'powerSourceType',
-        'powerSourceNote',
-        'netSourceType',
-        'netSourceNote',
-      ]));
+      result.add(await _decrypt(row, const ['name', 'location', 'notes']));
     }
     return result;
   }
@@ -123,17 +134,7 @@ class DistributionService {
       required String name,
       required String placeType,
       required String location,
-      required String notes,
-      double? latitude,
-      double? longitude,
-      String ownerName = '',
-      String ownerPhone = '',
-      String powerSourceType = '',
-      String powerSourceNote = '',
-      String netSourceType = '',
-      int? netSourcePointId,
-      String netSourceNote = '',
-      String status = 'active'}) async {
+      required String notes}) async {
     final db = await _db;
     if (areaId != null &&
         !await _exists(db, 'distribution_areas', areaId,
@@ -148,40 +149,41 @@ class DistributionService {
       'name': name.trim(),
       'placeType': placeType,
       'location': location.trim(),
-      'notes': notes.trim(),
-      'latitude': latitude,
-      'longitude': longitude,
-      'ownerName': ownerName.trim(),
-      'ownerPhone': ownerPhone.trim(),
-      'powerSourceType': powerSourceType.trim(),
-      'powerSourceNote': powerSourceNote.trim(),
-      'netSourceType': netSourceType.trim(),
-      'netSourcePointId': netSourcePointId,
-      'netSourceNote': netSourceNote.trim(),
-      'status': status,
+      'notes': notes.trim()
     }, const [
       'name',
       'location',
-      'notes',
-      'ownerName',
-      'ownerPhone',
-      'powerSourceType',
-      'powerSourceNote',
-      'netSourceType',
-      'netSourceNote',
+      'notes'
     ]);
-    if (id == null) return db.insert('distribution_points', values);
-    return db.update('distribution_points', values,
-        where: 'id = ? AND networkId = ?', whereArgs: [id, networkId]);
+    if (id == null) {
+      return db.transaction((txn) async {
+        final newId = await txn.insert('distribution_points', values);
+        await _audit(txn, networkId, 'create', 'point', newId,
+            'إضافة نقطة توزيع: ${name.trim()}');
+        return newId;
+      });
+    }
+    return db.transaction((txn) async {
+      final count = await txn.update('distribution_points', values,
+          where: 'id = ? AND networkId = ?', whereArgs: [id, networkId]);
+      await _audit(txn, networkId, 'update', 'point', id,
+          'تعديل نقطة توزيع: ${name.trim()}');
+      return count;
+    });
   }
 
   Future<void> deletePoint(int id, int networkId) async {
     final db = await _db;
     await db.transaction((txn) async {
-      await txn.delete('ready_devices',
-          where: 'pointId = ? AND networkId = ?', whereArgs: [id, networkId]);
-      await txn.delete('material_usages',
-          where: 'pointId = ? AND networkId = ?', whereArgs: [id, networkId]);
+      final name = await _pointName(txn, id);
+      final assets = await txn.query('point_assets',
+          columns: ['id'],
+          where: 'pointId = ? AND networkId = ?',
+          whereArgs: [id, networkId]);
+      for (final asset in assets) {
+        await DbHelper.instance
+            .releaseAssetStock(txn, (asset['id'] as num).toInt());
+      }
       await txn.delete('switch_broadcast_links',
           where: 'pointId = ? AND networkId = ?', whereArgs: [id, networkId]);
       await txn.delete('switch_ports',
@@ -190,6 +192,8 @@ class DistributionService {
           where: 'pointId = ? AND networkId = ?', whereArgs: [id, networkId]);
       await txn.delete('distribution_points',
           where: 'id = ? AND networkId = ?', whereArgs: [id, networkId]);
+      await _audit(txn, networkId, 'delete', 'point', id,
+          'حذف نقطة توزيع: $name (أُعيدت موادها إلى المخزون)');
     });
   }
 
@@ -213,13 +217,16 @@ class DistributionService {
       required String type,
       required String model,
       required double quantity,
-      required String notes}) async {
+      required String notes,
+      int? purchaseId}) async {
     final db = await _db;
     if (!await _exists(db, 'distribution_points', pointId,
-        networkId: networkId))
+        networkId: networkId)) {
       throw StateError('النقطة غير موجودة في الشبكة المحددة.');
-    if (assetType == 'switch')
+    }
+    if (assetType == 'switch') {
       throw StateError('أضف السويتش من خيار إدارة السويتشات حتى تُنشأ منافذه.');
+    }
     if (quantity <= 0) throw ArgumentError('الكمية يجب أن تكون أكبر من صفر.');
     final values = await _encrypt({
       'networkId': networkId,
@@ -229,31 +236,68 @@ class DistributionService {
       'type': type.trim(),
       'model': model.trim(),
       'quantity': quantity,
-      'notes': notes.trim()
+      'notes': notes.trim(),
+      'purchaseId': purchaseId,
     }, const [
       'name',
       'type',
       'model',
       'notes'
     ]);
-    if (id == null) return db.insert('point_assets', values);
-    return db.update('point_assets', values,
-        where: 'id = ? AND pointId = ? AND networkId = ?',
-        whereArgs: [id, pointId, networkId]);
+    return db.transaction((txn) async {
+      final pointName = await _pointName(txn, pointId);
+      late final int assetId;
+      if (id == null) {
+        assetId = await txn.insert('point_assets', values);
+      } else {
+        final count = await txn.update('point_assets', values,
+            where: 'id = ? AND pointId = ? AND networkId = ?',
+            whereArgs: [id, pointId, networkId]);
+        if (count == 0) throw StateError('المحتوى غير موجود في هذه النقطة.');
+        assetId = id;
+      }
+      await DbHelper.instance.syncAssetStock(txn,
+          networkId: networkId,
+          pointId: pointId,
+          assetId: assetId,
+          purchaseId: purchaseId,
+          quantity: quantity,
+          pointName: pointName);
+      await _audit(
+          txn,
+          networkId,
+          id == null ? 'create' : 'update',
+          'asset',
+          assetId,
+          '${id == null ? 'إضافة' : 'تعديل'} محتوى في $pointName: ${name.trim()} × ${quantity.toString().replaceAll(RegExp(r"\.0$"), "")}${purchaseId == null ? ' (إدخال يدوي)' : ' (من المشتريات)'}');
+      return assetId;
+    });
   }
 
   Future<void> deleteAsset(int id, int networkId) async {
     final db = await _db;
-    final ports = await db.rawQuery(
-        'SELECT COUNT(*) AS count FROM switch_ports WHERE switchAssetId = ? AND networkId = ?',
-        [id, networkId]);
-    if (((ports.first['count'] as num?)?.toInt() ?? 0) > 0)
-      throw StateError('احذف منافذ السويتش وروابطه أولًا.');
-    await db.delete('switch_broadcast_links',
-        where: 'switchAssetId = ? AND networkId = ?',
-        whereArgs: [id, networkId]);
-    await db.delete('point_assets',
-        where: 'id = ? AND networkId = ?', whereArgs: [id, networkId]);
+    await db.transaction((txn) async {
+      final ports = await txn.rawQuery(
+          'SELECT COUNT(*) AS count FROM switch_ports WHERE switchAssetId = ? AND networkId = ?',
+          [id, networkId]);
+      if (((ports.first['count'] as num?)?.toInt() ?? 0) > 0) {
+        throw StateError('احذف منافذ السويتش وروابطه أولًا.');
+      }
+      final rows = await txn.query('point_assets',
+          where: 'id = ? AND networkId = ?', whereArgs: [id, networkId], limit: 1);
+      final pointId = rows.isEmpty ? 0 : (rows.first['pointId'] as num).toInt();
+      final name = rows.isEmpty
+          ? ''
+          : await CredentialVault.decrypt('${rows.first['name'] ?? ''}');
+      await txn.delete('switch_broadcast_links',
+          where: 'switchAssetId = ? AND networkId = ?',
+          whereArgs: [id, networkId]);
+      await DbHelper.instance.releaseAssetStock(txn, id);
+      await txn.delete('point_assets',
+          where: 'id = ? AND networkId = ?', whereArgs: [id, networkId]);
+      await _audit(txn, networkId, 'delete', 'asset', id,
+          'حذف محتوى من ${await _pointName(txn, pointId)}: $name (عادت كميته إلى المخزون)');
+    });
   }
 
   Future<int> addSwitch(
@@ -264,24 +308,30 @@ class DistributionService {
       required String speed,
       required int portCount,
       required int uplinkPort,
-      required String notes}) async {
-    if (portCount < 1 || portCount > 96)
+      required String notes,
+      int? purchaseId}) async {
+    if (portCount < 1 || portCount > 96) {
       throw ArgumentError('عدد المنافذ يجب أن يكون بين 1 و96.');
-    if (uplinkPort < 1 || uplinkPort > portCount)
+    }
+    if (uplinkPort < 1 || uplinkPort > portCount) {
       throw ArgumentError('رقم منفذ المصدر الرئيسي خارج عدد المنافذ.');
+    }
     final db = await _db;
     if (!await _exists(db, 'distribution_points', pointId,
-        networkId: networkId))
+        networkId: networkId)) {
       throw StateError('النقطة غير موجودة في الشبكة المحددة.');
+    }
+    final cleanName = name.trim().isEmpty ? 'سويتش' : name.trim();
     final fields = await _encrypt({
       'networkId': networkId,
       'pointId': pointId,
       'assetType': 'switch',
-      'name': name.trim().isEmpty ? 'سويتش' : name.trim(),
+      'name': cleanName,
       'type': speed.trim(),
       'model': model.trim(),
       'quantity': 1.0,
-      'notes': notes.trim()
+      'notes': notes.trim(),
+      'purchaseId': purchaseId,
     }, const [
       'name',
       'type',
@@ -299,6 +349,16 @@ class DistributionService {
           'isUplink': port == uplinkPort ? 1 : 0
         });
       }
+      final pointName = await _pointName(txn, pointId);
+      await DbHelper.instance.syncAssetStock(txn,
+          networkId: networkId,
+          pointId: pointId,
+          assetId: switchId,
+          purchaseId: purchaseId,
+          quantity: 1,
+          pointName: pointName);
+      await _audit(txn, networkId, 'create', 'switch', switchId,
+          'إضافة سويتش "$cleanName" ($portCount منفذ) في $pointName${purchaseId == null ? '' : ' من المشتريات'}');
       return switchId;
     });
   }
@@ -442,9 +502,12 @@ class DistributionService {
       await txn.delete('switch_ports',
           where: 'switchAssetId = ? AND pointId = ? AND networkId = ?',
           whereArgs: [switchId, pointId, networkId]);
+      await DbHelper.instance.releaseAssetStock(txn, switchId);
       await txn.delete('point_assets',
           where: 'id = ? AND pointId = ? AND networkId = ? AND assetType = ?',
           whereArgs: [switchId, pointId, networkId, 'switch']);
+      await _audit(txn, networkId, 'delete', 'switch', switchId,
+          'حذف سويتش من ${await _pointName(txn, pointId)} (عادت وحدته إلى المخزون)');
     });
   }
 
@@ -464,25 +527,39 @@ class DistributionService {
 
   Future<void> updateSwitchPort(
       {required int id,
+      required int networkId,
       required String customerName,
       required String modemReference,
       int? deviceId,
       required String notes}) async {
     final db = await _db;
     final rows = await db.query('switch_ports',
-        where: 'id = ?', whereArgs: [id], limit: 1);
-    if (rows.isEmpty) throw StateError('منفذ السويتش غير موجود.');
+        where: 'id = ? AND networkId = ?',
+        whereArgs: [id, networkId],
+        limit: 1);
+    if (rows.isEmpty) throw StateError('منفذ السويتش غير موجود في هذه الشبكة.');
     final row = rows.first;
-    if ((row['isUplink'] as num? ?? 0) == 1)
+    if ((row['isUplink'] as num? ?? 0) == 1) {
       throw StateError('هذا هو منفذ المصدر الرئيسي؛ لا يُخصص لعميل.');
+    }
     if (deviceId != null) {
       final linked = await db.query('devices',
           columns: ['id'],
           where: 'id = ? AND networkId = ?',
-          whereArgs: [deviceId, row['networkId']],
+          whereArgs: [deviceId, networkId],
           limit: 1);
-      if (linked.isEmpty)
+      if (linked.isEmpty) {
         throw StateError('الجهاز المختار غير تابع للشبكة نفسها.');
+      }
+      final taken = await db.query('switch_ports',
+          columns: ['id', 'portNumber'],
+          where: 'deviceId = ? AND id != ?',
+          whereArgs: [deviceId, id],
+          limit: 1);
+      if (taken.isNotEmpty) {
+        throw StateError(
+            'هذا الجهاز مخصص بالفعل لمنفذ آخر (رقم ${taken.first['portNumber']}).');
+      }
     }
     final values = await _encrypt({
       'customerName': customerName.trim(),
@@ -494,7 +571,12 @@ class DistributionService {
       'modemReference',
       'notes'
     ]);
-    await db.update('switch_ports', values, where: 'id = ?', whereArgs: [id]);
+    await db.transaction((txn) async {
+      await txn.update('switch_ports', values,
+          where: 'id = ? AND networkId = ?', whereArgs: [id, networkId]);
+      await _audit(txn, networkId, 'assign', 'port', id,
+          'منفذ ${row['portNumber']}: ${customerName.trim().isEmpty && deviceId == null ? 'تفريغ' : 'تخصيص ${customerName.trim()}'}');
+    });
   }
 
   Future<List<Map<String, Object?>>> getBroadcastLinks(int switchId) async {
@@ -546,9 +628,100 @@ class DistributionService {
     await db.insert('switch_broadcast_links', values);
   }
 
-  Future<void> deleteBroadcastLink(int id) async {
+  Future<void> deleteBroadcastLink(int id, int networkId) async {
     final db = await _db;
-    await db.delete('switch_broadcast_links', where: 'id = ?', whereArgs: [id]);
+    await db.transaction((txn) async {
+      await txn.delete('switch_broadcast_links',
+          where: 'id = ? AND networkId = ?', whereArgs: [id, networkId]);
+      await _audit(txn, networkId, 'delete', 'link', id, 'حذف ربط جهاز بث');
+    });
+  }
+
+
+  // ---------------------------------------------------------------------------
+  // Material report, occupancy
+  // ---------------------------------------------------------------------------
+
+  String unitLabelFor(PurchaseCategory category) {
+    switch (category) {
+      case PurchaseCategory.cable:
+        return 'متر';
+      case PurchaseCategory.box:
+        return 'صندوق';
+      default:
+        return 'وحدة';
+    }
+  }
+
+  /// Everything the points of a network took from purchases, with its cost.
+  Future<List<PointMaterialLine>> getPointMaterials(
+      {required int networkId, int? pointId}) async {
+    final db = await _db;
+    final rows = await db.query('point_assets',
+        where:
+            'networkId = ? AND purchaseId IS NOT NULL${pointId == null ? '' : ' AND pointId = ?'}',
+        whereArgs: [networkId, if (pointId != null) pointId],
+        orderBy: 'pointId ASC, id ASC');
+    if (rows.isEmpty) return const [];
+    final purchases = {
+      for (final p in await DbHelper.instance.getAllPurchases(networkId: networkId))
+        if (p.id != null) p.id!: p
+    };
+    final lines = <PointMaterialLine>[];
+    for (final row in rows) {
+      final purchase = purchases[(row['purchaseId'] as num).toInt()];
+      if (purchase == null) continue;
+      final name = await CredentialVault.decrypt('${row['name'] ?? ''}');
+      final quantity = (row['quantity'] as num?)?.toDouble() ?? 0;
+      lines.add(PointMaterialLine(
+        pointId: (row['pointId'] as num).toInt(),
+        assetId: (row['id'] as num).toInt(),
+        assetName: name.isEmpty ? describePurchase(purchase) : name,
+        assetType: '${row['assetType']}',
+        quantity: quantity,
+        unit: unitLabelFor(purchase.category),
+        cost: quantity * unitCostOf(purchase),
+        currency: purchase.currency,
+      ));
+    }
+    return lines;
+  }
+
+  /// Per-switch port usage across a network (the uplink is excluded).
+  Future<List<SwitchOccupancy>> getSwitchOccupancy(int networkId) async {
+    final db = await _db;
+    final switches = await db.query('point_assets',
+        where: 'networkId = ? AND assetType = ?',
+        whereArgs: [networkId, 'switch']);
+    final result = <SwitchOccupancy>[];
+    for (final sw in switches) {
+      final id = (sw['id'] as num).toInt();
+      final counts = await db.rawQuery(
+          "SELECT COUNT(*) AS total, SUM(CASE WHEN deviceId IS NOT NULL OR customerName != '' OR modemReference != '' THEN 1 ELSE 0 END) AS used FROM switch_ports WHERE switchAssetId = ? AND isUplink = 0",
+          [id]);
+      final pointId = (sw['pointId'] as num).toInt();
+      result.add(SwitchOccupancy(
+        pointId: pointId,
+        pointName: await _pointName(db, pointId),
+        switchId: id,
+        switchName: await CredentialVault.decrypt('${sw['name'] ?? ''}'),
+        assignable: (counts.first['total'] as num?)?.toInt() ?? 0,
+        used: (counts.first['used'] as num?)?.toInt() ?? 0,
+      ));
+    }
+    return result;
+  }
+
+  /// Number of customers (assigned ports) per point.
+  Future<Map<int, int>> customersPerPoint(int networkId) async {
+    final db = await _db;
+    final rows = await db.rawQuery(
+        "SELECT pointId, COUNT(*) AS used FROM switch_ports WHERE networkId = ? AND isUplink = 0 AND (deviceId IS NOT NULL OR customerName != '' OR modemReference != '') GROUP BY pointId",
+        [networkId]);
+    return {
+      for (final r in rows)
+        (r['pointId'] as num).toInt(): (r['used'] as num).toInt()
+    };
   }
 
   Future<List<Device>> getNetworkDevices(int networkId) =>

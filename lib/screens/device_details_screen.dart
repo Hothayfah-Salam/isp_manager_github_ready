@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -6,6 +8,8 @@ import '../services/db_helper.dart';
 import '../utils/app_theme.dart';
 import '../utils/helpers.dart';
 import 'device_form_screen.dart';
+import 'device_photos_section.dart';
+import 'device_qr.dart';
 
 class DeviceDetailsScreen extends StatefulWidget {
   final Device device;
@@ -40,8 +44,18 @@ class _DeviceDetailsScreenState extends State<DeviceDetailsScreen> {
   Future<void> _copy(String label, String value) async {
     if (value.isEmpty) return;
     await Clipboard.setData(ClipboardData(text: value));
+    if (label == 'كلمة المرور') {
+      // Do not leave a device password on the clipboard.
+      Timer(const Duration(seconds: 30), () async {
+        final current = await Clipboard.getData(Clipboard.kTextPlain);
+        if (current?.text == value) {
+          await Clipboard.setData(const ClipboardData(text: ''));
+        }
+      });
+    }
     if (!mounted) return;
-    showSnack(context, 'تم نسخ $label');
+    showSnack(context,
+        label == 'كلمة المرور' ? 'تم نسخ $label (تُمسح بعد 30 ثانية)' : 'تم نسخ $label');
   }
 
   Future<void> _edit() async {
@@ -84,6 +98,12 @@ class _DeviceDetailsScreenState extends State<DeviceDetailsScreen> {
       appBar: AppBar(
         title: Text(
             device.ipAddress.isEmpty ? device.customerName : device.ipAddress),
+        actions: [
+          IconButton(
+              tooltip: 'ملصق QR',
+              icon: const Icon(Icons.qr_code_2),
+              onPressed: () => showDeviceQr(context, device)),
+        ],
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
@@ -188,6 +208,8 @@ class _DeviceDetailsScreenState extends State<DeviceDetailsScreen> {
                   ],
                 ),
               ),
+              const SizedBox(height: 12),
+              DevicePhotosSection(device: device),
               const SizedBox(height: 20),
               Row(
                 children: [

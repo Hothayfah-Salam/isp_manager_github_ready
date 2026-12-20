@@ -9,7 +9,6 @@ extension BroadcastTypeLabel on BroadcastType {
 class Device {
   final int? id;
   final int networkId;
-  final int? siteId;
   final String ipAddress;
   final String macAddress;
   final BroadcastType broadcastType;
@@ -23,10 +22,12 @@ class Device {
   final DeviceStatus status;
   final String notes;
 
+  /// ISO date of the last status change; empty for rows created before v11.
+  final String statusChangedAt;
+
   const Device({
     this.id,
     this.networkId = 1,
-    this.siteId,
     required this.ipAddress,
     this.macAddress = '',
     this.broadcastType = BroadcastType.home,
@@ -39,12 +40,51 @@ class Device {
     required this.installDate,
     this.status = DeviceStatus.monitoring,
     this.notes = '',
+    this.statusChangedAt = '',
   });
+
+  Device copyWith({
+    int? id,
+    int? networkId,
+    String? ipAddress,
+    String? macAddress,
+    BroadcastType? broadcastType,
+    String? vlanId,
+    String? customerName,
+    String? phone,
+    String? location,
+    String? model,
+    String? password,
+    String? installDate,
+    DeviceStatus? status,
+    String? notes,
+    String? statusChangedAt,
+  }) =>
+      Device(
+        id: id ?? this.id,
+        networkId: networkId ?? this.networkId,
+        ipAddress: ipAddress ?? this.ipAddress,
+        macAddress: macAddress ?? this.macAddress,
+        broadcastType: broadcastType ?? this.broadcastType,
+        vlanId: vlanId ?? this.vlanId,
+        customerName: customerName ?? this.customerName,
+        phone: phone ?? this.phone,
+        location: location ?? this.location,
+        model: model ?? this.model,
+        password: password ?? this.password,
+        installDate: installDate ?? this.installDate,
+        status: status ?? this.status,
+        notes: notes ?? this.notes,
+        statusChangedAt: statusChangedAt ?? this.statusChangedAt,
+      );
+
+  /// The date the device entered its current state (falls back to install date).
+  DateTime? get stateSince =>
+      DateTime.tryParse(statusChangedAt) ?? DateTime.tryParse(installDate);
 
   Map<String, dynamic> toMap() => {
         if (id != null) 'id': id,
         'networkId': networkId,
-        'siteId': siteId,
         // Keep legacy columns so existing SQLite databases upgrade in place.
         'ssid': '',
         'vlanId': vlanId,
@@ -61,6 +101,7 @@ class Device {
         'lastActiveDate': '',
         'status': status.name,
         'notes': notes,
+        'statusChangedAt': statusChangedAt,
       };
 
   factory Device.fromMap(Map<String, dynamic> map) {
@@ -78,7 +119,6 @@ class Device {
     return Device(
       id: map['id'] as int?,
       networkId: (map['networkId'] as num?)?.toInt() ?? 1,
-      siteId: (map['siteId'] as num?)?.toInt(),
       // ssid/modemId fallback supports rows before the v4 migration.
       ipAddress: storedIp.isNotEmpty
           ? storedIp
@@ -94,6 +134,7 @@ class Device {
       installDate: (map['installDate'] ?? '').toString(),
       status: status,
       notes: (map['notes'] ?? '').toString(),
+      statusChangedAt: (map['statusChangedAt'] ?? '').toString(),
     );
   }
 }

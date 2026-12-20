@@ -78,7 +78,7 @@ void main() {
     final result = DeviceExcelService.readBytes(bytes);
 
     expect(result.devices, hasLength(1));
-    expect(result.devices.single.macAddress, device.macAddress);
+    expect(result.devices.single.macAddress, device.macAddress.toLowerCase());
     expect(result.devices.single.broadcastType, BroadcastType.streets);
     expect(result.devices.single.vlanId, isEmpty);
     expect(result.devices.single.customerName, device.customerName);

@@ -94,7 +94,7 @@ class _PurchaseDetailsScreenState extends State<PurchaseDetailsScreen> {
         ('الكمية', item.quantity),
         ('السعر للوحدة', item.unitPrice),
       ],
-      ('الإجمالي', item.total.toStringAsFixed(2)),
+      ('الإجمالي', '${item.total.toStringAsFixed(2)} ${currencyLabel(item.currency)}'),
       if (item.notes.isNotEmpty) ('ملاحظات أخرى', item.notes),
     ];
     return Scaffold(

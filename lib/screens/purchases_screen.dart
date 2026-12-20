@@ -4,6 +4,7 @@ import '../models/purchase_model.dart';
 import '../models/network_model.dart';
 import '../services/db_helper.dart';
 import '../services/purchase_excel_service.dart';
+import '../services/points_report_service.dart';
 import '../utils/app_theme.dart';
 import '../utils/helpers.dart';
 import 'purchase_details_screen.dart';
@@ -92,7 +93,6 @@ class _PurchasesScreenState extends State<PurchasesScreen> {
   @override
   Widget build(BuildContext context) {
     final shown = _filtered;
-    final total = _purchases.fold<double>(0, (sum, item) => sum + item.total);
     return Scaffold(
       appBar: AppBar(
         title: const Text('المشتريات'),
@@ -159,8 +159,10 @@ class _PurchasesScreenState extends State<PurchasesScreen> {
                           const Expanded(
                               child: Text('إجمالي المشتريات المسجلة')),
                           Text(
-                            total.toStringAsFixed(2),
-                            textDirection: TextDirection.ltr,
+                            PointsReportService.formatTotals(
+                                PointsReportService.totalsByCurrency(
+                                    _purchases)),
+                            textDirection: TextDirection.rtl,
                             style: const TextStyle(
                                 fontSize: 18, fontWeight: FontWeight.bold),
                           ),
@@ -216,7 +218,7 @@ class _PurchasesScreenState extends State<PurchasesScreen> {
                                           CrossAxisAlignment.end,
                                       children: [
                                         Text(
-                                          purchase.total.toStringAsFixed(2),
+                                          '${purchase.total.toStringAsFixed(2)} ${purchase.currency}',
                                           textDirection: TextDirection.ltr,
                                           style: const TextStyle(
                                               fontWeight: FontWeight.bold),

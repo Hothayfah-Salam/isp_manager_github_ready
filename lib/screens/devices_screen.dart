@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 
 import '../models/device_model.dart';
+import '../models/import_models.dart';
 import '../models/network_model.dart';
 import '../services/db_helper.dart';
 import '../services/device_excel_service.dart';
@@ -10,6 +11,7 @@ import '../utils/app_theme.dart';
 import '../utils/helpers.dart';
 import 'device_details_screen.dart';
 import 'device_form_screen.dart';
+import 'import_preview_screen.dart';
 
 enum _ExportChoice {
   allCsv,
@@ -130,17 +132,23 @@ class _DevicesScreenState extends State<DevicesScreen> {
       setState(() => _importing = true);
       final bytes = await files.single.readAsBytes();
       final parsed = DeviceExcelService.readBytes(bytes);
-      await DbHelper.instance.insertMany(parsed.devices, networkId: _networkId);
-      final inserted = parsed.devices.length;
+      if (!mounted) return;
+      final summary = await Navigator.of(context).push<ImportSummary>(
+        MaterialPageRoute(
+            builder: (_) => ImportPreviewScreen(
+                result: parsed, networkId: _networkId)),
+      );
+      if (summary == null) return;
       await _load();
       if (!mounted) return;
       showSnack(
         context,
-        'تم استيراد $inserted جهاز${parsed.skippedRows == 0 ? '' : '، وتجاوز ${parsed.skippedRows} صفًا ناقص البيانات'}',
+        'تم استيراد ${summary.inserted} جهاز، وتحديث ${summary.updated}، وتجاوز ${summary.skipped}',
       );
     } catch (error) {
       if (mounted) {
-        showSnack(context, 'تعذر استيراد ملف Excel: $error', error: true);
+        showSnack(context, 'تعذر استيراد ملف Excel: ${friendlyError(error)}',
+            error: true);
       }
     } finally {
       if (mounted) setState(() => _importing = false);
