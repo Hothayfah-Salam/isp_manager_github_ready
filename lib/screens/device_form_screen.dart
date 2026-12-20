@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../models/device_model.dart';
 import '../models/network_model.dart';
 import '../services/db_helper.dart';
+import '../services/distribution_service.dart';
 import '../utils/app_theme.dart';
 import '../utils/helpers.dart';
 
@@ -32,7 +33,9 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
   late DeviceStatus _status;
   late BroadcastType _broadcastType;
   List<Network> _networks = [];
+  List<Map<String, Object?>> _points = [];
   int _networkId = 1;
+  int? _siteId;
   bool _obscurePassword = true;
   bool _saving = false;
 
@@ -56,6 +59,7 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
     _status = device?.status ?? DeviceStatus.monitoring;
     _broadcastType = device?.broadcastType ?? BroadcastType.home;
     _networkId = device?.networkId ?? widget.networkId ?? 1;
+    _siteId = device?.siteId;
     _loadNetworks();
   }
 
@@ -67,6 +71,12 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
       if (!networks.any((network) => network.id == _networkId)) {
         _networkId = networks.isEmpty ? 1 : networks.first.id!;
       }
+    });
+    final points = await DistributionService.instance.getPoints(_networkId);
+    if (!mounted) return;
+    setState(() {
+      _points = points;
+      if (!_points.any((point) => point['id'] == _siteId)) _siteId = null;
     });
   }
 
@@ -112,9 +122,10 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
     setState(() => _saving = true);
     try {
       final old = widget.device;
-      final device = Device(
-        id: old?.id,
-        networkId: _networkId,
+        final device = Device(
+          id: old?.id,
+          networkId: _networkId,
+          siteId: _siteId,
         ipAddress: _ipAddress.text.trim(),
         macAddress: _macAddress.text.trim(),
         broadcastType: _broadcastType,
@@ -158,9 +169,29 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
                 ))
             .toList(),
         onChanged: (value) {
-          if (value != null) setState(() => _networkId = value);
+          if (value != null) {
+            setState(() {
+              _networkId = value;
+              _siteId = null;
+              _points = [];
+            });
+            _loadNetworks();
+          }
         },
         validator: (value) => value == null ? 'أضف شبكة أولًا' : null,
+      ),
+      DropdownButtonFormField<int?>(
+        initialValue: _points.any((point) => point['id'] == _siteId) ? _siteId : null,
+        decoration: fieldDecoration('نقطة البث / الموقع (اختياري)', icon: Icons.hub_outlined),
+        dropdownColor: AppColors.card,
+        items: [
+          const DropdownMenuItem<int?>(value: null, child: Text('غير محددة')),
+          ..._points.map((point) => DropdownMenuItem<int?>(
+                value: point['id'] as int,
+                child: Text('${point['pointNumber'] ?? ''} ${point['name']}'),
+              )),
+        ],
+        onChanged: (value) => setState(() => _siteId = value),
       ),
       TextFormField(
         controller: _ipAddress,

@@ -1,6 +1,7 @@
 class ReadyDevice {
   final int? id;
   final int networkId;
+  final int? pointId;
   final int purchaseId;
   final String ipAddress;
   final String macAddress;
@@ -13,6 +14,7 @@ class ReadyDevice {
   const ReadyDevice({
     this.id,
     this.networkId = 1,
+    this.pointId,
     required this.purchaseId,
     this.ipAddress = '',
     this.macAddress = '',
@@ -26,6 +28,7 @@ class ReadyDevice {
   Map<String, Object?> toMap() => {
         if (id != null) 'id': id,
         'networkId': networkId,
+        'pointId': pointId,
         'purchaseId': purchaseId,
         'ipAddress': ipAddress,
         'macAddress': macAddress,

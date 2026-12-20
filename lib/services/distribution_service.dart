@@ -100,7 +100,17 @@ class DistributionService {
         where: 'networkId = ?', whereArgs: [networkId], orderBy: 'id DESC');
     final result = <Map<String, Object?>>[];
     for (final row in rows) {
-      result.add(await _decrypt(row, const ['name', 'location', 'notes']));
+      result.add(await _decrypt(row, const [
+        'name',
+        'location',
+        'notes',
+        'ownerName',
+        'ownerPhone',
+        'powerSourceType',
+        'powerSourceNote',
+        'netSourceType',
+        'netSourceNote',
+      ]));
     }
     return result;
   }
@@ -113,7 +123,17 @@ class DistributionService {
       required String name,
       required String placeType,
       required String location,
-      required String notes}) async {
+      required String notes,
+      double? latitude,
+      double? longitude,
+      String ownerName = '',
+      String ownerPhone = '',
+      String powerSourceType = '',
+      String powerSourceNote = '',
+      String netSourceType = '',
+      int? netSourcePointId,
+      String netSourceNote = '',
+      String status = 'active'}) async {
     final db = await _db;
     if (areaId != null &&
         !await _exists(db, 'distribution_areas', areaId,
@@ -128,11 +148,27 @@ class DistributionService {
       'name': name.trim(),
       'placeType': placeType,
       'location': location.trim(),
-      'notes': notes.trim()
+      'notes': notes.trim(),
+      'latitude': latitude,
+      'longitude': longitude,
+      'ownerName': ownerName.trim(),
+      'ownerPhone': ownerPhone.trim(),
+      'powerSourceType': powerSourceType.trim(),
+      'powerSourceNote': powerSourceNote.trim(),
+      'netSourceType': netSourceType.trim(),
+      'netSourcePointId': netSourcePointId,
+      'netSourceNote': netSourceNote.trim(),
+      'status': status,
     }, const [
       'name',
       'location',
-      'notes'
+      'notes',
+      'ownerName',
+      'ownerPhone',
+      'powerSourceType',
+      'powerSourceNote',
+      'netSourceType',
+      'netSourceNote',
     ]);
     if (id == null) return db.insert('distribution_points', values);
     return db.update('distribution_points', values,
@@ -142,6 +178,10 @@ class DistributionService {
   Future<void> deletePoint(int id, int networkId) async {
     final db = await _db;
     await db.transaction((txn) async {
+      await txn.delete('ready_devices',
+          where: 'pointId = ? AND networkId = ?', whereArgs: [id, networkId]);
+      await txn.delete('material_usages',
+          where: 'pointId = ? AND networkId = ?', whereArgs: [id, networkId]);
       await txn.delete('switch_broadcast_links',
           where: 'pointId = ? AND networkId = ?', whereArgs: [id, networkId]);
       await txn.delete('switch_ports',

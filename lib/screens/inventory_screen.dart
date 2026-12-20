@@ -6,6 +6,7 @@ import '../models/purchase_model.dart';
 import '../models/inventory_stock.dart';
 import '../models/ready_device_model.dart';
 import '../services/db_helper.dart';
+import '../services/distribution_service.dart';
 import '../utils/app_theme.dart';
 import '../utils/helpers.dart';
 
@@ -119,10 +120,12 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
   final _notes = TextEditingController();
   List<Purchase> _purchases = [];
   List<Network> _networks = [];
+  List<Map<String, Object?>> _points = [];
   List<ReadyDevice> _devices = [];
   Map<int, double> _available = {};
   int? _selectedId;
   int _networkId = 1;
+  int? _pointId;
   bool _loading = true;
   bool _saving = false;
 
@@ -153,6 +156,7 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
         await DbHelper.instance.getAllPurchases(networkId: _networkId);
     final devices =
         await DbHelper.instance.getReadyDevices(networkId: _networkId);
+    final points = await DistributionService.instance.getPoints(_networkId);
     final availability = <int, double>{};
     for (final purchase in purchases) {
       if (purchase.id != null)
@@ -170,6 +174,7 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
     setState(() {
       _purchases = purchases;
       _devices = devices;
+      _points = points;
       _available = availability;
       if (_selectedId == null || !options.any((p) => p.id == _selectedId))
         _selectedId = options.isEmpty ? null : options.first.id;
@@ -190,6 +195,7 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
       await DbHelper.instance.insertReadyDevice(
           ReadyDevice(
             networkId: _networkId,
+            pointId: _pointId,
             purchaseId: _selectedId!,
             ipAddress: _ip.text.trim(),
             macAddress: _mac.text.trim(),
@@ -270,10 +276,22 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
                     setState(() {
                       _networkId = value;
                       _selectedId = null;
+                      _pointId = null;
                       _loading = true;
                     });
                     await _load();
                   },
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<int?>(
+                  initialValue: _points.any((point) => point['id'] == _pointId) ? _pointId : null,
+                  decoration: fieldDecoration('نقطة البث (اختياري)', icon: Icons.hub_outlined),
+                  dropdownColor: AppColors.card,
+                  items: [
+                    const DropdownMenuItem<int?>(value: null, child: Text('مخزون عام / غير مركب')),
+                    ..._points.map((point) => DropdownMenuItem<int?>(value: point['id'] as int, child: Text('${point['pointNumber'] ?? ''} ${point['name']}')))
+                  ],
+                  onChanged: (value) => setState(() => _pointId = value),
                 ),
                 const SizedBox(height: 12),
                 AppCard(
@@ -439,7 +457,9 @@ class _InstalledMaterialsScreenState extends State<InstalledMaterialsScreen> {
   final _location = TextEditingController();
   final _notes = TextEditingController();
   List<Network> _networks = [];
+  List<Map<String, Object?>> _points = [];
   int _networkId = 1;
+  int? _pointId;
   List<Purchase> _purchases = [];
   List<MaterialUsage> _usages = [];
   Map<int, double> _available = {};
@@ -469,6 +489,7 @@ class _InstalledMaterialsScreenState extends State<InstalledMaterialsScreen> {
     }
     final purchases =
         await DbHelper.instance.getAllPurchases(networkId: _networkId);
+    final points = await DistributionService.instance.getPoints(_networkId);
     final usages =
         await DbHelper.instance.getMaterialUsages(networkId: _networkId);
     final availability = <int, double>{};
@@ -492,6 +513,7 @@ class _InstalledMaterialsScreenState extends State<InstalledMaterialsScreen> {
       if (_selectedId == null || !options.any((p) => p.id == _selectedId))
         _selectedId = options.isEmpty ? null : options.first.id;
       _networks = networks;
+      _points = points;
       _loading = false;
     });
   }
@@ -508,6 +530,7 @@ class _InstalledMaterialsScreenState extends State<InstalledMaterialsScreen> {
       await DbHelper.instance.insertMaterialUsage(
           MaterialUsage(
               networkId: _networkId,
+              pointId: _pointId,
               purchaseId: _selectedId!,
               quantityUsed: _quantity.text.trim(),
               usedAt: DateTime.now().toIso8601String(),
@@ -575,10 +598,22 @@ class _InstalledMaterialsScreenState extends State<InstalledMaterialsScreen> {
                     setState(() {
                       _networkId = value;
                       _selectedId = null;
+                      _pointId = null;
                       _loading = true;
                     });
                     await _load();
                   },
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<int?>(
+                  initialValue: _points.any((point) => point['id'] == _pointId) ? _pointId : null,
+                  decoration: fieldDecoration('نقطة البث (اختياري)', icon: Icons.hub_outlined),
+                  dropdownColor: AppColors.card,
+                  items: [
+                    const DropdownMenuItem<int?>(value: null, child: Text('مخزون عام / غير مركب')),
+                    ..._points.map((point) => DropdownMenuItem<int?>(value: point['id'] as int, child: Text('${point['pointNumber'] ?? ''} ${point['name']}')))
+                  ],
+                  onChanged: (value) => setState(() => _pointId = value),
                 ),
                 const SizedBox(height: 12),
                 AppCard(

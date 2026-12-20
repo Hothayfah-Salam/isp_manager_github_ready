@@ -62,13 +62,14 @@ class DbHelper {
     final path = p.join(dir.path, 'isp_devices.db');
     return openDatabase(
       path,
-      version: 10,
+      version: 12,
       onCreate: (db, version) async {
         await _createNetworksTable(db);
         await db.execute('''
           CREATE TABLE $_table (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             networkId INTEGER NOT NULL DEFAULT 1,
+            siteId INTEGER,
             ssid TEXT NOT NULL,
             vlanId TEXT NOT NULL,
             ipAddress TEXT NOT NULL,
@@ -91,6 +92,7 @@ class DbHelper {
         await migrateNetworks(db);
         await migrateInventoryEnhancements(db);
         await migrateDistributionTables(db);
+        await migratePointInventoryLinks(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -124,6 +126,12 @@ class DbHelper {
         if (oldVersion < 10) {
           await migrateDistributionTables(db);
         }
+        if (oldVersion < 11) {
+          await migratePhaseOneEnhancements(db);
+        }
+        if (oldVersion < 12) {
+          await migratePointInventoryLinks(db);
+        }
       },
     );
   }
@@ -133,6 +141,12 @@ class DbHelper {
       CREATE TABLE IF NOT EXISTS networks (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL UNIQUE,
+        code TEXT NOT NULL DEFAULT '',
+        colorHex TEXT NOT NULL DEFAULT '#0d9488',
+        isActive INTEGER NOT NULL DEFAULT 1,
+        area TEXT NOT NULL DEFAULT '',
+        phone TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT '',
         createdAt TEXT NOT NULL DEFAULT ''
       )
     ''');
@@ -141,6 +155,9 @@ class DbHelper {
       {
         'id': 1,
         'name': 'مكاري نت',
+        'code': 'MKR',
+        'colorHex': '#0d9488',
+        'isActive': 1,
         'createdAt': DateTime.now().toIso8601String()
       },
       conflictAlgorithm: ConflictAlgorithm.ignore,
@@ -185,6 +202,35 @@ class DbHelper {
         db, 'ready_devices', 'location', "TEXT NOT NULL DEFAULT ''");
   }
 
+  Future<void> migratePhaseOneEnhancements(DatabaseExecutor db) async {
+    await _addColumnIfMissing(db, 'networks', 'code', "TEXT NOT NULL DEFAULT ''");
+    await _addColumnIfMissing(db, 'networks', 'colorHex', "TEXT NOT NULL DEFAULT '#0d9488'");
+    await _addColumnIfMissing(db, 'networks', 'isActive', 'INTEGER NOT NULL DEFAULT 1');
+    await _addColumnIfMissing(db, 'networks', 'area', "TEXT NOT NULL DEFAULT ''");
+    await _addColumnIfMissing(db, 'networks', 'phone', "TEXT NOT NULL DEFAULT ''");
+    await _addColumnIfMissing(db, 'networks', 'notes', "TEXT NOT NULL DEFAULT ''");
+    await _addColumnIfMissing(db, 'devices', 'siteId', 'INTEGER');
+    await _addColumnIfMissing(db, 'distribution_points', 'latitude', 'REAL');
+    await _addColumnIfMissing(db, 'distribution_points', 'longitude', 'REAL');
+    await _addColumnIfMissing(db, 'distribution_points', 'ownerName', "TEXT NOT NULL DEFAULT ''");
+    await _addColumnIfMissing(db, 'distribution_points', 'ownerPhone', "TEXT NOT NULL DEFAULT ''");
+    await _addColumnIfMissing(db, 'distribution_points', 'powerSourceType', "TEXT NOT NULL DEFAULT ''");
+    await _addColumnIfMissing(db, 'distribution_points', 'powerSourceNote', "TEXT NOT NULL DEFAULT ''");
+    await _addColumnIfMissing(db, 'distribution_points', 'netSourceType', "TEXT NOT NULL DEFAULT ''");
+    await _addColumnIfMissing(db, 'distribution_points', 'netSourcePointId', 'INTEGER');
+    await _addColumnIfMissing(db, 'distribution_points', 'netSourceNote', "TEXT NOT NULL DEFAULT ''");
+    await _addColumnIfMissing(db, 'distribution_points', 'status', "TEXT NOT NULL DEFAULT 'active'");
+  }
+
+  Future<void> migratePointInventoryLinks(DatabaseExecutor db) async {
+    await _addColumnIfMissing(db, 'ready_devices', 'pointId', 'INTEGER');
+    await _addColumnIfMissing(db, 'material_usages', 'pointId', 'INTEGER');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_ready_devices_point ON ready_devices(pointId)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_material_usages_point ON material_usages(pointId)');
+  }
+
   Future<void> migrateDistributionTables(DatabaseExecutor db) async {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS distribution_areas (
@@ -204,7 +250,17 @@ class DbHelper {
         name TEXT NOT NULL,
         placeType TEXT NOT NULL DEFAULT 'other',
         location TEXT NOT NULL DEFAULT '',
-        notes TEXT NOT NULL DEFAULT ''
+        notes TEXT NOT NULL DEFAULT '',
+        latitude REAL,
+        longitude REAL,
+        ownerName TEXT NOT NULL DEFAULT '',
+        ownerPhone TEXT NOT NULL DEFAULT '',
+        powerSourceType TEXT NOT NULL DEFAULT '',
+        powerSourceNote TEXT NOT NULL DEFAULT '',
+        netSourceType TEXT NOT NULL DEFAULT '',
+        netSourcePointId INTEGER,
+        netSourceNote TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'active'
       )
     ''');
     await db.execute('''
@@ -294,6 +350,7 @@ class DbHelper {
       CREATE TABLE IF NOT EXISTS ready_devices (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         networkId INTEGER NOT NULL DEFAULT 1,
+        pointId INTEGER,
         purchaseId INTEGER NOT NULL,
         ipAddress TEXT NOT NULL DEFAULT '',
         macAddress TEXT NOT NULL DEFAULT '',
@@ -308,6 +365,7 @@ class DbHelper {
       CREATE TABLE IF NOT EXISTS material_usages (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         networkId INTEGER NOT NULL DEFAULT 1,
+        pointId INTEGER,
         purchaseId INTEGER NOT NULL,
         quantityUsed TEXT NOT NULL,
         usedAt TEXT NOT NULL DEFAULT '',
@@ -335,7 +393,9 @@ class DbHelper {
     return rows.map((row) => Network.fromMap(row)).toList();
   }
 
-  Future<int> insertNetwork(String name) async {
+  Future<int> insertNetwork(String name,
+      {String code = '', String colorHex = '#0d9488', bool isActive = true,
+      String area = '', String phone = '', String notes = ''}) async {
     final cleanName = name.trim();
     if (cleanName.isEmpty) throw ArgumentError('اسم الشبكة مطلوب');
     final db = await database;
@@ -345,11 +405,19 @@ class DbHelper {
     if (duplicate.isNotEmpty) throw StateError('اسم الشبكة مستخدم مسبقًا.');
     return db.insert('networks', {
       'name': cleanName,
+      'code': code.trim(),
+      'colorHex': colorHex.trim().isEmpty ? '#0d9488' : colorHex.trim(),
+      'isActive': isActive ? 1 : 0,
+      'area': area.trim(),
+      'phone': phone.trim(),
+      'notes': notes.trim(),
       'createdAt': DateTime.now().toIso8601String(),
     });
   }
 
-  Future<int> updateNetwork(int id, String name) async {
+  Future<int> updateNetwork(int id, String name,
+      {String code = '', String colorHex = '#0d9488', bool isActive = true,
+      String area = '', String phone = '', String notes = ''}) async {
     final cleanName = name.trim();
     if (cleanName.isEmpty) throw ArgumentError('اسم الشبكة مطلوب');
     final db = await database;
@@ -357,7 +425,15 @@ class DbHelper {
         'SELECT id FROM networks WHERE lower(name) = lower(?) AND id != ? LIMIT 1',
         [cleanName, id]);
     if (duplicate.isNotEmpty) throw StateError('اسم الشبكة مستخدم مسبقًا.');
-    return db.update('networks', {'name': cleanName},
+    return db.update('networks', {
+      'name': cleanName,
+      'code': code.trim(),
+      'colorHex': colorHex.trim().isEmpty ? '#0d9488' : colorHex.trim(),
+      'isActive': isActive ? 1 : 0,
+      'area': area.trim(),
+      'phone': phone.trim(),
+      'notes': notes.trim(),
+    },
         where: 'id = ?', whereArgs: [id]);
   }
 
@@ -372,6 +448,11 @@ class DbHelper {
         'purchases',
         'ready_devices',
         'material_usages',
+        'distribution_areas',
+        'distribution_points',
+        'point_assets',
+        'switch_ports',
+        'switch_broadcast_links',
       ]) {
         final rows = await txn.rawQuery(
             'SELECT COUNT(*) AS count FROM $table WHERE networkId = ?', [id]);
@@ -387,6 +468,15 @@ class DbHelper {
   Future<bool> _networkExists(DatabaseExecutor db, int id) async {
     final rows = await db.query('networks',
         columns: ['id'], where: 'id = ?', whereArgs: [id], limit: 1);
+    return rows.isNotEmpty;
+  }
+
+  Future<bool> _pointExists(DatabaseExecutor db, int pointId, int networkId) async {
+    final rows = await db.query('distribution_points',
+        columns: ['id'],
+        where: 'id = ? AND networkId = ?',
+        whereArgs: [pointId, networkId],
+        limit: 1);
     return rows.isNotEmpty;
   }
 
@@ -672,6 +762,10 @@ class DbHelper {
           (networkId != null && networkId != purchase.networkId)) {
         throw StateError('لا يمكن استخدام مخزون تابع لشبكة أخرى.');
       }
+      if (readyDevice.pointId != null &&
+          !await _pointExists(txn, readyDevice.pointId!, purchase.networkId)) {
+        throw StateError('نقطة البث المحددة غير موجودة في الشبكة نفسها.');
+      }
       map['networkId'] = purchase.networkId;
       if (!_isReadyDeviceCategory(purchase.category)) {
         throw StateError('اختر جهازًا أو سويتشًا أو صنفًا قابلًا للبرمجة.');
@@ -688,11 +782,21 @@ class DbHelper {
     });
   }
 
-  Future<List<ReadyDevice>> getReadyDevices({int? networkId}) async {
+  Future<List<ReadyDevice>> getReadyDevices({int? networkId, int? pointId}) async {
     final db = await database;
+    final filters = <String>[];
+    final args = <Object?>[];
+    if (networkId != null) {
+      filters.add('networkId = ?');
+      args.add(networkId);
+    }
+    if (pointId != null) {
+      filters.add('pointId = ?');
+      args.add(pointId);
+    }
     final rows = await db.query('ready_devices',
-        where: networkId == null ? null : 'networkId = ?',
-        whereArgs: networkId == null ? null : [networkId],
+        where: filters.isEmpty ? null : filters.join(' AND '),
+        whereArgs: args.isEmpty ? null : args,
         orderBy: 'id DESC');
     final devices = <ReadyDevice>[];
     for (final source in rows) {
@@ -711,6 +815,7 @@ class DbHelper {
       devices.add(ReadyDevice(
         id: row['id'] as int?,
         networkId: (row['networkId'] as num?)?.toInt() ?? 1,
+        pointId: (row['pointId'] as num?)?.toInt(),
         purchaseId: row['purchaseId'] as int,
         ipAddress: (row['ipAddress'] ?? '').toString(),
         macAddress: (row['macAddress'] ?? '').toString(),
@@ -741,8 +846,12 @@ class DbHelper {
       if (rows.isEmpty) throw StateError('سجل الشراء المحدد غير موجود.');
       final purchase = await _decryptPurchaseRow(rows.first);
       if (usage.networkId != purchase.networkId ||
-          (networkId != null && networkId != purchase.networkId)) {
+          (networkId != null && usage.networkId != purchase.networkId)) {
         throw StateError('لا يمكن استخدام مخزون تابع لشبكة أخرى.');
+      }
+      if (usage.pointId != null &&
+          !await _pointExists(txn, usage.pointId!, purchase.networkId)) {
+        throw StateError('نقطة البث المحددة غير موجودة في الشبكة نفسها.');
       }
       map['networkId'] = purchase.networkId;
       if (!_isConsumableCategory(purchase.category)) {
@@ -766,11 +875,21 @@ class DbHelper {
     });
   }
 
-  Future<List<MaterialUsage>> getMaterialUsages({int? networkId}) async {
+  Future<List<MaterialUsage>> getMaterialUsages({int? networkId, int? pointId}) async {
     final db = await database;
+    final filters = <String>[];
+    final args = <Object?>[];
+    if (networkId != null) {
+      filters.add('networkId = ?');
+      args.add(networkId);
+    }
+    if (pointId != null) {
+      filters.add('pointId = ?');
+      args.add(pointId);
+    }
     final rows = await db.query('material_usages',
-        where: networkId == null ? null : 'networkId = ?',
-        whereArgs: networkId == null ? null : [networkId],
+        where: filters.isEmpty ? null : filters.join(' AND '),
+        whereArgs: args.isEmpty ? null : args,
         orderBy: 'id DESC');
     final usages = <MaterialUsage>[];
     for (final source in rows) {
@@ -784,6 +903,7 @@ class DbHelper {
       usages.add(MaterialUsage(
         id: row['id'] as int?,
         networkId: (row['networkId'] as num?)?.toInt() ?? 1,
+        pointId: (row['pointId'] as num?)?.toInt(),
         purchaseId: row['purchaseId'] as int,
         quantityUsed: (row['quantityUsed'] ?? '').toString(),
         usedAt: (row['usedAt'] ?? '').toString(),

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../models/device_model.dart';
+import '../models/material_usage_model.dart';
 import '../models/network_model.dart';
+import '../models/ready_device_model.dart';
 import '../services/distribution_service.dart';
 import '../services/db_helper.dart';
 import '../utils/app_theme.dart';
@@ -138,8 +140,19 @@ class _DistributionPointsScreenState extends State<DistributionPointsScreen> {
         TextEditingController(text: (point?['location'] ?? '').toString());
     final notes =
         TextEditingController(text: (point?['notes'] ?? '').toString());
+    final ownerName =
+        TextEditingController(text: (point?['ownerName'] ?? '').toString());
+    final ownerPhone =
+        TextEditingController(text: (point?['ownerPhone'] ?? '').toString());
+    final powerNote = TextEditingController(
+        text: (point?['powerSourceNote'] ?? '').toString());
+    final netNote = TextEditingController(
+        text: (point?['netSourceNote'] ?? '').toString());
     int? areaId = point?['areaId'] as int?;
     String placeType = (point?['placeType'] ?? 'other').toString();
+    String powerSource = (point?['powerSourceType'] ?? '').toString();
+    String netSource = (point?['netSourceType'] ?? '').toString();
+    String status = (point?['status'] ?? 'active').toString();
     final saved = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => StatefulBuilder(
@@ -200,6 +213,54 @@ class _DistributionPointsScreenState extends State<DistributionPointsScreen> {
                             icon: Icons.location_on_outlined)),
                     const SizedBox(height: 10),
                     TextField(
+                        controller: ownerName,
+                        decoration: fieldDecoration('اسم مالك الموقع',
+                            icon: Icons.person_outline)),
+                    const SizedBox(height: 10),
+                    TextField(
+                        controller: ownerPhone,
+                        keyboardType: TextInputType.phone,
+                        decoration: fieldDecoration('هاتف مالك الموقع',
+                            icon: Icons.phone_outlined)),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String>(
+                        initialValue: powerSource.isEmpty ? null : powerSource,
+                        decoration: fieldDecoration('مصدر تغذية الكهرباء'),
+                        items: const [
+                          DropdownMenuItem(value: 'grid', child: Text('كهرباء عامة')),
+                          DropdownMenuItem(value: 'solar', child: Text('طاقة شمسية')),
+                          DropdownMenuItem(value: 'battery', child: Text('بطارية')),
+                          DropdownMenuItem(value: 'generator', child: Text('مولد')),
+                          DropdownMenuItem(value: 'shared', child: Text('مشترك')),
+                        ],
+                        onChanged: (v) => refresh(() => powerSource = v ?? '')),
+                    const SizedBox(height: 10),
+                    TextField(controller: powerNote, decoration: fieldDecoration('تفاصيل مصدر الكهرباء')),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String>(
+                        initialValue: netSource.isEmpty ? null : netSource,
+                        decoration: fieldDecoration('مصدر تغذية الإنترنت'),
+                        items: const [
+                          DropdownMenuItem(value: 'wireless', child: Text('لاسلكي')),
+                          DropdownMenuItem(value: 'cable', child: Text('كابل شبكة')),
+                          DropdownMenuItem(value: 'fiber', child: Text('فايبر')),
+                          DropdownMenuItem(value: 'router', child: Text('راوتر رئيسي')),
+                        ],
+                        onChanged: (v) => refresh(() => netSource = v ?? '')),
+                    const SizedBox(height: 10),
+                    TextField(controller: netNote, decoration: fieldDecoration('تفاصيل الربط و VLAN')),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String>(
+                        initialValue: status,
+                        decoration: fieldDecoration('حالة نقطة البث'),
+                        items: const [
+                          DropdownMenuItem(value: 'active', child: Text('تعمل')),
+                          DropdownMenuItem(value: 'maintenance', child: Text('تحت الصيانة')),
+                          DropdownMenuItem(value: 'down', child: Text('متوقفة')),
+                        ],
+                        onChanged: (v) => refresh(() => status = v ?? 'active')),
+                    const SizedBox(height: 10),
+                    TextField(
                         controller: notes,
                         maxLines: 2,
                         decoration: fieldDecoration('ملاحظات')),
@@ -223,7 +284,14 @@ class _DistributionPointsScreenState extends State<DistributionPointsScreen> {
             name: name.text,
             placeType: placeType,
             location: location.text,
-            notes: notes.text);
+            notes: notes.text,
+            ownerName: ownerName.text,
+            ownerPhone: ownerPhone.text,
+            powerSourceType: powerSource,
+            powerSourceNote: powerNote.text,
+            netSourceType: netSource,
+            netSourceNote: netNote.text,
+            status: status);
         await _load();
       } catch (e) {
         if (mounted) showSnack(context, 'تعذر حفظ النقطة: $e', error: true);
@@ -233,6 +301,10 @@ class _DistributionPointsScreenState extends State<DistributionPointsScreen> {
     name.dispose();
     location.dispose();
     notes.dispose();
+    ownerName.dispose();
+    ownerPhone.dispose();
+    powerNote.dispose();
+    netNote.dispose();
   }
 
   Future<void> _deletePoint(Map<String, Object?> point) async {
@@ -421,7 +493,7 @@ class _DistributionPointsScreenState extends State<DistributionPointsScreen> {
                                 title: Text(
                                     '${point['pointNumber'] == '' ? '' : '${point['pointNumber']} — '}${point['name']}'),
                                 subtitle: Text(
-                                    '${snapshot.data ?? '...'} · ${_placeTypes[point['placeType']] ?? 'موقع آخر'}${(point['location'] ?? '').toString().isEmpty ? '' : ' · ${point['location']}'}'),
+                                    '${snapshot.data ?? '...'} · ${_placeTypes[point['placeType']] ?? 'موقع آخر'}${(point['location'] ?? '').toString().isEmpty ? '' : ' · ${point['location']}'}${(point['powerSourceType'] ?? '').toString().isEmpty ? '' : ' · كهرباء: ${point['powerSourceType']}'}${(point['netSourceType'] ?? '').toString().isEmpty ? '' : ' · ربط: ${point['netSourceType']}'}'),
                                 trailing: PopupMenuButton<String>(
                                     onSelected: (v) {
                                       if (v == 'edit')
@@ -456,6 +528,8 @@ class PointDetailScreen extends StatefulWidget {
 class _PointDetailScreenState extends State<PointDetailScreen> {
   List<Map<String, Object?>> _assets = [];
   List<Map<String, Object?>> _switches = [];
+  List<ReadyDevice> _readyDevices = [];
+  List<MaterialUsage> _materialUsages = [];
   bool _loading = true;
   int get _pointId => widget.point['id'] as int;
 
@@ -468,10 +542,16 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
   Future<void> _load() async {
     final assets = await DistributionService.instance.getAssets(_pointId);
     final switches = await DistributionService.instance.getSwitches(_pointId);
+    final readyDevices = await DbHelper.instance.getReadyDevices(
+        networkId: widget.networkId, pointId: _pointId);
+    final materialUsages = await DbHelper.instance.getMaterialUsages(
+        networkId: widget.networkId, pointId: _pointId);
     if (!mounted) return;
     setState(() {
       _assets = assets;
       _switches = switches;
+      _readyDevices = readyDevices;
+      _materialUsages = materialUsages;
       _loading = false;
     });
   }
@@ -728,7 +808,27 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
                             'رقم النقطة: ${widget.point['pointNumber'] ?? ''}'),
                         Text('الموقع: ${widget.point['location'] ?? ''}'),
                         Text('ملاحظات: ${widget.point['notes'] ?? ''}')
-                      ])),
+                          ])),
+                  const SizedBox(height: 14),
+                  const Text('الاستهلاك المرتبط بالمشتريات',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                  AppCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('أجهزة/سويتشات مصروفة: ${_readyDevices.length}'),
+                        Text('سجلات مواد مركبة: ${_materialUsages.length}'),
+                        if (_readyDevices.isEmpty && _materialUsages.isEmpty)
+                          const Padding(
+                              padding: EdgeInsets.only(top: 6),
+                              child: Text('لم تُسجل مواد أو أجهزة مشتراة لهذه النقطة بعد.')),
+                        for (final device in _readyDevices)
+                          Text('• جهاز بث مرتبط — ${device.createdAt}'),
+                        for (final usage in _materialUsages)
+                          Text('• مادة مستخدمة: ${usage.quantityUsed}${usage.location.isEmpty ? '' : ' — ${usage.location}'}'),
+                      ],
+                    ),
+                  ),
                   const SizedBox(height: 14),
                   const Text('المحتويات والأجهزة',
                       style:

@@ -9,6 +9,7 @@ extension BroadcastTypeLabel on BroadcastType {
 class Device {
   final int? id;
   final int networkId;
+  final int? siteId;
   final String ipAddress;
   final String macAddress;
   final BroadcastType broadcastType;
@@ -25,6 +26,7 @@ class Device {
   const Device({
     this.id,
     this.networkId = 1,
+    this.siteId,
     required this.ipAddress,
     this.macAddress = '',
     this.broadcastType = BroadcastType.home,
@@ -42,6 +44,7 @@ class Device {
   Map<String, dynamic> toMap() => {
         if (id != null) 'id': id,
         'networkId': networkId,
+        'siteId': siteId,
         // Keep legacy columns so existing SQLite databases upgrade in place.
         'ssid': '',
         'vlanId': vlanId,
@@ -75,6 +78,7 @@ class Device {
     return Device(
       id: map['id'] as int?,
       networkId: (map['networkId'] as num?)?.toInt() ?? 1,
+      siteId: (map['siteId'] as num?)?.toInt(),
       // ssid/modemId fallback supports rows before the v4 migration.
       ipAddress: storedIp.isNotEmpty
           ? storedIp
