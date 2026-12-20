@@ -82,6 +82,9 @@ class DbHelper {
         await db.execute('PRAGMA foreign_keys = ON');
       },
       onCreate: (db, version) => createSchema(db),
+      // Idempotent safety net: a database whose version number already says 11
+      // (for example one touched by another build) still gets the v11 tables.
+      onOpen: (db) => migrateV11(db),
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
           await _encryptLegacyRows(db);

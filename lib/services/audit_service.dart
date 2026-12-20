@@ -60,14 +60,18 @@ class AuditService {
     int? entityId,
     required String summary,
   }) async {
-    await db.insert('audit_log', {
-      'networkId': networkId,
-      'at': DateTime.now().toIso8601String(),
-      'action': action,
-      'entity': entity,
-      'entityId': entityId,
-      'summary': await CredentialVault.encrypt(summary),
-    });
+    try {
+      await db.insert('audit_log', {
+        'networkId': networkId,
+        'at': DateTime.now().toIso8601String(),
+        'action': action,
+        'entity': entity,
+        'entityId': entityId,
+        'summary': await CredentialVault.encrypt(summary),
+      });
+    } on DatabaseException {
+      // The log is a convenience; it must never block saving or deleting data.
+    }
   }
 
   static Future<List<AuditEntry>> recent(
