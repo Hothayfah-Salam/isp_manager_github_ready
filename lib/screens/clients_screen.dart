@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../models/device_model.dart';
 import '../models/network_model.dart';
 import '../services/client_service.dart';
 import '../services/db_helper.dart';
@@ -66,6 +65,7 @@ class _ClientsScreenState extends State<ClientsScreen> {
     var connection = 'wireless';
     var devices = await DbHelper.instance.getAll(networkId: networkId);
     int? linkedDeviceId;
+    if (!mounted) return;
     final result = await showDialog<(String, String, String, String, String, int, int, int?)?>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
@@ -291,7 +291,7 @@ class _ClientsScreenState extends State<ClientsScreen> {
                                   leading: const CircleAvatar(child: Icon(Icons.person_outline)),
                                   title: Text('${c['fullName']}'),
                                   subtitle: Text('${c['siteName'] ?? 'موقع غير معروف'} · ${c['phone']} · ${c['connectionType'] == 'wired' ? 'سلكي' : 'لاسلكي'}${('${c['switchPort'] ?? ''}').isEmpty ? '' : ' · منفذ ${c['switchPort']}'}'),
-                                  trailing: Wrap(mainAxisSize: MainAxisSize.min, children: [
+                                  trailing: Wrap(children: [
                                     IconButton(tooltip: 'تعديل', icon: const Icon(Icons.edit_outlined, color: AppColors.cyan), onPressed: () => _edit(c)),
                                     IconButton(tooltip: 'حذف', icon: const Icon(Icons.delete_outline, color: AppColors.orange), onPressed: () => _delete(c)),
                                   ]),
