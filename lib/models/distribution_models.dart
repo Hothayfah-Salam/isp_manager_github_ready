@@ -35,6 +35,18 @@ class DistributionPoint {
   final String placeType;
   final String location;
   final String notes;
+  final String siteCode;
+  final String regionCode;
+  final String ownerName;
+  final String ownerPhone;
+  final double? latitude;
+  final double? longitude;
+  final String powerSourceType;
+  final String powerSourceNote;
+  final String netSourceType;
+  final int? netSourceSiteId;
+  final String netSourceNote;
+  final String status;
   const DistributionPoint({
     required this.id,
     required this.networkId,
@@ -44,6 +56,18 @@ class DistributionPoint {
     required this.placeType,
     required this.location,
     required this.notes,
+    this.siteCode = '',
+    this.regionCode = '',
+    this.ownerName = '',
+    this.ownerPhone = '',
+    this.latitude,
+    this.longitude,
+    this.powerSourceType = '',
+    this.powerSourceNote = '',
+    this.netSourceType = '',
+    this.netSourceSiteId,
+    this.netSourceNote = '',
+    this.status = 'active',
   });
   factory DistributionPoint.fromMap(Map<String, Object?> m) =>
       DistributionPoint(
@@ -55,6 +79,18 @@ class DistributionPoint {
         placeType: _str(m['placeType']),
         location: _str(m['location']),
         notes: _str(m['notes']),
+        siteCode: _str(m['siteCode'] ?? m['pointNumber']),
+        regionCode: _str(m['regionCode']),
+        ownerName: _str(m['ownerName']),
+        ownerPhone: _str(m['ownerPhone']),
+        latitude: (m['latitude'] as num?)?.toDouble(),
+        longitude: (m['longitude'] as num?)?.toDouble(),
+        powerSourceType: _str(m['powerSourceType']),
+        powerSourceNote: _str(m['powerSourceNote']),
+        netSourceType: _str(m['netSourceType']),
+        netSourceSiteId: _int(m['netSourceSiteId']),
+        netSourceNote: _str(m['netSourceNote']),
+        status: _str(m['status']),
       );
 }
 

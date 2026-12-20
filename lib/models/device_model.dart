@@ -1,4 +1,4 @@
-enum DeviceStatus { active, monitoring, stopped, followUp, damaged }
+enum DeviceStatus { active, maintenance, monitoring, stopped, followUp, damaged }
 
 enum BroadcastType { home, streets }
 
@@ -9,6 +9,9 @@ extension BroadcastTypeLabel on BroadcastType {
 class Device {
   final int? id;
   final int networkId;
+  final int? siteId;
+  final int? clientId;
+  final String deviceType;
   final String ipAddress;
   final String macAddress;
   final BroadcastType broadcastType;
@@ -28,6 +31,9 @@ class Device {
   const Device({
     this.id,
     this.networkId = 1,
+    this.siteId,
+    this.clientId,
+    this.deviceType = '',
     required this.ipAddress,
     this.macAddress = '',
     this.broadcastType = BroadcastType.home,
@@ -46,6 +52,9 @@ class Device {
   Device copyWith({
     int? id,
     int? networkId,
+    int? siteId,
+    int? clientId,
+    String? deviceType,
     String? ipAddress,
     String? macAddress,
     BroadcastType? broadcastType,
@@ -63,6 +72,9 @@ class Device {
       Device(
         id: id ?? this.id,
         networkId: networkId ?? this.networkId,
+        siteId: siteId ?? this.siteId,
+        clientId: clientId ?? this.clientId,
+        deviceType: deviceType ?? this.deviceType,
         ipAddress: ipAddress ?? this.ipAddress,
         macAddress: macAddress ?? this.macAddress,
         broadcastType: broadcastType ?? this.broadcastType,
@@ -85,6 +97,8 @@ class Device {
   Map<String, dynamic> toMap() => {
         if (id != null) 'id': id,
         'networkId': networkId,
+        'siteId': siteId,
+        'clientId': clientId,
         // Keep legacy columns so existing SQLite databases upgrade in place.
         'ssid': '',
         'vlanId': vlanId,
@@ -95,7 +109,8 @@ class Device {
         'password': password,
         'location': location,
         'clientPhone': phone,
-        'deviceType': model,
+        'deviceType': deviceType.isEmpty ? model : deviceType,
+        'modelName': model,
         'installDate': installDate,
         'lastBytesTotal': 0,
         'lastActiveDate': '',
@@ -116,9 +131,13 @@ class Device {
       orElse: () => BroadcastType.home,
     );
     final storedIp = (map['ipAddress'] ?? '').toString();
+    final storedModel = (map['modelName'] ?? '').toString();
     return Device(
       id: map['id'] as int?,
       networkId: (map['networkId'] as num?)?.toInt() ?? 1,
+      siteId: (map['siteId'] as num?)?.toInt(),
+      clientId: (map['clientId'] as num?)?.toInt(),
+      deviceType: (map['deviceType'] ?? '').toString(),
       // ssid/modemId fallback supports rows before the v4 migration.
       ipAddress: storedIp.isNotEmpty
           ? storedIp
@@ -129,7 +148,9 @@ class Device {
       customerName: (map['username'] ?? map['customerName'] ?? '').toString(),
       phone: (map['clientPhone'] ?? map['phone'] ?? '').toString(),
       location: (map['location'] ?? '').toString(),
-      model: (map['deviceType'] ?? map['model'] ?? '').toString(),
+      model: storedModel.isNotEmpty
+          ? storedModel
+          : (map['model'] ?? map['deviceType'] ?? '').toString(),
       password: (map['password'] ?? '').toString(),
       installDate: (map['installDate'] ?? '').toString(),
       status: status,

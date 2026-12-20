@@ -24,6 +24,8 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
   List<Map<String, Object?>> _assets = [];
   List<Map<String, Object?>> _switches = [];
   List<PointMaterialLine> _materials = [];
+  String _areaName = 'غير محددة';
+  String _sourceSiteName = '—';
   bool _loading = true;
   int get _pointId => widget.point['id'] as int;
 
@@ -38,11 +40,19 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
     final switches = await DistributionService.instance.getSwitches(_pointId);
     final materials = await DistributionService.instance
         .getPointMaterials(networkId: widget.networkId, pointId: _pointId);
+    final areas = await DistributionService.instance.getAreas(widget.networkId);
+    final points = await DistributionService.instance.getPoints(widget.networkId);
+    final areaName = await DistributionService.instance.areaLabel(
+        (widget.point['areaId'] as num?)?.toInt(), areas);
+    final sourceId = (widget.point['netSourceSiteId'] as num?)?.toInt();
+    final source = points.where((p) => (p['id'] as num).toInt() == sourceId).firstOrNull;
     if (!mounted) return;
     setState(() {
       _assets = assets;
       _switches = switches;
       _materials = materials;
+      _areaName = areaName;
+      _sourceSiteName = source == null ? '—' : '${source['pointNumber']} · ${source['name']}';
       _loading = false;
     });
   }
@@ -86,6 +96,7 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
         TextEditingController(text: _qty((asset?['quantity'] as num?) ?? 1));
     final notes = TextEditingController(text: '${asset?['notes'] ?? ''}');
     String assetType = '${asset?['assetType'] ?? 'modem'}';
+    String conditionStatus = '${asset?['conditionStatus'] ?? 'good'}';
     int? purchaseId = asset?['purchaseId'] as int?;
     final ownQuantity = ((asset?['quantity'] as num?) ?? 0).toDouble();
     final ownPurchaseId = purchaseId;
@@ -208,6 +219,11 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
                                           ? 'الكمية (متر)'
                                           : 'الكمية')),
                               const SizedBox(height: 10),
+                              DropdownButtonFormField<String>(
+                                  initialValue: ['good', 'maintenance', 'replace'].contains(conditionStatus) ? conditionStatus : 'good',
+                                  decoration: fieldDecoration('حالة القطعة'),
+                                  items: const [DropdownMenuItem(value: 'good', child: Text('جيد')), DropdownMenuItem(value: 'maintenance', child: Text('يحتاج صيانة')), DropdownMenuItem(value: 'replace', child: Text('يحتاج استبدال'))],
+                                  onChanged: (v) => refresh(() => conditionStatus = v ?? 'good')),
                               TextField(
                                   controller: notes,
                                   decoration: fieldDecoration('ملاحظات'))
@@ -234,6 +250,7 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
                     quantity.text.trim().replaceAll(',', '.')) ??
                 0,
             notes: notes.text,
+            conditionStatus: conditionStatus,
             purchaseId: purchaseId);
         await _load();
       } catch (e) {
@@ -499,8 +516,12 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
                       child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                        Text(
-                            'رقم النقطة: ${widget.point['pointNumber'] ?? ''}'),
+                        Text('رمز الموقع: ${widget.point['siteCode'] ?? widget.point['pointNumber'] ?? ''}'),
+                        Text('المنطقة: $_areaName · رمز المنطقة: ${widget.point['regionCode'] ?? '—'} · الحالة: ${widget.point['status'] ?? 'active'}'),
+                        Text('المالك: ${widget.point['ownerName'] ?? ''} · ${widget.point['ownerPhone'] ?? ''}'),
+                        Text('GPS: ${widget.point['latitude'] ?? '—'}, ${widget.point['longitude'] ?? '—'}'),
+                        Text('الكهرباء: ${widget.point['powerSourceType'] ?? ''} · ${widget.point['powerSourceNote'] ?? widget.point['powerSourceNotes'] ?? ''}'),
+                        Text('الإنترنت: ${widget.point['netSourceType'] ?? ''} · النقطة المرسلة: $_sourceSiteName · ${widget.point['netSourceNote'] ?? ''}'),
                         Text('الموقع: ${widget.point['location'] ?? ''}'),
                         Text('ملاحظات: ${widget.point['notes'] ?? ''}')
                       ])),
@@ -521,7 +542,7 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
                             title: Text(
                                 '${assetTypes[asset['assetType']] ?? 'أخرى'} · ${asset['name']}'),
                             subtitle: Text(
-                                '${asset['type']} ${asset['model']} · الكمية ${_qty((asset['quantity'] as num?) ?? 0)}${asset['purchaseId'] == null ? ' · يدوي' : ' · من المخزون'}${asset['notes'].toString().isEmpty ? '' : ' · ${asset['notes']}'}'),
+                                '${asset['type']} ${asset['model']} · الكمية ${_qty((asset['quantity'] as num?) ?? 0)} · ${asset['conditionStatus'] == 'replace' ? 'استبدال' : asset['conditionStatus'] == 'maintenance' ? 'صيانة' : 'جيد'}${asset['purchaseId'] == null ? ' · يدوي' : ' · من المخزون'}${asset['notes'].toString().isEmpty ? '' : ' · ${asset['notes']}'}'),
                             trailing: PopupMenuButton<String>(
                                 onSelected: (v) {
                                   if (v == 'edit') _assetDialog(asset: asset);

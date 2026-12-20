@@ -29,6 +29,7 @@ class DbHelper {
     'location',
     'clientPhone',
     'deviceType',
+    'modelName',
     'installDate',
     'lastBytesTotal',
     'lastActiveDate',
@@ -77,14 +78,18 @@ class DbHelper {
     final path = p.join(dir.path, 'isp_devices.db');
     return openDatabase(
       path,
-      version: 11,
+      version: 13,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
       },
       onCreate: (db, version) => createSchema(db),
-      // Idempotent safety net: a database whose version number already says 11
-      // (for example one touched by another build) still gets the v11 tables.
-      onOpen: (db) => migrateV11(db),
+      // Idempotent safety net: ensure additive schema updates even if an app
+      // build previously advanced the SQLite version without all columns.
+      onOpen: (db) async {
+        await migrateV11(db);
+        await migrateV12(db);
+        await migrateV13(db);
+      },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
           await _encryptLegacyRows(db);
@@ -120,6 +125,12 @@ class DbHelper {
         if (oldVersion < 11) {
           await migrateV11(db);
         }
+        if (oldVersion < 12) {
+          await migrateV12(db);
+        }
+        if (oldVersion < 13) {
+          await migrateV13(db);
+        }
       },
     );
   }
@@ -154,6 +165,98 @@ class DbHelper {
     await migrateInventoryEnhancements(db);
     await migrateDistributionTables(db);
     await migrateV11(db);
+    await migrateV12(db);
+    await migrateV13(db);
+  }
+
+  /// V12 adds separate, independently auditable power and backhaul sources.
+  /// IDs point to distribution_areas; notes remain ordinary operational text.
+  Future<void> migrateV12(DatabaseExecutor db) async {
+    if (!await _tableExists(db, 'distribution_points')) return;
+    await _addColumnIfMissing(
+        db, 'distribution_points', 'regionCode', "TEXT NOT NULL DEFAULT ''");
+    await _addColumnIfMissing(db, 'distribution_points', 'powerSourceAreaId', 'INTEGER');
+    await _addColumnIfMissing(db, 'distribution_points', 'powerSourceNotes', "TEXT NOT NULL DEFAULT ''");
+    await _addColumnIfMissing(db, 'distribution_points', 'internetSourceAreaId', 'INTEGER');
+    await _addColumnIfMissing(db, 'distribution_points', 'internetSourceNotes', "TEXT NOT NULL DEFAULT ''");
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_points_power_source ON distribution_points(powerSourceAreaId)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_points_internet_source ON distribution_points(internetSourceAreaId)');
+  }
+
+  /// V13 aligns existing tables to the V2 guide without renaming legacy data.
+  Future<void> migrateV13(DatabaseExecutor db) async {
+    if (!await _tableExists(db, 'networks')) return;
+    for (final entry in <(String, String)>[
+      ('code', "TEXT NOT NULL DEFAULT ''"),
+      ('colorHex', "TEXT NOT NULL DEFAULT '#0D9488'"),
+      ('isActive', 'INTEGER NOT NULL DEFAULT 1'),
+      ('area', "TEXT NOT NULL DEFAULT ''"),
+      ('phone', "TEXT NOT NULL DEFAULT ''"),
+      ('notes', "TEXT NOT NULL DEFAULT ''"),
+    ]) {
+      await _addColumnIfMissing(db, 'networks', entry.$1, entry.$2);
+    }
+    final legacyNetworks = await db.query('networks', columns: ['id', 'code']);
+    for (final row in legacyNetworks) {
+      if ('${row['code'] ?? ''}'.trim().isEmpty) {
+        final id = (row['id'] as num).toInt();
+        var generated = 'N${id.toRadixString(36).toUpperCase().padLeft(3, '0')}';
+        if (await _networkCodeExists(db, generated)) {
+          generated = '';
+          for (var candidate = 1; candidate <= 46655; candidate++) {
+            final value = 'N${candidate.toRadixString(36).toUpperCase().padLeft(3, '0')}';
+            if (!await _networkCodeExists(db, value)) {
+              generated = value;
+              break;
+            }
+          }
+        }
+        if (generated.isEmpty) throw StateError('تعذر تعيين رمز فريد لشبكة قديمة.');
+        await db.update('networks', {'code': generated},
+            where: 'id = ?', whereArgs: [id]);
+      }
+    }
+    await db.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_network_code_unique ON networks(code)');
+    if (await _tableExists(db, 'distribution_points')) {
+      for (final entry in <(String, String)>[
+        ('siteCode', "TEXT NOT NULL DEFAULT ''"),
+        ('ownerName', "TEXT NOT NULL DEFAULT ''"),
+        ('ownerPhone', "TEXT NOT NULL DEFAULT ''"),
+        ('latitude', 'REAL'),
+        ('longitude', 'REAL'),
+        ('powerSourceType', "TEXT NOT NULL DEFAULT ''"),
+        ('powerSourceNote', "TEXT NOT NULL DEFAULT ''"),
+        ('netSourceType', "TEXT NOT NULL DEFAULT ''"),
+        ('netSourceSiteId', 'INTEGER REFERENCES distribution_points(id)'),
+        ('netSourceNote', "TEXT NOT NULL DEFAULT ''"),
+        ('status', "TEXT NOT NULL DEFAULT 'active'"),
+      ]) {
+        await _addColumnIfMissing(db, 'distribution_points', entry.$1, entry.$2);
+      }
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_points_net_source ON distribution_points(netSourceSiteId)');
+    }
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS clients (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        networkId INTEGER NOT NULL REFERENCES networks(id) ON DELETE RESTRICT,
+        siteId INTEGER NOT NULL REFERENCES distribution_points(id) ON DELETE RESTRICT,
+        fullName TEXT NOT NULL,
+        phone TEXT NOT NULL DEFAULT '',
+        connectionType TEXT NOT NULL DEFAULT '',
+        switchPort TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT ''
+      )
+    ''');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_clients_network ON clients(networkId)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_clients_site ON clients(siteId)');
+    if (await _tableExists(db, _table)) {
+      await _addColumnIfMissing(db, _table, 'siteId', 'INTEGER REFERENCES distribution_points(id)');
+      await _addColumnIfMissing(db, _table, 'clientId', 'INTEGER REFERENCES clients(id)');
+      await _addColumnIfMissing(db, _table, 'modelName', "TEXT NOT NULL DEFAULT ''");
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_devices_site ON $_table(siteId)');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_devices_client ON $_table(clientId)');
+    }
+    await _addColumnIfMissing(db, 'point_assets', 'conditionStatus', "TEXT NOT NULL DEFAULT 'good'");
   }
 
   Future<void> _createNetworksTable(DatabaseExecutor db) async {
@@ -460,7 +563,9 @@ class DbHelper {
     return rows.map((row) => Network.fromMap(row)).toList();
   }
 
-  Future<int> insertNetwork(String name) async {
+  Future<int> insertNetwork(String name,
+      {String? code, String colorHex = '#0D9488', bool isActive = true,
+      String area = '', String phone = '', String notes = ''}) async {
     final cleanName = name.trim();
     if (cleanName.isEmpty) throw ArgumentError('اسم الشبكة مطلوب');
     final db = await database;
@@ -468,13 +573,50 @@ class DbHelper {
         'SELECT id FROM networks WHERE lower(name) = lower(?) LIMIT 1',
         [cleanName]);
     if (duplicate.isNotEmpty) throw StateError('اسم الشبكة مستخدم مسبقًا.');
-    return db.insert('networks', {
+    final cleanCode = (code ?? '').trim().toUpperCase();
+    if (cleanCode.isNotEmpty && !RegExp(r'^[A-Z0-9]{3,4}$').hasMatch(cleanCode)) throw ArgumentError('رمز الشبكة يجب أن يتكون من 3 أو 4 أحرف أو أرقام.');
+    if (cleanCode.isNotEmpty && await _networkCodeExists(db, cleanCode)) {
+      throw StateError('رمز الشبكة مستخدم مسبقًا.');
+    }
+    final id = await db.transaction((txn) async {
+      final newId = await txn.insert('networks', {
       'name': cleanName,
+      'code': cleanCode.isEmpty ? 'TMP-${DateTime.now().microsecondsSinceEpoch}' : cleanCode,
+      'colorHex': colorHex,
+      'isActive': isActive ? 1 : 0,
+      'area': area.trim(),
+      'phone': phone.trim(),
+      'notes': notes.trim(),
       'createdAt': DateTime.now().toIso8601String(),
+      });
+      if (cleanCode.isEmpty) {
+        String? generated;
+        for (var candidate = 1; candidate <= 46655; candidate++) {
+          final value = 'N${candidate.toRadixString(36).toUpperCase().padLeft(3, '0')}';
+          if (!await _networkCodeExists(txn, value)) {
+            generated = value;
+            break;
+          }
+        }
+        if (generated == null) throw StateError('تعذر إنشاء رمز تلقائي؛ أدخل رمزًا مختصرًا فريدًا.');
+        await txn.update('networks', {'code': generated}, where: 'id = ?', whereArgs: [newId]);
+      }
+      await AuditService.log(txn, networkId: newId, action: 'create', entity: 'network', entityId: newId, summary: 'إضافة شبكة: $cleanName');
+      return newId;
     });
+    return id;
   }
 
-  Future<int> updateNetwork(int id, String name) async {
+  Future<bool> _networkCodeExists(DatabaseExecutor db, String code, {int? exceptId}) async {
+    final rows = await db.query('networks', columns: ['id'],
+        where: 'upper(code) = ?${exceptId == null ? '' : ' AND id != ?'}',
+        whereArgs: exceptId == null ? [code] : [code, exceptId], limit: 1);
+    return rows.isNotEmpty;
+  }
+
+  Future<int> updateNetwork(int id, String name,
+      {String? code, String colorHex = '#0D9488', bool isActive = true,
+      String area = '', String phone = '', String notes = ''}) async {
     final cleanName = name.trim();
     if (cleanName.isEmpty) throw ArgumentError('اسم الشبكة مطلوب');
     final db = await database;
@@ -482,8 +624,23 @@ class DbHelper {
         'SELECT id FROM networks WHERE lower(name) = lower(?) AND id != ? LIMIT 1',
         [cleanName, id]);
     if (duplicate.isNotEmpty) throw StateError('اسم الشبكة مستخدم مسبقًا.');
-    return db.update('networks', {'name': cleanName},
+    final cleanCode = (code ?? '').trim().toUpperCase();
+    if (cleanCode.isNotEmpty && !RegExp(r'^[A-Z0-9]{3,4}$').hasMatch(cleanCode)) throw ArgumentError('رمز الشبكة يجب أن يتكون من 3 أو 4 أحرف أو أرقام.');
+    if (cleanCode.isNotEmpty && await _networkCodeExists(db, cleanCode, exceptId: id)) {
+      throw StateError('رمز الشبكة مستخدم مسبقًا.');
+    }
+    final updated = await db.update('networks', {
+      'name': cleanName,
+      if (code != null) 'code': cleanCode,
+      'colorHex': colorHex,
+      'isActive': isActive ? 1 : 0,
+      'area': area.trim(),
+      'phone': phone.trim(),
+      'notes': notes.trim(),
+    },
         where: 'id = ?', whereArgs: [id]);
+    if (updated > 0) await AuditService.log(db, networkId: id, action: 'update', entity: 'network', entityId: id, summary: 'تعديل بيانات الشبكة: $cleanName');
+    return updated;
   }
 
   Future<int> deleteNetwork(int id) async {
@@ -500,6 +657,7 @@ class DbHelper {
         'material_usages',
         'distribution_areas',
         'distribution_points',
+        'clients',
       ]) {
         final rows = await txn.rawQuery(
             'SELECT COUNT(*) AS count FROM $table WHERE networkId = ?', [id]);
@@ -670,6 +828,20 @@ class DbHelper {
   /// status-change time. [previous] is the stored version when editing.
   Future<Device> _prepareDevice(DatabaseExecutor db, Device device,
       {Device? previous}) async {
+    if (device.siteId != null) {
+      final sites = await db.query('distribution_points', columns: ['id'],
+          where: 'id = ? AND networkId = ?', whereArgs: [device.siteId, device.networkId], limit: 1);
+      if (sites.isEmpty) throw StateError('نقطة البث المختارة لا تتبع الشبكة المحددة.');
+    }
+    if (device.clientId != null) {
+      final clients = await db.query('clients', columns: ['id', 'siteId'],
+          where: 'id = ? AND networkId = ?', whereArgs: [device.clientId, device.networkId], limit: 1);
+      if (clients.isEmpty) throw StateError('العميل المحدد لا يتبع الشبكة المحددة.');
+      final clientSiteId = (clients.first['siteId'] as num?)?.toInt();
+      if (device.siteId != null && clientSiteId != device.siteId) {
+        throw StateError('موقع الجهاز يجب أن يطابق موقع العميل.');
+      }
+    }
     final ip = normalizeIp(device.ipAddress);
     if (ip == null) throw ArgumentError('عنوان IP غير صالح.');
     final mac = normalizeMac(device.macAddress);
@@ -687,18 +859,18 @@ class DbHelper {
 
   Future<int?> _findDeviceId(DatabaseExecutor db, int networkId,
       {String macHash = '', String ipHash = '', int? excludeId}) async {
-    Future<int?> byColumn(String column, String hash) async {
+    Future<int?> byColumn(String column, String hash, {bool global = false}) async {
       if (hash.isEmpty) return null;
       final rows = await db.query(_table,
           columns: ['id'],
-          where:
-              'networkId = ? AND $column = ?${excludeId == null ? '' : ' AND id != ?'}',
-          whereArgs: [networkId, hash, if (excludeId != null) excludeId],
+          where: '${global ? '' : 'networkId = ? AND '}$column = ?${excludeId == null ? '' : ' AND id != ?'}',
+          whereArgs: [if (!global) networkId, hash, if (excludeId != null) excludeId],
           limit: 1);
       return rows.isEmpty ? null : (rows.first['id'] as num).toInt();
     }
 
-    return await byColumn('macHash', macHash) ?? await byColumn('ipHash', ipHash);
+    return await byColumn('macHash', macHash, global: true) ??
+        await byColumn('ipHash', ipHash);
   }
 
   /// A readable reason when another device in the same network already uses
@@ -713,7 +885,7 @@ class DbHelper {
         : await _findDeviceId(db, networkId,
             macHash: await CredentialVault.blindIndex('mac', mac),
             excludeId: excludeId);
-    if (macId != null) return 'عنوان MAC مسجل مسبقًا لجهاز آخر في هذه الشبكة.';
+    if (macId != null) return 'عنوان MAC مسجل مسبقًا لجهاز آخر.';
     final ipId = ip.isEmpty
         ? null
         : await _findDeviceId(db, networkId,
@@ -878,6 +1050,8 @@ class DbHelper {
     switch (status) {
       case DeviceStatus.active:
         return 'نشط';
+      case DeviceStatus.maintenance:
+        return 'تحت الصيانة';
       case DeviceStatus.monitoring:
         return 'تحت المراقبة';
       case DeviceStatus.stopped:

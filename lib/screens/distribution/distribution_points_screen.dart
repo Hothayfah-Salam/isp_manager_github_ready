@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 
 import '../../models/network_model.dart';
 import '../../services/db_helper.dart';
@@ -9,7 +10,8 @@ import 'distribution_common.dart';
 import 'point_detail_screen.dart';
 
 class DistributionPointsScreen extends StatefulWidget {
-  const DistributionPointsScreen({super.key});
+  final int? networkId;
+  const DistributionPointsScreen({super.key, this.networkId});
 
   @override
   State<DistributionPointsScreen> createState() =>
@@ -27,6 +29,7 @@ class _DistributionPointsScreenState extends State<DistributionPointsScreen> {
   @override
   void initState() {
     super.initState();
+    _networkId = widget.networkId ?? 1;
     _load();
   }
 
@@ -125,12 +128,40 @@ class _DistributionPointsScreenState extends State<DistributionPointsScreen> {
         TextEditingController(text: (point?['location'] ?? '').toString());
     final notes =
         TextEditingController(text: (point?['notes'] ?? '').toString());
+    final regionCode = TextEditingController(text: (point?['regionCode'] ?? '').toString());
+    final powerNotes = TextEditingController(text: (point?['powerSourceNotes'] ?? '').toString());
+    final internetNotes = TextEditingController(text: (point?['internetSourceNotes'] ?? '').toString());
+    final siteCode = TextEditingController(text: (point?['siteCode'] ?? point?['pointNumber'] ?? '').toString());
+    final ownerName = TextEditingController(text: (point?['ownerName'] ?? '').toString());
+    final ownerPhone = TextEditingController(text: (point?['ownerPhone'] ?? '').toString());
+    final latitude = TextEditingController(text: (point?['latitude'] ?? '').toString());
+    final longitude = TextEditingController(text: (point?['longitude'] ?? '').toString());
+    final powerSourceNote = TextEditingController(text: (point?['powerSourceNote'] ?? '').toString());
+    final netSourceNote = TextEditingController(text: (point?['netSourceNote'] ?? '').toString());
     int? areaId = point?['areaId'] as int?;
+    int? powerSourceAreaId = point?['powerSourceAreaId'] as int?;
+    int? internetSourceAreaId = point?['internetSourceAreaId'] as int?;
+    int? netSourceSiteId = point?['netSourceSiteId'] as int?;
+    String powerSourceType = (point?['powerSourceType'] ?? '').toString();
+    String netSourceType = (point?['netSourceType'] ?? '').toString();
+    String pointStatus = (point?['status'] ?? 'active').toString();
     String placeType = (point?['placeType'] ?? 'other').toString();
     final saved = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => StatefulBuilder(
-            builder: (context, refresh) => AlertDialog(
+            builder: (context, refresh) {
+              final selectedArea = _areas.where((a) => a['id'] == areaId).firstOrNull;
+              final mainAreaId = selectedArea == null
+                  ? null
+                  : selectedArea['areaType'] == 'main'
+                      ? selectedArea['id']
+                      : selectedArea['parentId'];
+              final sourceAreas = _areas.where((a) =>
+                  (a['areaType'] == 'sub' &&
+                      (mainAreaId == null || a['parentId'] == mainAreaId)) ||
+                  a['id'] == powerSourceAreaId ||
+                  a['id'] == internetSourceAreaId);
+              return AlertDialog(
                   title: Text(point == null
                       ? 'إضافة نقطة توزيع'
                       : 'تعديل بيانات النقطة'),
@@ -169,6 +200,31 @@ class _DistributionPointsScreenState extends State<DistributionPointsScreen> {
                         ],
                         onChanged: (v) => refresh(() => areaId = v)),
                     const SizedBox(height: 10),
+                    TextField(controller: siteCode, decoration: fieldDecoration('رمز نقطة البث (site_code)', icon: Icons.tag)),
+                    const SizedBox(height: 10),
+                    TextField(controller: regionCode, decoration: fieldDecoration('رمز المنطقة الفرعية (اختياري)', icon: Icons.pin_outlined)),
+                    const SizedBox(height: 10),
+                    TextField(controller: ownerName, decoration: fieldDecoration('اسم المالك')),
+                    const SizedBox(height: 10),
+                    TextField(controller: ownerPhone, keyboardType: TextInputType.phone, decoration: fieldDecoration('رقم جوال المالك')),
+                    const SizedBox(height: 10),
+                    TextField(controller: latitude, keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true), textDirection: TextDirection.ltr, decoration: fieldDecoration('خط العرض GPS')),
+                    const SizedBox(height: 10),
+                    TextField(controller: longitude, keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true), textDirection: TextDirection.ltr, decoration: fieldDecoration('خط الطول GPS')),
+                    Align(alignment: Alignment.centerRight, child: TextButton.icon(
+                      icon: const Icon(Icons.my_location), label: const Text('تحديد الموقع الحالي عبر GPS'),
+                      onPressed: () async {
+                        try {
+                          if (!await Geolocator.isLocationServiceEnabled()) throw StateError('فعّل خدمة الموقع على الجهاز ثم أعد المحاولة.');
+                          var permission = await Geolocator.checkPermission();
+                          if (permission == LocationPermission.denied) permission = await Geolocator.requestPermission();
+                          if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) throw StateError('لم يُمنح التطبيق إذن الوصول إلى الموقع.');
+                          final position = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 20)));
+                          refresh(() { latitude.text = position.latitude.toStringAsFixed(7); longitude.text = position.longitude.toStringAsFixed(7); });
+                        } catch (e) { if (context.mounted) showSnack(context, friendlyError(e), error: true); }
+                      },
+                    )),
+                    const SizedBox(height: 10),
                     DropdownButtonFormField<String>(
                         initialValue: placeTypes.containsKey(placeType)
                             ? placeType
@@ -180,6 +236,29 @@ class _DistributionPointsScreenState extends State<DistributionPointsScreen> {
                             .toList(),
                         onChanged: (v) =>
                             refresh(() => placeType = v ?? 'other')),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<int?>(
+                        initialValue: _areas.any((a) => a['id'] == powerSourceAreaId) ? powerSourceAreaId : null,
+                        decoration: fieldDecoration('مصدر الكهرباء (منطقة/نقطة فرعية)'),
+                        items: [const DropdownMenuItem<int?>(value: null, child: Text('غير محدد')), ...sourceAreas.map((a) => DropdownMenuItem<int?>(value: a['id'] as int, child: Text('${a['name']}')))],
+                        onChanged: (v) => refresh(() => powerSourceAreaId = v)),
+                    TextField(controller: powerNotes, maxLines: 2, decoration: fieldDecoration('ملاحظات مصدر الكهرباء')),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<int?>(
+                        initialValue: _areas.any((a) => a['id'] == internetSourceAreaId) ? internetSourceAreaId : null,
+                        decoration: fieldDecoration('مصدر الإنترنت / الربط الخلفي'),
+                        items: [const DropdownMenuItem<int?>(value: null, child: Text('غير محدد')), ...sourceAreas.map((a) => DropdownMenuItem<int?>(value: a['id'] as int, child: Text('${a['name']}')))],
+                        onChanged: (v) => refresh(() => internetSourceAreaId = v)),
+                    TextField(controller: internetNotes, maxLines: 2, decoration: fieldDecoration('ملاحظات مصدر الإنترنت')),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String>(initialValue: powerSourceType.isEmpty ? null : powerSourceType, decoration: fieldDecoration('نوع مصدر الكهرباء'), items: const [DropdownMenuItem(value: 'public', child: Text('كهرباء عامة')), DropdownMenuItem(value: 'solar', child: Text('طاقة شمسية')), DropdownMenuItem(value: 'battery', child: Text('بطارية')), DropdownMenuItem(value: 'generator', child: Text('مولد')), DropdownMenuItem(value: 'shared', child: Text('مشترك'))], onChanged: (v) => refresh(() => powerSourceType = v ?? '')),
+                    TextField(controller: powerSourceNote, maxLines: 2, decoration: fieldDecoration('تفاصيل مصدر الكهرباء')),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String>(initialValue: netSourceType.isEmpty ? null : netSourceType, decoration: fieldDecoration('نوع مصدر الإنترنت / الربط'), items: const [DropdownMenuItem(value: 'wireless', child: Text('لاسلكي')), DropdownMenuItem(value: 'cable', child: Text('كابل شبكة')), DropdownMenuItem(value: 'fiber', child: Text('فايبر')), DropdownMenuItem(value: 'satellite', child: Text('قمر صناعي')), DropdownMenuItem(value: 'router', child: Text('فاير/راوتر رئيسي'))], onChanged: (v) => refresh(() => netSourceType = v ?? '')),
+                    DropdownButtonFormField<int?>(initialValue: _points.any((p) => (p['id'] as num).toInt() == netSourceSiteId) ? netSourceSiteId : null, decoration: fieldDecoration('النقطة المرسلة (اختياري)'), items: [const DropdownMenuItem<int?>(value: null, child: Text('لا يوجد')), ..._points.where((p) => p['id'] != point?['id']).map((p) => DropdownMenuItem<int?>(value: (p['id'] as num).toInt(), child: Text('${p['pointNumber']} · ${p['name']}')))], onChanged: (v) => refresh(() => netSourceSiteId = v)),
+                    TextField(controller: netSourceNote, maxLines: 2, decoration: fieldDecoration('تفاصيل الربط الخلفي / VLAN')),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String>(initialValue: ['active', 'maintenance', 'down'].contains(pointStatus) ? pointStatus : 'active', decoration: fieldDecoration('حالة نقطة البث'), items: const [DropdownMenuItem(value: 'active', child: Text('تعمل')), DropdownMenuItem(value: 'maintenance', child: Text('تحت الصيانة')), DropdownMenuItem(value: 'down', child: Text('متوقفة'))], onChanged: (v) => refresh(() => pointStatus = v ?? 'active')),
                     const SizedBox(height: 10),
                     TextField(
                         controller: location,
@@ -199,7 +278,8 @@ class _DistributionPointsScreenState extends State<DistributionPointsScreen> {
                         onPressed: () => Navigator.pop(dialogContext, true),
                         child: const Text('حفظ'))
                   ],
-                )));
+                );
+            }));
     if (saved == true) {
       try {
         await DistributionService.instance.savePoint(
@@ -210,7 +290,23 @@ class _DistributionPointsScreenState extends State<DistributionPointsScreen> {
             name: name.text,
             placeType: placeType,
             location: location.text,
-            notes: notes.text);
+            notes: notes.text,
+            regionCode: regionCode.text,
+            powerSourceAreaId: powerSourceAreaId,
+            powerSourceNotes: powerNotes.text,
+            internetSourceAreaId: internetSourceAreaId,
+            internetSourceNotes: internetNotes.text,
+            siteCode: siteCode.text,
+            ownerName: ownerName.text,
+            ownerPhone: ownerPhone.text,
+            latitude: double.tryParse(latitude.text.trim().replaceAll(',', '.')),
+            longitude: double.tryParse(longitude.text.trim().replaceAll(',', '.')),
+            powerSourceType: powerSourceType,
+            powerSourceNote: powerSourceNote.text,
+            netSourceType: netSourceType,
+            netSourceSiteId: netSourceSiteId,
+            netSourceNote: netSourceNote.text,
+            status: pointStatus);
         await _load();
       } catch (e) {
         if (mounted) showSnack(context, 'تعذر حفظ النقطة: $e', error: true);
@@ -220,6 +316,10 @@ class _DistributionPointsScreenState extends State<DistributionPointsScreen> {
     name.dispose();
     location.dispose();
     notes.dispose();
+    regionCode.dispose();
+    powerNotes.dispose();
+    internetNotes.dispose();
+    siteCode.dispose(); ownerName.dispose(); ownerPhone.dispose(); latitude.dispose(); longitude.dispose(); powerSourceNote.dispose(); netSourceNote.dispose();
   }
 
   Future<void> _deletePoint(Map<String, Object?> point) async {

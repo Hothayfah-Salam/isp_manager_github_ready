@@ -5,6 +5,7 @@ import 'package:isp_manager/models/inventory_stock.dart';
 import 'package:isp_manager/models/purchase_model.dart';
 import 'package:isp_manager/services/db_helper.dart';
 import 'package:isp_manager/services/distribution_service.dart';
+import 'package:isp_manager/services/client_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 Device _device(String ip, String mac, {int networkId = 1, String name = 'عميل'}) =>
@@ -45,6 +46,67 @@ void main() {
 
   Future<double> available(int purchaseId) => dbh.getAvailableQuantity(purchaseId);
 
+  group('V2 alignment migration and client records', () {
+    test('V13 migration can run repeatedly without duplicating schema', () async {
+      await dbh.migrateV13(db);
+      await dbh.migrateV13(db);
+      final networkColumns = await db.rawQuery('PRAGMA table_info(networks)');
+      final pointColumns = await db.rawQuery('PRAGMA table_info(distribution_points)');
+      expect(networkColumns.where((c) => c['name'] == 'code'), hasLength(1));
+      expect(pointColumns.where((c) => c['name'] == 'netSourceSiteId'), hasLength(1));
+      expect(await db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='clients'"), hasLength(1));
+      expect((await db.rawQuery('PRAGMA foreign_keys')).single['foreign_keys'], 1);
+    });
+
+    test('client enforces site-scoped switch-port uniqueness and decrypts site label', () async {
+      final siteId = await dist.savePoint(
+        networkId: 1,
+        pointNumber: 'P-1',
+        siteCode: 'P-1',
+        name: 'نقطة الاختبار',
+        placeType: 'roof',
+        location: '',
+        notes: '',
+      );
+      await ClientService.instance.saveClient(
+        networkId: 1,
+        siteId: siteId,
+        fullName: 'عميل أول',
+        phone: '770000001',
+        connectionType: 'wired',
+        switchPort: 'SW1/1',
+      );
+      await expectLater(
+        ClientService.instance.saveClient(
+          networkId: 1,
+          siteId: siteId,
+          fullName: 'عميل ثان',
+          phone: '',
+          connectionType: 'wireless',
+          switchPort: 'sw1/1',
+        ),
+        throwsA(isA<StateError>()),
+      );
+      final clients = await ClientService.instance.getClients(1);
+      expect(clients.single['siteName'], 'نقطة الاختبار');
+      expect(clients.single['fullName'], 'عميل أول');
+    });
+
+    test('internet backhaul cannot refer to self or create a cycle', () async {
+      final first = await dist.savePoint(networkId: 1, pointNumber: '1', name: 'أ', placeType: 'roof', location: '', notes: '');
+      final second = await dist.savePoint(networkId: 1, pointNumber: '2', name: 'ب', placeType: 'roof', location: '', notes: '');
+      await dist.savePoint(id: first, networkId: 1, pointNumber: '1', name: 'أ', placeType: 'roof', location: '', notes: '', netSourceSiteId: second);
+      await expectLater(
+        dist.savePoint(id: second, networkId: 1, pointNumber: '2', name: 'ب', placeType: 'roof', location: '', notes: '', netSourceSiteId: first),
+        throwsA(isA<StateError>()),
+      );
+      await expectLater(
+        dist.savePoint(id: first, networkId: 1, pointNumber: '1', name: 'أ', placeType: 'roof', location: '', notes: '', netSourceSiteId: first),
+        throwsA(isA<StateError>()),
+      );
+    });
+  });
+
   group('duplicates and ordering', () {
     test('same MAC or IP is rejected inside a network, in any spelling',
         () async {
@@ -59,11 +121,14 @@ void main() {
       await dbh.insert(_device('', ''));
     });
 
-    test('another network may reuse the same addresses', () async {
+    test('MAC is unique globally while IP may be reused on another network', () async {
       await db.insert('networks', {'id': 2, 'name': 'ثانية', 'createdAt': ''});
       await dbh.insert(_device('10.0.0.9', 'aa:bb:cc:dd:ee:01'));
-      await dbh.insert(
-          _device('10.0.0.9', 'aa:bb:cc:dd:ee:01', networkId: 2));
+      await expectLater(
+        dbh.insert(_device('10.0.0.50', 'aa:bb:cc:dd:ee:01', networkId: 2)),
+        throwsA(isA<StateError>()),
+      );
+      await dbh.insert(_device('10.0.0.9', 'aa:bb:cc:dd:ee:02', networkId: 2));
     });
 
     test('editing a device does not clash with itself and IPs sort numerically',

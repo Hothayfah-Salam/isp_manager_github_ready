@@ -136,4 +136,23 @@ void main() {
         hasLength(1));
     await db.close();
   });
+
+  test('v12 point source migration is additive and idempotent', () async {
+    final db = await openDatabase(inMemoryDatabasePath,
+        version: 1,
+        onCreate: (db, version) async {
+          await db.execute('CREATE TABLE distribution_points (id INTEGER PRIMARY KEY, networkId INTEGER NOT NULL DEFAULT 1, name TEXT NOT NULL)');
+          await db.insert('distribution_points', {'id': 7, 'name': 'قديمة'});
+        });
+    await DbHelper.instance.migrateV12(db);
+    await DbHelper.instance.migrateV12(db);
+    final columns = (await db.rawQuery('PRAGMA table_info(distribution_points)'))
+        .map((row) => row['name']).toSet();
+    expect(columns, containsAll([
+      'regionCode', 'powerSourceAreaId', 'powerSourceNotes',
+      'internetSourceAreaId', 'internetSourceNotes'
+    ]));
+    expect((await db.query('distribution_points')).single['name'], 'قديمة');
+    await db.close();
+  });
 }

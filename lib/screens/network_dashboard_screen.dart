@@ -8,9 +8,17 @@ import '../utils/app_theme.dart';
 import '../utils/helpers.dart';
 import 'reports_screen.dart';
 import '../services/points_report_service.dart';
+import '../services/client_service.dart';
+import '../services/distribution_service.dart';
+import 'clients_screen.dart';
+import 'devices_screen.dart';
+import 'alerts_screen.dart';
+import 'audit_log_screen.dart';
+import 'distribution/distribution_points_screen.dart';
 
 class NetworkDashboardScreen extends StatefulWidget {
-  const NetworkDashboardScreen({super.key});
+  final int? networkId;
+  const NetworkDashboardScreen({super.key, this.networkId});
 
   @override
   State<NetworkDashboardScreen> createState() => _NetworkDashboardScreenState();
@@ -20,6 +28,8 @@ class _NetworkDashboardScreenState extends State<NetworkDashboardScreen> {
   List<Network> _networks = [];
   List<Device> _devices = [];
   List<Purchase> _purchases = [];
+  List<Map<String, Object?>> _sites = [];
+  List<Map<String, Object?>> _clients = [];
   Map<int, double> _remaining = {};
   int _networkId = 1;
   bool _loading = true;
@@ -27,6 +37,7 @@ class _NetworkDashboardScreenState extends State<NetworkDashboardScreen> {
   @override
   void initState() {
     super.initState();
+    _networkId = widget.networkId ?? 1;
     _load();
   }
 
@@ -38,6 +49,8 @@ class _NetworkDashboardScreenState extends State<NetworkDashboardScreen> {
     final devices = await DbHelper.instance.getAll(networkId: _networkId);
     final purchases =
         await DbHelper.instance.getAllPurchases(networkId: _networkId);
+    final sites = await DistributionService.instance.getPoints(_networkId);
+    final clients = await ClientService.instance.getClients(_networkId);
     final remaining = <int, double>{};
     for (final purchase in purchases) {
       if (purchase.id != null) {
@@ -50,6 +63,8 @@ class _NetworkDashboardScreenState extends State<NetworkDashboardScreen> {
       _networks = networks;
       _devices = devices;
       _purchases = purchases;
+      _sites = sites;
+      _clients = clients;
       _remaining = remaining;
       _loading = false;
     });
@@ -86,7 +101,7 @@ class _NetworkDashboardScreenState extends State<NetworkDashboardScreen> {
     }).toList();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('ملخص الشبكة')),
+      appBar: AppBar(title: Text(selected?.name ?? 'ملخص الشبكة')),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
@@ -123,6 +138,10 @@ class _NetworkDashboardScreenState extends State<NetworkDashboardScreen> {
                     children: [
                       _metric('إجمالي الأجهزة', '${_devices.length}',
                           Icons.devices, AppColors.cyan),
+                      _metric('نقاط البث', '${_sites.length}',
+                          Icons.hub_outlined, AppColors.blue),
+                      _metric('العملاء', '${_clients.length}',
+                          Icons.people_outline, AppColors.green),
                       _metric('المشتريات', '${_purchases.length}',
                           Icons.shopping_bag_outlined, AppColors.green),
                       _metric(
@@ -138,6 +157,34 @@ class _NetworkDashboardScreenState extends State<NetworkDashboardScreen> {
                           Icons.inventory_2_outlined, AppColors.green),
                     ],
                   ),
+                  const SizedBox(height: 12),
+                  Wrap(spacing: 10, runSpacing: 8, children: [
+                    OutlinedButton.icon(
+                      onPressed: selected == null ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => DistributionPointsScreen(networkId: _networkId))).then((_) => _load()),
+                      icon: const Icon(Icons.hub_outlined),
+                      label: const Text('إدارة نقاط الشبكة'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: selected == null ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ClientsScreen(networkId: _networkId))).then((_) => _load()),
+                      icon: const Icon(Icons.people_outline),
+                      label: const Text('إدارة عملاء الشبكة'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: selected == null ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => DevicesScreen(networkId: _networkId))).then((_) => _load()),
+                      icon: const Icon(Icons.devices_outlined),
+                      label: const Text('إدارة أجهزة الشبكة'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: selected == null ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => AlertsScreen(networkId: _networkId))).then((_) => _load()),
+                      icon: const Icon(Icons.notifications_active_outlined),
+                      label: const Text('تنبيهات الشبكة'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: selected == null ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => AuditLogScreen(networkId: _networkId))).then((_) => _load()),
+                      icon: const Icon(Icons.history),
+                      label: const Text('سجل الشبكة'),
+                    ),
+                  ]),
                   const SizedBox(height: 20),
                   const Text('الأجهزة حسب الحالة',
                       style:

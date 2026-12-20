@@ -7,6 +7,7 @@ import '../models/network_model.dart';
 import '../services/db_helper.dart';
 import '../services/device_excel_service.dart';
 import '../services/export_service.dart';
+import '../services/distribution_service.dart';
 import '../utils/app_theme.dart';
 import '../utils/helpers.dart';
 import 'device_details_screen.dart';
@@ -26,7 +27,8 @@ enum _ExportChoice {
 }
 
 class DevicesScreen extends StatefulWidget {
-  const DevicesScreen({super.key});
+  final int? networkId;
+  const DevicesScreen({super.key, this.networkId});
 
   @override
   State<DevicesScreen> createState() => _DevicesScreenState();
@@ -35,7 +37,9 @@ class DevicesScreen extends StatefulWidget {
 class _DevicesScreenState extends State<DevicesScreen> {
   List<Device> _devices = [];
   List<Network> _networks = [];
+  List<Map<String, Object?>> _sites = [];
   int _networkId = 1;
+  int? _siteFilter;
   DeviceStatus? _statusFilter;
   String _query = '';
   final Set<int> _selectedIds = {};
@@ -46,6 +50,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
   @override
   void initState() {
     super.initState();
+    _networkId = widget.networkId ?? 1;
     _load();
   }
 
@@ -56,10 +61,13 @@ class _DevicesScreenState extends State<DevicesScreen> {
       _networkId = networks.first.id!;
     }
     final devices = await DbHelper.instance.getAll(networkId: _networkId);
+    final sites = await DistributionService.instance.getPoints(_networkId);
     if (!mounted) return;
     setState(() {
       _networks = networks;
       _devices = devices;
+      _sites = sites;
+      if (!_sites.any((site) => (site['id'] as num).toInt() == _siteFilter)) _siteFilter = null;
       _loading = false;
     });
   }
@@ -68,6 +76,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
     final query = _query.trim().toLowerCase();
     return _devices.where((device) {
       if (_statusFilter != null && device.status != _statusFilter) return false;
+      if (_siteFilter != null && device.siteId != _siteFilter) return false;
       if (query.isEmpty) return true;
       return device.ipAddress.toLowerCase().contains(query) ||
           device.macAddress.toLowerCase().contains(query) ||
@@ -286,10 +295,23 @@ class _DevicesScreenState extends State<DevicesScreen> {
                         setState(() {
                           _networkId = value;
                           _selectedIds.clear();
+                          _siteFilter = null;
                           _loading = true;
                         });
                         await _load();
                       },
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                    child: DropdownButtonFormField<int?>(
+                      initialValue: _siteFilter,
+                      decoration: fieldDecoration('تصفية حسب نقطة البث / الموقع', icon: Icons.place_outlined),
+                      items: [
+                        const DropdownMenuItem<int?>(value: null, child: Text('كل المواقع')),
+                        ..._sites.map((site) => DropdownMenuItem<int?>(value: (site['id'] as num).toInt(), child: Text('${site['name']}'))),
+                      ],
+                      onChanged: (value) => setState(() => _siteFilter = value),
                     ),
                   ),
                   Padding(

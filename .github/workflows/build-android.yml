@@ -55,7 +55,9 @@ jobs:
           application.set(A('allowBackup'), 'false')
           application.set(A('label'), 'مكاري سوفت لإدارة الشبكة')
           have = {e.get(A('name')) for e in root.findall('uses-permission')}
-          for perm in ('android.permission.CAMERA', 'android.permission.USE_BIOMETRIC'):
+          for perm in ('android.permission.CAMERA', 'android.permission.USE_BIOMETRIC',
+                       'android.permission.ACCESS_COARSE_LOCATION',
+                       'android.permission.ACCESS_FINE_LOCATION'):
               if perm not in have:
                   ET.SubElement(root, 'uses-permission', {A('name'): perm})
           feature = ET.SubElement(root, 'uses-feature',

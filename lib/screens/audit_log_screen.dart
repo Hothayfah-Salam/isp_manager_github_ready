@@ -7,7 +7,8 @@ import '../utils/app_theme.dart';
 import '../utils/helpers.dart';
 
 class AuditLogScreen extends StatefulWidget {
-  const AuditLogScreen({super.key});
+  final int? networkId;
+  const AuditLogScreen({super.key, this.networkId});
   @override
   State<AuditLogScreen> createState() => _AuditLogScreenState();
 }
@@ -24,6 +25,7 @@ class _AuditLogScreenState extends State<AuditLogScreen> {
   @override
   void initState() {
     super.initState();
+    _networkId = widget.networkId ?? 1;
     _init();
   }
 

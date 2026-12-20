@@ -7,7 +7,8 @@ import '../utils/app_theme.dart';
 import '../utils/helpers.dart';
 
 class AlertsScreen extends StatefulWidget {
-  const AlertsScreen({super.key});
+  final int? networkId;
+  const AlertsScreen({super.key, this.networkId});
   @override
   State<AlertsScreen> createState() => _AlertsScreenState();
 }
@@ -20,6 +21,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
   @override
   void initState() {
     super.initState();
+    _networkId = widget.networkId ?? 1;
     _load();
   }
 

@@ -62,7 +62,7 @@ void main() {
       expect(statusText(status), isNotEmpty);
       expect(statusDescription(status), isNotEmpty);
     }
-    expect(DeviceStatus.values.map(statusText).toSet(), hasLength(5));
+    expect(DeviceStatus.values.map(statusText).toSet(), hasLength(6));
   });
 
   test('old records without a status migrate to monitoring', () {

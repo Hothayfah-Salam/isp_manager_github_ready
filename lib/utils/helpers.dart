@@ -16,6 +16,8 @@ String statusText(DeviceStatus status) {
   switch (status) {
     case DeviceStatus.active:
       return 'نشط / شغال';
+    case DeviceStatus.maintenance:
+      return 'تحت الصيانة';
     case DeviceStatus.monitoring:
       return 'تحت المراقبة';
     case DeviceStatus.stopped:
@@ -31,6 +33,8 @@ String statusDescription(DeviceStatus status) {
   switch (status) {
     case DeviceStatus.active:
       return 'يعمل حسب آخر متابعة ميدانية.';
+    case DeviceStatus.maintenance:
+      return 'الجهاز تحت الصيانة ولا يُعد متاحًا حاليًا.';
     case DeviceStatus.monitoring:
       return 'توقف أو حالته غير مؤكدة ويحتاج متابعة.';
     case DeviceStatus.stopped:
@@ -46,6 +50,8 @@ Color statusColor(DeviceStatus status) {
   switch (status) {
     case DeviceStatus.active:
       return AppColors.green;
+    case DeviceStatus.maintenance:
+      return AppColors.orange;
     case DeviceStatus.monitoring:
       return AppColors.cyan;
     case DeviceStatus.stopped:

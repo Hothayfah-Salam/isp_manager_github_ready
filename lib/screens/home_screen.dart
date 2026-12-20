@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../models/device_model.dart';
+import '../models/network_model.dart';
 import '../services/db_helper.dart';
 import '../utils/app_theme.dart';
 import '../utils/helpers.dart';
 import 'device_form_screen.dart';
+import 'clients_screen.dart';
 import 'devices_screen.dart';
 import 'backup_restore_screen.dart';
 import 'alerts_screen.dart';
@@ -27,6 +29,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   List<Device> _devices = [];
+  List<Network> _networks = [];
   bool _loading = true;
 
   @override
@@ -37,9 +40,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _load() async {
     final devices = await DbHelper.instance.getAll();
+    final networks = await DbHelper.instance.getNetworks();
     if (!mounted) return;
     setState(() {
       _devices = devices;
+      _networks = networks;
       _loading = false;
     });
   }
@@ -71,6 +76,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             (constraints.maxWidth - 12 * (columns - 1)) /
                                 columns;
                         final counts = <(String, int, Color, String)>[
+                          ('الشبكات', _networks.length, AppColors.green, 'networks'),
                           (
                             'إجمالي الأجهزة',
                             _devices.length,
@@ -102,13 +108,23 @@ class _HomeScreenState extends State<HomeScreen> {
                         );
                       }),
                       const SizedBox(height: 24),
-                      _ActionCard(
-                        icon: Icons.add_circle_outline,
-                        title: 'إضافة جهاز جديد',
-                        subtitle: 'إدخال بيانات العميل والجهاز والحالة يدويًا',
-                        color: AppColors.blue,
-                        onTap: () => _open(const DeviceFormScreen()),
-                      ),
+                      Row(children: [
+                        Expanded(child: _ActionCard(
+                          icon: Icons.router_outlined,
+                          title: 'إضافة جهاز للشبكة',
+                          subtitle: 'تسجيل جهاز بث أو توزيع',
+                          color: AppColors.blue,
+                          onTap: () => _open(const DeviceFormScreen()),
+                        )),
+                        const SizedBox(width: 12),
+                        Expanded(child: _ActionCard(
+                          icon: Icons.person_add_alt_1,
+                          title: 'إضافة عميل',
+                          subtitle: 'العميل والمنطقة وربط جهاز',
+                          color: AppColors.green,
+                          onTap: () => _open(const ClientsScreen()),
+                        )),
+                      ]),
                       const SizedBox(height: 14),
                       _ActionCard(
                         icon: Icons.list_alt,
@@ -158,6 +174,14 @@ class _HomeScreenState extends State<HomeScreen> {
                         subtitle: 'تقارير حسب الشبكة والفترة بصيغتي Excel وPDF',
                         color: AppColors.green,
                         onTap: () => _open(const ReportsScreen()),
+                      ),
+                      const SizedBox(height: 14),
+                      _ActionCard(
+                        icon: Icons.people_alt_outlined,
+                        title: 'العملاء',
+                        subtitle: 'إدارة العملاء وربطهم بنقاط البث والأجهزة',
+                        color: AppColors.green,
+                        onTap: () => _open(const ClientsScreen()),
                       ),
                       const SizedBox(height: 14),
                       _ActionCard(

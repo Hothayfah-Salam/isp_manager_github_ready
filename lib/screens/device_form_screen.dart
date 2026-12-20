@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../models/device_model.dart';
 import '../models/network_model.dart';
 import '../services/db_helper.dart';
+import '../services/distribution_service.dart';
+import '../services/client_service.dart';
 import '../utils/app_theme.dart';
 import '../utils/helpers.dart';
 import '../utils/validators.dart';
@@ -10,7 +12,11 @@ import '../utils/validators.dart';
 class DeviceFormScreen extends StatefulWidget {
   final Device? device;
   final int? networkId;
-  const DeviceFormScreen({super.key, this.device, this.networkId});
+  final int? siteId;
+  final int? clientId;
+  final String? customerName;
+  final String? phone;
+  const DeviceFormScreen({super.key, this.device, this.networkId, this.siteId, this.clientId, this.customerName, this.phone});
 
   @override
   State<DeviceFormScreen> createState() => _DeviceFormScreenState();
@@ -31,6 +37,12 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
   late DeviceStatus _status;
   late BroadcastType _broadcastType;
   List<Network> _networks = [];
+  List<Map<String, Object?>> _sites = [];
+  List<Map<String, Object?>> _clients = [];
+  int? _siteId;
+  int? _clientId;
+  String _deviceType = 'Router';
+  static const _deviceTypes = ['Router', 'Switch', 'Access Point', 'OLT', 'ONU/ONT', 'Modem', 'Other'];
   int _networkId = 1;
   bool _obscurePassword = true;
   bool _saving = false;
@@ -44,8 +56,8 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
     _ipAddress = TextEditingController(text: device?.ipAddress ?? '');
     _macAddress = TextEditingController(text: device?.macAddress ?? '');
     _vlan = TextEditingController(text: device?.vlanId ?? '');
-    _customer = TextEditingController(text: device?.customerName ?? '');
-    _phone = TextEditingController(text: device?.phone ?? '');
+    _customer = TextEditingController(text: widget.customerName ?? device?.customerName ?? '');
+    _phone = TextEditingController(text: widget.phone ?? device?.phone ?? '');
     _location = TextEditingController(text: device?.location ?? '');
     _model = TextEditingController(text: device?.model ?? '');
     _password = TextEditingController(text: device?.password ?? '');
@@ -54,6 +66,9 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
         DateTime.tryParse(device?.installDate ?? '') ?? DateTime.now();
     _status = device?.status ?? DeviceStatus.monitoring;
     _broadcastType = device?.broadcastType ?? BroadcastType.home;
+    _siteId = device?.siteId ?? widget.siteId;
+    _clientId = device?.clientId ?? widget.clientId;
+    _deviceType = device?.deviceType.isNotEmpty == true ? device!.deviceType : 'Router';
     _networkId = device?.networkId ?? widget.networkId ?? 1;
     _loadNetworks();
   }
@@ -66,6 +81,20 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
       if (!networks.any((network) => network.id == _networkId)) {
         _networkId = networks.isEmpty ? 1 : networks.first.id!;
       }
+    });
+    await _loadSites();
+  }
+
+
+  Future<void> _loadSites() async {
+    final sites = await DistributionService.instance.getPoints(_networkId);
+    final clients = await ClientService.instance.getClients(_networkId);
+    if (!mounted) return;
+    setState(() {
+      _sites = sites;
+      _clients = clients;
+      if (!_sites.any((site) => (site['id'] as num).toInt() == _siteId)) _siteId = null;
+      if (!_clients.any((client) => (client['id'] as num).toInt() == _clientId)) _clientId = null;
     });
   }
 
@@ -114,6 +143,9 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
       final device = Device(
         id: old?.id,
         networkId: _networkId,
+        siteId: _siteId,
+        clientId: _clientId,
+        deviceType: _deviceType,
         ipAddress: normalizeIp(_ipAddress.text) ?? '',
         macAddress: normalizeMac(_macAddress.text) ?? '',
         broadcastType: _broadcastType,
@@ -157,10 +189,25 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
                   child: Text(network.name),
                 ))
             .toList(),
-        onChanged: (value) {
-          if (value != null) setState(() => _networkId = value);
+        onChanged: widget.clientId != null ? null : (value) {
+          if (value != null) { setState(() { _networkId = value; _siteId = null; _clientId = null; }); _loadSites(); }
         },
         validator: (value) => value == null ? 'أضف شبكة أولًا' : null,
+      ),
+      DropdownButtonFormField<int?>(
+        initialValue: _sites.any((site) => (site['id'] as num).toInt() == _siteId) ? _siteId : null,
+        decoration: fieldDecoration('نقطة البث / الموقع (اختياري)', icon: Icons.place_outlined),
+        items: [const DropdownMenuItem<int?>(value: null, child: Text('غير مرتبط بنقطة')), ..._sites.map((site) => DropdownMenuItem<int?>(value: (site['id'] as num).toInt(), child: Text('${site['name']}')))],
+        onChanged: widget.siteId != null ? null : (value) => setState(() { _siteId = value; if (!_clients.any((client) => (client['id'] as num).toInt() == _clientId && (client['siteId'] as num).toInt() == value)) _clientId = null; }),
+      ),
+      DropdownButtonFormField<int?>(
+        initialValue: _clients.any((client) => (client['id'] as num).toInt() == _clientId && (client['siteId'] as num).toInt() == _siteId) ? _clientId : null,
+        decoration: fieldDecoration('العميل (اختياري)', icon: Icons.person_outline),
+        items: [
+          const DropdownMenuItem<int?>(value: null, child: Text('بدون ربط بعميل')),
+          ..._clients.where((client) => _siteId != null && (client['siteId'] as num).toInt() == _siteId).map((client) => DropdownMenuItem<int?>(value: (client['id'] as num).toInt(), child: Text('${client['fullName']}'))),
+        ],
+        onChanged: widget.clientId != null ? null : (value) => setState(() => _clientId = value),
       ),
       TextFormField(
         controller: _ipAddress,
@@ -227,11 +274,16 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
             fieldDecoration('مكان / قطاع التركيب', icon: Icons.location_on),
         validator: (value) => _required(value, 'مكان التركيب'),
       ),
+      DropdownButtonFormField<String>(
+        initialValue: _deviceTypes.contains(_deviceType) ? _deviceType : 'Other',
+        decoration: fieldDecoration('نوع الجهاز', icon: Icons.category),
+        items: _deviceTypes.map((type) => DropdownMenuItem(value: type, child: Text(type))).toList(),
+        onChanged: (value) => setState(() => _deviceType = value ?? 'Other'),
+      ),
       TextFormField(
         controller: _model,
-        decoration: fieldDecoration('نوع / موديل الجهاز',
-            icon: Icons.category, hint: 'أدخل أي موديل تريده'),
-        validator: (value) => _required(value, 'نوع أو موديل الجهاز'),
+        decoration: fieldDecoration('موديل الجهاز', icon: Icons.devices_other, hint: 'مثال: PowerBeam M5'),
+        validator: (value) => _required(value, 'موديل الجهاز'),
       ),
       TextFormField(
         controller: _password,

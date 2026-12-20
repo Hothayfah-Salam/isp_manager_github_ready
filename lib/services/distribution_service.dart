@@ -86,6 +86,18 @@ class DistributionService {
             networkId: networkId)) {
       throw StateError('المنطقة الرئيسية غير موجودة في الشبكة المحددة.');
     }
+    if (id != null && parentId != null) {
+      var cursor = parentId;
+      final visited = <int>{};
+      while (true) {
+        if (cursor == id) throw StateError('لا يمكن ربط المنطقة بنفسها أو بأحد فروعها.');
+        if (!visited.add(cursor)) throw StateError('شجرة المناطق الحالية تحتوي حلقة.');
+        final rows = await db.query('distribution_areas', columns: ['parentId'], where: 'id = ? AND networkId = ?', whereArgs: [cursor, networkId], limit: 1);
+        final next = rows.isEmpty ? null : (rows.first['parentId'] as num?)?.toInt();
+        if (next == null) break;
+        cursor = next;
+      }
+    }
     final values = await _encrypt({
       'networkId': networkId,
       'parentId': parentId,
@@ -121,7 +133,10 @@ class DistributionService {
         where: 'networkId = ?', whereArgs: [networkId], orderBy: 'id DESC');
     final result = <Map<String, Object?>>[];
     for (final row in rows) {
-      result.add(await _decrypt(row, const ['name', 'location', 'notes']));
+      result.add(await _decrypt(row, const [
+        'name', 'location', 'notes', 'powerSourceNotes', 'internetSourceNotes',
+        'ownerName', 'ownerPhone', 'powerSourceNote', 'netSourceNote'
+      ]));
     }
     return result;
   }
@@ -134,14 +149,60 @@ class DistributionService {
       required String name,
       required String placeType,
       required String location,
-      required String notes}) async {
+      required String notes,
+      String regionCode = '',
+      int? powerSourceAreaId,
+      String powerSourceNotes = '',
+      int? internetSourceAreaId,
+      String internetSourceNotes = '',
+      String siteCode = '',
+      String ownerName = '',
+      String ownerPhone = '',
+      double? latitude,
+      double? longitude,
+      String powerSourceType = '',
+      String powerSourceNote = '',
+      String netSourceType = '',
+      int? netSourceSiteId,
+      String netSourceNote = '',
+      String status = 'active'}) async {
     final db = await _db;
-    if (areaId != null &&
-        !await _exists(db, 'distribution_areas', areaId,
-            networkId: networkId)) {
-      throw StateError('المنطقة المختارة غير موجودة.');
+    for (final sourceId in [areaId, powerSourceAreaId, internetSourceAreaId]) {
+      if (sourceId != null &&
+          !await _exists(db, 'distribution_areas', sourceId,
+              networkId: networkId)) {
+        throw StateError('المنطقة المختارة غير موجودة في الشبكة المحددة.');
+      }
+    }
+    if (latitude != null && (latitude < -90 || latitude > 90)) {
+      throw ArgumentError('خط العرض يجب أن يكون بين -90 و90.');
+    }
+    if (longitude != null && (longitude < -180 || longitude > 180)) {
+      throw ArgumentError('خط الطول يجب أن يكون بين -180 و180.');
+    }
+    if (netSourceSiteId != null) {
+      if (!await _exists(db, 'distribution_points', netSourceSiteId, networkId: networkId)) {
+        throw StateError('نقطة الربط الخلفي لا تتبع الشبكة المحددة.');
+      }
+      var cursor = netSourceSiteId;
+      final visited = <int>{};
+      while (true) {
+        if (id != null && cursor == id) throw StateError('لا يمكن أن يؤدي ربط مصدر الإنترنت إلى حلقة بين نقاط البث.');
+        if (!visited.add(cursor)) throw StateError('سلسلة مصادر الإنترنت تحتوي حلقة غير صالحة.');
+        final rows = await db.query('distribution_points', columns: ['netSourceSiteId'], where: 'id = ? AND networkId = ?', whereArgs: [cursor, networkId], limit: 1);
+        final next = rows.isEmpty ? null : (rows.first['netSourceSiteId'] as num?)?.toInt();
+        if (next == null) break;
+        cursor = next;
+      }
     }
     if (name.trim().isEmpty) throw ArgumentError('اسم نقطة التوزيع مطلوب.');
+    final cleanSiteCode = (siteCode.trim().isEmpty ? pointNumber.trim() : siteCode.trim()).toUpperCase();
+    if (cleanSiteCode.isNotEmpty) {
+      final duplicates = await db.query('distribution_points', columns: ['id'],
+          where: 'networkId = ? AND upper(siteCode) = ?${id == null ? '' : ' AND id != ?'}',
+          whereArgs: [networkId, cleanSiteCode, if (id != null) id], limit: 1);
+      if (duplicates.isNotEmpty) throw StateError('رمز نقطة البث مستخدم مسبقًا في هذه الشبكة.');
+    }
     final values = await _encrypt({
       'networkId': networkId,
       'areaId': areaId,
@@ -149,11 +210,33 @@ class DistributionService {
       'name': name.trim(),
       'placeType': placeType,
       'location': location.trim(),
-      'notes': notes.trim()
+      'notes': notes.trim(),
+      'regionCode': regionCode.trim(),
+      'powerSourceAreaId': powerSourceAreaId,
+      'powerSourceNotes': powerSourceNotes.trim(),
+      'internetSourceAreaId': internetSourceAreaId,
+      'internetSourceNotes': internetSourceNotes.trim(),
+      'siteCode': cleanSiteCode,
+      'ownerName': ownerName.trim(),
+      'ownerPhone': ownerPhone.trim(),
+      'latitude': latitude,
+      'longitude': longitude,
+      'powerSourceType': powerSourceType,
+      'powerSourceNote': powerSourceNote.trim(),
+      'netSourceType': netSourceType,
+      'netSourceSiteId': netSourceSiteId,
+      'netSourceNote': netSourceNote.trim(),
+      'status': status,
     }, const [
       'name',
       'location',
-      'notes'
+      'notes',
+      'powerSourceNotes',
+      'internetSourceNotes',
+      'ownerName',
+      'ownerPhone',
+      'powerSourceNote',
+      'netSourceNote'
     ]);
     if (id == null) {
       return db.transaction((txn) async {
@@ -175,6 +258,20 @@ class DistributionService {
   Future<void> deletePoint(int id, int networkId) async {
     final db = await _db;
     await db.transaction((txn) async {
+      final clients = await txn.rawQuery(
+          'SELECT COUNT(*) AS count FROM clients WHERE siteId = ? AND networkId = ?',
+          [id, networkId]);
+      final devices = await txn.rawQuery(
+          'SELECT COUNT(*) AS count FROM devices WHERE siteId = ? AND networkId = ?',
+          [id, networkId]);
+      final backhaul = await txn.rawQuery(
+          'SELECT COUNT(*) AS count FROM distribution_points WHERE netSourceSiteId = ? AND networkId = ?',
+          [id, networkId]);
+      if (((clients.first['count'] as num?)?.toInt() ?? 0) > 0 ||
+          ((devices.first['count'] as num?)?.toInt() ?? 0) > 0 ||
+          ((backhaul.first['count'] as num?)?.toInt() ?? 0) > 0) {
+        throw StateError('لا يمكن حذف الموقع قبل نقل العملاء والأجهزة وفك نقاط الربط الخلفي التابعة له.');
+      }
       final name = await _pointName(txn, id);
       final assets = await txn.query('point_assets',
           columns: ['id'],
@@ -218,6 +315,7 @@ class DistributionService {
       required String model,
       required double quantity,
       required String notes,
+      String conditionStatus = 'good',
       int? purchaseId}) async {
     final db = await _db;
     if (!await _exists(db, 'distribution_points', pointId,
@@ -237,6 +335,7 @@ class DistributionService {
       'model': model.trim(),
       'quantity': quantity,
       'notes': notes.trim(),
+      'conditionStatus': conditionStatus,
       'purchaseId': purchaseId,
     }, const [
       'name',
