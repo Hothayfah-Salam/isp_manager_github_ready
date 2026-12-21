@@ -37,7 +37,7 @@ class _V2DevicesScreenState extends State<V2DevicesScreen> {
     await Clipboard.setData(ClipboardData(text: normalized));
     _clipboardTimer?.cancel();
     _clipboardTimer = Timer(const Duration(seconds: 30), () async {
-      final current = await Clipboard.getData(Clipboard.textPlain);
+      final current = await Clipboard.getData(Clipboard.kTextPlain);
       if (current?.text == normalized) {
         await Clipboard.setData(const ClipboardData(text: ''));
       }
@@ -76,7 +76,12 @@ class _V2DevicesScreenState extends State<V2DevicesScreen> {
               children: [
                 const Icon(Icons.hub, color: Colors.white70, size: 18),
                 const SizedBox(width: 8),
-                Expanded(child: Text('الشبكة: ${widget.activeNetwork.name}', style: const TextStyle(color: Colors.white))),
+                Expanded(
+                  child: Text(
+                    'الشبكة: ${widget.activeNetwork.name}',
+                    style: const TextStyle(color: Colors.white),
+                  ),
+                ),
                 TextButton(onPressed: widget.onSwitchNetwork, child: const Text('تبديل')),
               ],
             ),
@@ -95,10 +100,26 @@ class _V2DevicesScreenState extends State<V2DevicesScreen> {
           Wrap(
             spacing: 6,
             children: [
-              ChoiceChip(label: Text('الكل (${widget.devices.length})'), selected: _statusFilter == 'all', onSelected: (_) => setState(() => _statusFilter = 'all')),
-              ChoiceChip(label: const Text('يعمل'), selected: _statusFilter == 'active', onSelected: (_) => setState(() => _statusFilter = 'active')),
-              ChoiceChip(label: const Text('صيانة'), selected: _statusFilter == 'maintenance', onSelected: (_) => setState(() => _statusFilter = 'maintenance')),
-              ChoiceChip(label: const Text('متوقف'), selected: _statusFilter == 'stopped', onSelected: (_) => setState(() => _statusFilter = 'stopped')),
+              ChoiceChip(
+                label: Text('الكل (${widget.devices.length})'),
+                selected: _statusFilter == 'all',
+                onSelected: (_) => setState(() => _statusFilter = 'all'),
+              ),
+              ChoiceChip(
+                label: const Text('يعمل'),
+                selected: _statusFilter == 'active',
+                onSelected: (_) => setState(() => _statusFilter = 'active'),
+              ),
+              ChoiceChip(
+                label: const Text('صيانة'),
+                selected: _statusFilter == 'maintenance',
+                onSelected: (_) => setState(() => _statusFilter = 'maintenance'),
+              ),
+              ChoiceChip(
+                label: const Text('متوقف'),
+                selected: _statusFilter == 'stopped',
+                onSelected: (_) => setState(() => _statusFilter = 'stopped'),
+              ),
             ],
           ),
           Expanded(
@@ -110,7 +131,9 @@ class _V2DevicesScreenState extends State<V2DevicesScreen> {
                   margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   child: ListTile(
                     title: Text('${d.deviceType} • ${d.macAddress}'),
-                    subtitle: Text('VLAN: ${d.vlanId ?? '-'} | IP: ${d.ipAddress ?? '-'} | الحالة: ${d.status}'),
+                    subtitle: Text(
+                      'VLAN: ${d.vlanId ?? '-'} | IP: ${d.ipAddress ?? '-'} | الحالة: ${d.status}',
+                    ),
                     trailing: IconButton(
                       icon: const Icon(Icons.copy),
                       onPressed: () => _copyMacSecurely(d.macAddress),
@@ -143,7 +166,11 @@ class _V2DevicesScreenState extends State<V2DevicesScreen> {
               children: [
                 TextField(controller: typeCtrl, decoration: const InputDecoration(labelText: 'نوع وموديل الجهاز *')),
                 TextField(controller: macCtrl, decoration: const InputDecoration(labelText: 'MAC Address *')),
-                TextField(controller: vlanCtrl, decoration: const InputDecoration(labelText: 'VLAN ID (1-4094) *'), keyboardType: TextInputType.number),
+                TextField(
+                  controller: vlanCtrl,
+                  decoration: const InputDecoration(labelText: 'VLAN ID (1-4094) *'),
+                  keyboardType: TextInputType.number,
+                ),
                 TextField(controller: ipCtrl, decoration: const InputDecoration(labelText: 'عنوان IP (اختياري)')),
                 DropdownButton<String>(
                   value: status,
@@ -169,7 +196,9 @@ class _V2DevicesScreenState extends State<V2DevicesScreen> {
     final vlan = int.tryParse(vlanCtrl.text.trim());
     if (!V2Device.isValidVlan(vlan)) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('رقم الفيلان يجب أن يكون بين 1 و 4094')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('رقم الفيلان يجب أن يكون بين 1 و 4094')),
+      );
       return;
     }
     await widget.onSaveDevice(
