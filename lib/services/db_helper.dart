@@ -38,7 +38,7 @@ class DbHelper {
     'macAddress',
     'broadcastType',
     'statusChangedAt',
-    'deviceType',
+    'equipmentType',
     'deviceName',
   ];
   static Database? _db;
@@ -529,7 +529,8 @@ class DbHelper {
   /// v13: device type/name for network equipment, client area and device
   /// links, and the "previous distribution area" sources of a point.
   Future<void> migrateV13(DatabaseExecutor db) async {
-    await _addColumnIfMissing(db, _table, 'deviceType', "TEXT NOT NULL DEFAULT ''");
+    await _addColumnIfMissing(
+        db, _table, 'equipmentType', "TEXT NOT NULL DEFAULT ''");
     await _addColumnIfMissing(db, _table, 'deviceName', "TEXT NOT NULL DEFAULT ''");
     await _addColumnIfMissing(db, 'clients', 'areaId', 'INTEGER');
     await _addColumnIfMissing(db, 'clients', 'deviceId', 'INTEGER');

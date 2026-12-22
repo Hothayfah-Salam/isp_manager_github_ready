@@ -133,7 +133,7 @@ class Device {
         'statusChangedAt': statusChangedAt,
         'pointId': pointId,
         'clientId': clientId,
-        'deviceType': deviceType,
+        'equipmentType': deviceType,
         'deviceName': deviceName,
       };
 
@@ -170,7 +170,7 @@ class Device {
       statusChangedAt: (map['statusChangedAt'] ?? '').toString(),
       pointId: (map['pointId'] as num?)?.toInt(),
       clientId: (map['clientId'] as num?)?.toInt(),
-      deviceType: (map['deviceType'] ?? '').toString(),
+      deviceType: (map['equipmentType'] ?? '').toString(),
       deviceName: (map['deviceName'] ?? '').toString(),
     );
   }

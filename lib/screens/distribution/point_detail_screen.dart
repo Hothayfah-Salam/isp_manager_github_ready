@@ -48,15 +48,15 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
         .getPointMaterials(networkId: widget.networkId, pointId: _pointId);
     final counters = await service.getPointCounters(_pointId, widget.networkId);
     final areas = await service.getAreas(widget.networkId);
-    final clientDeviceIds = clients.map((c) => c.deviceId).toSet();
-    final devices = (await DbHelper.instance.getAll(networkId: widget.networkId))
-        .where((d) => clientDeviceIds.contains(d.id))
-        .toList();
     final pointArea = (fresh ?? _point)['areaId'] as int?;
     final clients = pointArea == null
         ? <Client>[]
         : await ClientsService.instance
             .getClientsInArea(widget.networkId, pointArea);
+    final clientDeviceIds = clients.map((c) => c.deviceId).toSet();
+    final devices = (await DbHelper.instance.getAll(networkId: widget.networkId))
+        .where((d) => clientDeviceIds.contains(d.id))
+        .toList();
     if (!mounted) return;
     final area = areas.where((a) => a['id'] == (fresh ?? _point)['areaId']).firstOrNull;
     final parent = areas.where((a) => a['id'] == area?['parentId']).firstOrNull;
