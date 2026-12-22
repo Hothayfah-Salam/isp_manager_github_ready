@@ -99,7 +99,30 @@ class ClientsService {
           limit: 1);
       if (area.isEmpty) throw StateError('المنطقة غير موجودة في هذه الشبكة.');
     }
-    final deviceId = client.deviceId;
+    // Older records may have the relationship stored only on devices.clientId
+    // (before clients.deviceId was introduced). When editing such a client,
+    // a missing deviceId means "keep the existing relationship", not detach
+    // it. Once clients.deviceId is populated, passing null remains the
+    // explicit way to detach the device.
+    Client? previous;
+    if (client.id != null) {
+      final rows = await db.query('clients',
+          where: 'id = ? AND networkId = ?',
+          whereArgs: [client.id, client.networkId],
+          limit: 1);
+      if (rows.isNotEmpty) previous = await _decrypt(rows.first);
+    }
+    var deviceId = client.deviceId;
+    if (client.id != null &&
+        deviceId == null &&
+        previous?.deviceId == null) {
+      final linked = await db.query('devices',
+          columns: ['id'],
+          where: 'clientId = ? AND networkId = ?',
+          whereArgs: [client.id, client.networkId],
+          limit: 1);
+      if (linked.isNotEmpty) deviceId = (linked.first['id'] as num).toInt();
+    }
     if (deviceId != null) {
       final device = await DbHelper.instance.getById(deviceId);
       if (device == null || device.networkId != client.networkId) {
