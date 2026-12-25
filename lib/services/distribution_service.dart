@@ -636,7 +636,9 @@ class DistributionService {
     final db = await _db;
     final id = await db.transaction((txn) async {
       // Linked device/client must belong to the point's network and area
-      // scope: the point itself, or an area at/above the point's area.
+      // scope: the point itself, or an area at/above the point's area. A
+      // missing area on either side is unconstrained (legacy rows may have
+      // no area assigned yet); the scope only bites when both are set.
       if (port.deviceId != null || port.clientId != null) {
         final pointRows = await txn.query(
           'points',
@@ -663,7 +665,9 @@ class DistributionService {
           }
         }
         bool inScope(int? areaId) =>
-            areaId != null && allowedAreas.contains(areaId);
+            areaId == null ||
+            pointAreaId == null ||
+            allowedAreas.contains(areaId);
         if (port.deviceId != null) {
           final rows = await txn.query(
             'devices',
@@ -690,7 +694,9 @@ class DistributionService {
             );
             ok = cRows.isNotEmpty && inScope(asInt(cRows.first['areaId']));
           }
-          if (!ok) {
+          // A device with no point and no client has no area to compare, so
+          // it cannot be out of scope.
+          if (!ok && (devPointId != null || devClientId != null)) {
             throw StateError('الجهاز المرتبط خارج نطاق منطقة هذه النقطة.');
           }
           if (port.clientId != null &&
