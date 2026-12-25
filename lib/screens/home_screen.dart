@@ -81,9 +81,26 @@ class _NetworkCard extends StatelessWidget {
   final Network network;
   const _NetworkCard({required this.network});
 
+  static Color colorOf(String hex) {
+    try {
+      final cleaned = hex.trim().replaceFirst('#', '');
+      if (cleaned.length == 6) {
+        return Color(int.parse('FF$cleaned', radix: 16));
+      }
+    } catch (_) {}
+    return AppColors.cyan;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final subtitle = [network.owner, network.location]
+    final accent = colorOf(network.colorHex);
+    final subtitle = [
+      if (network.code.trim().isNotEmpty) network.code.trim().toUpperCase(),
+      network.owner,
+      if (network.area.trim().isNotEmpty) network.area,
+      network.location,
+      if (network.phone.trim().isNotEmpty) network.phone,
+    ]
         .where((e) => e.trim().isNotEmpty)
         .join(' • ');
     return AppCard(
@@ -95,10 +112,10 @@ class _NetworkCard extends StatelessWidget {
             width: 48,
             height: 48,
             decoration: BoxDecoration(
-              color: AppColors.blue.withValues(alpha: 0.15),
+              color: accent.withValues(alpha: 0.15),
               borderRadius: BorderRadius.circular(14),
             ),
-            child: const Icon(Icons.hub_outlined, color: AppColors.cyan),
+            child: Icon(Icons.hub_outlined, color: accent),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -106,10 +123,17 @@ class _NetworkCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(network.name,
-                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis),
+                Row(children: [
+                  Expanded(
+                    child: Text(network.name,
+                        style: const TextStyle(
+                            fontSize: 17, fontWeight: FontWeight.bold),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
+                  ),
+                  if (!network.isActive)
+                    const StatusBadge(text: 'موقوفة', color: AppColors.red),
+                ]),
                 if (subtitle.isNotEmpty)
                   Text(subtitle,
                       style: const TextStyle(color: AppColors.muted, fontSize: 13),
@@ -178,10 +202,21 @@ class _NetworkCard extends StatelessWidget {
 Future<void> showNetworkForm(BuildContext context, {Network? network}) async {
   final nameController = TextEditingController(text: network?.name ?? '');
   final ownerController = TextEditingController(text: network?.owner ?? '');
+  final codeController = TextEditingController(text: network?.code ?? '');
+  final phoneController = TextEditingController(text: network?.phone ?? '');
+  final areaController = TextEditingController(text: network?.area ?? '');
   final locationController = TextEditingController(text: network?.location ?? '');
   final notesController = TextEditingController(text: network?.notes ?? '');
   final formKey = GlobalKey<FormState>();
   bool saving = false;
+  var selectedColor = network?.colorHex.trim().isNotEmpty == true
+      ? network!.colorHex.trim()
+      : '#0d9488';
+  var isActive = network?.isActive ?? true;
+  const palette = <String>[
+    '#0d9488', '#2563eb', '#16a34a', '#d97706',
+    '#dc2626', '#7c3aed', '#0891b2', '#db2777',
+  ];
 
   await showDialog<void>(
     context: context,
@@ -205,9 +240,77 @@ Future<void> showNetworkForm(BuildContext context, {Network? network}) async {
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
+                    controller: codeController,
+                    textDirection: TextDirection.ltr,
+                    textCapitalization: TextCapitalization.characters,
+                    textInputAction: TextInputAction.next,
+                    decoration: fieldDecoration('رمز الشبكة (3-4 أحرف)', icon: Icons.tag, hint: 'MKR'),
+                    validator: (v) {
+                      final code = (v ?? '').trim().toUpperCase();
+                      if (code.isEmpty) return null;
+                      if (!RegExp(r'^[A-Z]{3,4}$').hasMatch(code)) {
+                        return 'رمز الشبكة يجب أن يكون 3 أو 4 أحرف إنجليزية.';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Text('لون الشبكة',
+                        style: TextStyle(color: AppColors.muted, fontSize: 12)),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    for (final hex in palette)
+                      InkWell(
+                        borderRadius: BorderRadius.circular(20),
+                        onTap: () => setState(() => selectedColor = hex),
+                        child: Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: _NetworkCard.colorOf(hex),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: selectedColor.toLowerCase() == hex
+                                  ? Colors.white
+                                  : Colors.transparent,
+                              width: 3,
+                            ),
+                          ),
+                          child: selectedColor.toLowerCase() == hex
+                              ? const Icon(Icons.check, color: Colors.white, size: 18)
+                              : null,
+                        ),
+                      ),
+                  ]),
+                  const SizedBox(height: 12),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: isActive,
+                    onChanged: (v) => setState(() => isActive = v),
+                    title: const Text('الشبكة نشطة'),
+                    subtitle: const Text('الشبكات الموقوفة تبقى محفوظة ولا تُستخدم عادةً'),
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
                     controller: ownerController,
                     textInputAction: TextInputAction.next,
                     decoration: fieldDecoration('صاحب الشبكة', icon: Icons.person_outline),
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: phoneController,
+                    keyboardType: TextInputType.phone,
+                    textInputAction: TextInputAction.next,
+                    decoration: fieldDecoration('هاتف صاحب الشبكة', icon: Icons.phone_outlined),
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: areaController,
+                    textInputAction: TextInputAction.next,
+                    decoration: fieldDecoration('المنطقة / الحي', icon: Icons.map_outlined),
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
@@ -238,14 +341,24 @@ Future<void> showNetworkForm(BuildContext context, {Network? network}) async {
                       if (network == null) {
                         await NetworkService.instance.create(
                           name: nameController.text,
+                          code: codeController.text,
+                          colorHex: selectedColor,
+                          isActive: isActive,
                           owner: ownerController.text,
+                          phone: phoneController.text,
+                          area: areaController.text,
                           location: locationController.text,
                           notes: notesController.text,
                         );
                       } else {
                         await NetworkService.instance.update(network.copyWith(
                           name: nameController.text,
+                          code: codeController.text,
+                          colorHex: selectedColor,
+                          isActive: isActive,
                           owner: ownerController.text,
+                          phone: phoneController.text,
+                          area: areaController.text,
                           location: locationController.text,
                           notes: notesController.text,
                         ));

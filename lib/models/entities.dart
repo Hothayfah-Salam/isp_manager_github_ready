@@ -40,7 +40,12 @@ class Network {
   final int? id;
   final String uuid;
   final String name;
+  final String code;
+  final String colorHex;
+  final bool isActive;
   final String owner;
+  final String phone;
+  final String area;
   final String location;
   final String notes;
   final String createdAt;
@@ -51,7 +56,12 @@ class Network {
     this.id,
     required this.uuid,
     required this.name,
+    this.code = '',
+    this.colorHex = '#0d9488',
+    this.isActive = true,
     this.owner = '',
+    this.phone = '',
+    this.area = '',
     this.location = '',
     this.notes = '',
     this.createdAt = '',
@@ -62,7 +72,12 @@ class Network {
   Network copyWith({
     int? id,
     String? name,
+    String? code,
+    String? colorHex,
+    bool? isActive,
     String? owner,
+    String? phone,
+    String? area,
     String? location,
     String? notes,
   }) =>
@@ -70,7 +85,12 @@ class Network {
         id: id ?? this.id,
         uuid: uuid,
         name: name ?? this.name,
+        code: code ?? this.code,
+        colorHex: colorHex ?? this.colorHex,
+        isActive: isActive ?? this.isActive,
         owner: owner ?? this.owner,
+        phone: phone ?? this.phone,
+        area: area ?? this.area,
         location: location ?? this.location,
         notes: notes ?? this.notes,
         createdAt: createdAt,
@@ -82,7 +102,12 @@ class Network {
         id: asInt(m['id']),
         uuid: (m['uuid'] ?? newUuid()).toString(),
         name: (m['name'] ?? '').toString(),
+        code: (m['code'] ?? '').toString().trim().toUpperCase(),
+        colorHex: (m['colorHex'] ?? '#0d9488').toString(),
+        isActive: m['isActive'] == null ? true : asBool(m['isActive']),
         owner: (m['owner'] ?? '').toString(),
+        phone: (m['phone'] ?? '').toString(),
+        area: (m['area'] ?? '').toString(),
         location: (m['location'] ?? '').toString(),
         notes: (m['notes'] ?? '').toString(),
         createdAt: (m['createdAt'] ?? '').toString(),
@@ -93,7 +118,12 @@ class Network {
   Map<String, Object?> toMap() => {
         'uuid': uuid,
         'name': name.trim(),
+        'code': code.trim().toUpperCase(),
+        'colorHex': colorHex.trim().isEmpty ? '#0d9488' : colorHex.trim(),
+        'isActive': isActive ? 1 : 0,
         'owner': owner.trim(),
+        'phone': phone.trim(),
+        'area': area.trim(),
         'location': location.trim(),
         'notes': notes.trim(),
         'createdAt': createdAt.isEmpty ? nowIso() : createdAt,
@@ -172,14 +202,62 @@ enum PlaceType {
       values.firstWhere((e) => e.db == value, orElse: () => PlaceType.other);
 }
 
+enum PointStatus {
+  active('active', 'تعمل'),
+  maintenance('maintenance', 'صيانة'),
+  down('down', 'متوقفة');
+
+  final String db;
+  final String label;
+  const PointStatus(this.db, this.label);
+
+  static PointStatus parse(String? value) =>
+      values.firstWhere((e) => e.db == value, orElse: () => PointStatus.active);
+}
+
+/// Power source options offered for a point (merged from the reference build).
+const List<String> powerSourceTypes = [
+  'طاقة شمسية',
+  'كهرباء عامة',
+  'بطارية',
+  'مولد',
+  'اشتراك',
+  previousAreaType,
+];
+
+/// Internet (backhaul) source options offered for a point.
+const List<String> netSourceTypes = [
+  'لاسلكي',
+  'كابل شبكة',
+  'فايبر',
+  'راوتر رئيسي',
+  previousAreaType,
+];
+
+/// Source option meaning "fed from an earlier distribution area".
+const String previousAreaType = 'نقطة توزيع سابقة';
+
 class Point {
   final int? id;
   final String uuid;
   final int networkId;
   final int? areaId;
+  final String pointNumber;
   final String name;
   final PlaceType placeType;
   final String location;
+  final PointStatus status;
+  final String ownerName;
+  final String ownerPhone;
+  final String powerSourceType;
+  final String powerSourceNote;
+  final String netSourceType;
+  final String netSourceNote;
+  final int? netSourcePointId;
+  final int? powerSourceAreaId;
+  final int? netSourceAreaId;
+  final String latitude;
+  final String longitude;
   final String notes;
 
   const Point({
@@ -187,20 +265,51 @@ class Point {
     required this.uuid,
     required this.networkId,
     this.areaId,
+    this.pointNumber = '',
     required this.name,
     this.placeType = PlaceType.other,
     this.location = '',
+    this.status = PointStatus.active,
+    this.ownerName = '',
+    this.ownerPhone = '',
+    this.powerSourceType = '',
+    this.powerSourceNote = '',
+    this.netSourceType = '',
+    this.netSourceNote = '',
+    this.netSourcePointId,
+    this.powerSourceAreaId,
+    this.netSourceAreaId,
+    this.latitude = '',
+    this.longitude = '',
     this.notes = '',
   });
+
+  bool get hasGps => latitude.trim().isNotEmpty && longitude.trim().isNotEmpty;
+
+  String get displayNumber =>
+      pointNumber.trim().isNotEmpty ? pointNumber.trim() : name;
 
   factory Point.fromMap(Map<String, Object?> m) => Point(
         id: asInt(m['id']),
         uuid: (m['uuid'] ?? newUuid()).toString(),
         networkId: asIntOr(m['networkId'], 1),
         areaId: asInt(m['areaId']),
+        pointNumber: (m['pointNumber'] ?? '').toString(),
         name: (m['name'] ?? '').toString(),
         placeType: PlaceType.parse(m['placeType']?.toString()),
         location: (m['location'] ?? '').toString(),
+        status: PointStatus.parse(m['status']?.toString()),
+        ownerName: (m['ownerName'] ?? '').toString(),
+        ownerPhone: (m['ownerPhone'] ?? '').toString(),
+        powerSourceType: (m['powerSourceType'] ?? '').toString(),
+        powerSourceNote: (m['powerSourceNote'] ?? '').toString(),
+        netSourceType: (m['netSourceType'] ?? '').toString(),
+        netSourceNote: (m['netSourceNote'] ?? '').toString(),
+        netSourcePointId: asInt(m['netSourcePointId']),
+        powerSourceAreaId: asInt(m['powerSourceAreaId']),
+        netSourceAreaId: asInt(m['netSourceAreaId']),
+        latitude: (m['latitude'] ?? '').toString(),
+        longitude: (m['longitude'] ?? '').toString(),
         notes: (m['notes'] ?? '').toString(),
       );
 
@@ -208,9 +317,22 @@ class Point {
         'uuid': uuid,
         'networkId': networkId,
         'areaId': areaId,
+        'pointNumber': pointNumber.trim(),
         'name': name.trim(),
         'placeType': placeType.db,
         'location': location.trim(),
+        'status': status.db,
+        'ownerName': ownerName.trim(),
+        'ownerPhone': ownerPhone.trim(),
+        'powerSourceType': powerSourceType.trim(),
+        'powerSourceNote': powerSourceNote.trim(),
+        'netSourceType': netSourceType.trim(),
+        'netSourceNote': netSourceNote.trim(),
+        'netSourcePointId': netSourcePointId,
+        'powerSourceAreaId': powerSourceAreaId,
+        'netSourceAreaId': netSourceAreaId,
+        'latitude': latitude.trim(),
+        'longitude': longitude.trim(),
         'notes': notes.trim(),
         'updatedAt': nowIso(),
       };
@@ -232,6 +354,19 @@ enum AssetType {
       values.firstWhere((e) => e.db == value, orElse: () => AssetType.other);
 }
 
+enum AssetCondition {
+  good('good', 'جيد'),
+  replace('replace', 'يحتاج استبدال'),
+  borrowed('borrowed', 'مستعار');
+
+  final String db;
+  final String label;
+  const AssetCondition(this.db, this.label);
+
+  static AssetCondition parse(String? value) =>
+      values.firstWhere((e) => e.db == value, orElse: () => AssetCondition.good);
+}
+
 /// Equipment installed at a point. When [purchaseId] is set the asset consumes
 /// stock from that purchase and every quantity change is written as a stock
 /// movement, so point equipment and inventory always reconcile.
@@ -246,6 +381,7 @@ class PointAsset {
   final String model;
   final double quantity;
   final bool isManual;
+  final AssetCondition conditionStatus;
   final String notes;
 
   const PointAsset({
@@ -259,6 +395,7 @@ class PointAsset {
     this.model = '',
     this.quantity = 1,
     this.isManual = false,
+    this.conditionStatus = AssetCondition.good,
     this.notes = '',
   });
 
@@ -273,6 +410,7 @@ class PointAsset {
         model: (m['model'] ?? '').toString(),
         quantity: asDouble(m['quantity']),
         isManual: asBool(m['isManual']),
+        conditionStatus: AssetCondition.parse(m['conditionStatus']?.toString()),
         notes: (m['notes'] ?? '').toString(),
       );
 
@@ -286,6 +424,7 @@ class PointAsset {
         'model': model.trim(),
         'quantity': quantity,
         'isManual': isManual ? 1 : 0,
+        'conditionStatus': conditionStatus.db,
         'notes': notes.trim(),
         'updatedAt': nowIso(),
       };
@@ -300,6 +439,8 @@ class SwitchPort {
   final int portNumber;
   final bool isUplink;
   final int? deviceId;
+  final String customerName;
+  final String modemReference;
   final String notes;
 
   const SwitchPort({
@@ -311,8 +452,14 @@ class SwitchPort {
     required this.portNumber,
     this.isUplink = false,
     this.deviceId,
+    this.customerName = '',
+    this.modemReference = '',
     this.notes = '',
   });
+
+  /// A port counts as occupied when it carries a device, a customer name or
+  /// a modem reference (uplinks are infrastructure, not customer ports).
+  bool get isOccupied => deviceId != null || customerName.trim().isNotEmpty;
 
   factory SwitchPort.fromMap(Map<String, Object?> m) => SwitchPort(
         id: asInt(m['id']),
@@ -323,6 +470,8 @@ class SwitchPort {
         portNumber: asIntOr(m['portNumber'], 0),
         isUplink: asBool(m['isUplink']),
         deviceId: asInt(m['deviceId']),
+        customerName: (m['customerName'] ?? '').toString(),
+        modemReference: (m['modemReference'] ?? '').toString(),
         notes: (m['notes'] ?? '').toString(),
       );
 
@@ -334,6 +483,140 @@ class SwitchPort {
         'portNumber': portNumber,
         'isUplink': isUplink ? 1 : 0,
         'deviceId': deviceId,
+        'customerName': customerName.trim(),
+        'modemReference': modemReference.trim(),
+        'notes': notes.trim(),
+        'updatedAt': nowIso(),
+      };
+}
+
+/// Links a broadcast device to the switch port (asset) feeding it at a point.
+class SwitchBroadcastLink {
+  final int? id;
+  final String uuid;
+  final int networkId;
+  final int pointId;
+  final int switchAssetId;
+  final int deviceId;
+  final String notes;
+
+  const SwitchBroadcastLink({
+    this.id,
+    required this.uuid,
+    required this.networkId,
+    required this.pointId,
+    required this.switchAssetId,
+    required this.deviceId,
+    this.notes = '',
+  });
+
+  factory SwitchBroadcastLink.fromMap(Map<String, Object?> m) =>
+      SwitchBroadcastLink(
+        id: asInt(m['id']),
+        uuid: (m['uuid'] ?? newUuid()).toString(),
+        networkId: asIntOr(m['networkId'], 1),
+        pointId: asIntOr(m['pointId'], 0),
+        switchAssetId: asIntOr(m['switchAssetId'], 0),
+        deviceId: asIntOr(m['deviceId'], 0),
+        notes: (m['notes'] ?? '').toString(),
+      );
+
+  Map<String, Object?> toMap() => {
+        'uuid': uuid,
+        'networkId': networkId,
+        'pointId': pointId,
+        'switchAssetId': switchAssetId,
+        'deviceId': deviceId,
+        'notes': notes.trim(),
+        'updatedAt': nowIso(),
+      };
+}
+
+enum ReadyStatus {
+  ready('ready', 'جاهز'),
+  installed('installed', 'مركّب');
+
+  final String db;
+  final String label;
+  const ReadyStatus(this.db, this.label);
+
+  static ReadyStatus parse(String? value) =>
+      values.firstWhere((e) => e.db == value, orElse: () => ReadyStatus.ready);
+}
+
+/// One configured unit taken from a purchase and kept in stock until it is
+/// installed. Deploying it creates the point asset (which issues the stock
+/// movement) and a device record, so the ledger stays the single source of
+/// truth for quantities.
+class ReadyDevice {
+  final int? id;
+  final String uuid;
+  final int networkId;
+  final int purchaseId;
+  final String ipAddress;
+  final String macAddress;
+  final String vlanId;
+  final BroadcastType broadcastType;
+  final String location;
+  final ReadyStatus status;
+  final int? pointId;
+  final int? assetId;
+  final int? deviceId;
+  final String createdAt;
+  final String notes;
+
+  const ReadyDevice({
+    this.id,
+    required this.uuid,
+    required this.networkId,
+    required this.purchaseId,
+    this.ipAddress = '',
+    this.macAddress = '',
+    this.vlanId = '',
+    this.broadcastType = BroadcastType.home,
+    this.location = '',
+    this.status = ReadyStatus.ready,
+    this.pointId,
+    this.assetId,
+    this.deviceId,
+    this.createdAt = '',
+    this.notes = '',
+  });
+
+  bool get isReady => status == ReadyStatus.ready;
+
+  factory ReadyDevice.fromMap(Map<String, Object?> m) => ReadyDevice(
+        id: asInt(m['id']),
+        uuid: (m['uuid'] ?? newUuid()).toString(),
+        networkId: asIntOr(m['networkId'], 1),
+        purchaseId: asIntOr(m['purchaseId'], 0),
+        ipAddress: (m['ipAddress'] ?? '').toString(),
+        macAddress: (m['macAddress'] ?? '').toString(),
+        vlanId: (m['vlanId'] ?? '').toString(),
+        broadcastType: BroadcastType.parse(m['broadcastType']?.toString()),
+        location: (m['location'] ?? '').toString(),
+        status: ReadyStatus.parse(m['status']?.toString()),
+        pointId: asInt(m['pointId']),
+        assetId: asInt(m['assetId']),
+        deviceId: asInt(m['deviceId']),
+        createdAt: (m['createdAt'] ?? '').toString(),
+        notes: (m['notes'] ?? '').toString(),
+      );
+
+  Map<String, Object?> toMap() => {
+        'uuid': uuid,
+        'networkId': networkId,
+        'purchaseId': purchaseId,
+        'ipAddress': ipAddress.trim(),
+        'macAddress': macAddress.trim(),
+        'vlanId': vlanId.trim(),
+        'broadcastType': broadcastType.db,
+        'location': location.trim(),
+        'status': status.db,
+        'pointId': pointId,
+        'assetId': assetId,
+        'deviceId': deviceId,
+        'createdAt': createdAt.isEmpty ? nowIso() : createdAt,
         'notes': notes.trim(),
         'updatedAt': nowIso(),
       };

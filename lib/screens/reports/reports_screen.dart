@@ -34,6 +34,8 @@ class ReportsScreen extends StatelessWidget {
           () async => [await ReportService.instance.clients(networkId)]),
       ('النقاط والمناطق', 'الأجهزة والمخزون لكل نقطة', Icons.location_on_outlined, AppColors.orange,
           () async => [await ReportService.instance.pointsReport(networkId)]),
+      ('الأجهزة الجاهزة', 'الوحدات المهيأة بالمخزون وحالة تركيبها', Icons.tune, AppColors.cyan,
+          () async => [await ReportService.instance.readyDevices(networkId)]),
       ('رصيد المخزون', 'المستلم والمصروف والمتبقي', Icons.inventory_2_outlined, AppColors.yellow,
           () async => [await ReportService.instance.inventory(networkId)]),
       ('حركات المخزون', 'صرف وإرجاع وتحويل وتسوية', Icons.history, AppColors.cyan,

@@ -269,6 +269,16 @@ class DeviceService {
     required Uint8List bytes,
     String note = '',
   }) async {
+    if (bytes.length > 4 * 1024 * 1024) {
+      throw ArgumentError('حجم الصورة يتجاوز الحد الأقصى (4 ميجابايت).');
+    }
+    if (entityType == 'device') {
+      final existing = await attachments(entityType, entityId);
+      if (existing.length >= 12) {
+        throw StateError(
+            'وصلت صور هذا الجهاز إلى الحد الأقصى (12 صورة). احذف صورة أولًا.');
+      }
+    }
     final encrypted = await _vault.encryptBytes(bytes);
     final db = await _db;
     final id = await db.insert('attachments', {

@@ -6,6 +6,7 @@ import 'device_service.dart';
 import 'distribution_service.dart';
 import 'inventory_service.dart';
 import 'network_service.dart';
+import 'ready_device_service.dart';
 
 class PointBreakdown {
   final PointRow point;
@@ -122,17 +123,53 @@ class ReportService {
     return ReportTable(
       title: 'النقاط والمناطق',
       subtitle: '${list.length} نقطة',
-      columns: const ['النقطة', 'النوع', 'المنطقة', 'الموقع', 'الأجهزة المثبتة', 'أجهزة منزلية', 'عملاء', 'أصناف بالمخزون', 'كمية بالمخزون'],
+      columns: const ['رقم النقطة', 'النقطة', 'النوع', 'المنطقة', 'الموقع', 'الحالة', 'المالك', 'هاتف المالك', 'مصدر الكهرباء', 'مصدر الإنترنت', 'الإحداثيات', 'الأجهزة المثبتة', 'أجهزة منزلية', 'عملاء', 'أصناف بالمخزون', 'كمية بالمخزون'],
       rows: list.map((p) => [
+            p.point.point.pointNumber,
             p.point.point.name,
             p.point.point.placeType.label,
             p.point.areaPath,
             p.point.point.location,
+            p.point.point.status.label,
+            p.point.point.ownerName,
+            p.point.point.ownerPhone,
+            [
+              p.point.point.powerSourceType,
+              if (p.point.point.powerSourceNote.isNotEmpty) p.point.point.powerSourceNote,
+            ].join(' — '),
+            [
+              p.point.point.netSourceType,
+              if (p.point.point.netSourceNote.isNotEmpty) p.point.point.netSourceNote,
+            ].join(' — '),
+            p.point.point.hasGps
+                ? '${p.point.point.latitude}, ${p.point.point.longitude}'
+                : '',
             p.point.assetCount.toString(),
             p.homeDevices.toString(),
             p.clients.toString(),
             p.stockLines.toString(),
             formatNum(p.stockQty, 2),
+          ]).toList(),
+    );
+  }
+
+  /// Configured ready units: what is reserved in stock and what was deployed.
+  Future<ReportTable> readyDevices(int networkId) async {
+    final rows = await ReadyDeviceService.instance.list(networkId);
+    return ReportTable(
+      title: 'الأجهزة الجاهزة',
+      subtitle: '${rows.length} جهاز مُجهّز',
+      columns: const ['الصنف', 'الفئة', 'IP', 'MAC', 'VLAN', 'نوع البث', 'الموقع', 'الحالة', 'تاريخ التجهيز'],
+      rows: rows.map((r) => [
+            r.itemName,
+            r.category,
+            r.ready.ipAddress,
+            r.ready.macAddress,
+            r.ready.vlanId,
+            r.ready.broadcastType.label,
+            r.ready.location,
+            r.ready.status.label,
+            r.ready.createdAt.length >= 10 ? r.ready.createdAt.substring(0, 10) : r.ready.createdAt,
           ]).toList(),
     );
   }

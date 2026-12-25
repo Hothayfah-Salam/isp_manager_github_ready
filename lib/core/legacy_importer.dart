@@ -106,7 +106,7 @@ class LegacyImporter {
 
     await db.transaction((txn) async {
       for (final table in [
-        'attachments', 'switch_ports', 'point_assets', 'stock_movements', 'purchases',
+        'attachments', 'ready_devices', 'switch_broadcast_links', 'switch_ports', 'point_assets', 'stock_movements', 'purchases',
         'devices', 'clients', 'points', 'areas', 'alerts_state', 'networks',
         'sync_changes', 'audit_log',
       ]) {
@@ -115,6 +115,7 @@ class LegacyImporter {
 
       final networkMap = <int, int>{};
       final usedNames = <String>{};
+      final usedCodes = <String>{};
       for (final row in networks) {
         final oldId = asIntOr(row['id'], 1);
         var name = (row['name'] ?? 'شبكة').toString().trim();
@@ -127,10 +128,25 @@ class LegacyImporter {
         }
         usedNames.add(candidate.toLowerCase());
         final owner = await _dec(key, row['phone']);
+        // Reference-build identity fields when the legacy row carries them.
+        var code = (row['code'] ?? '').toString().trim().toUpperCase();
+        if (code.isEmpty) {
+          code = oldId == 1 && name.contains('مكاري')
+              ? 'MKR'
+              : 'N${String.fromCharCode(65 + (oldId % 26))}${oldId % 26}';
+        }
+        if (!RegExp(r'^[A-Z]{3,4}$').hasMatch(code) || usedCodes.contains(code)) {
+          code = 'X$oldId${String.fromCharCode(65 + (oldId % 26))}';
+        }
+        usedCodes.add(code);
         final id = await txn.insert('networks', Network(
           uuid: newUuid(),
           name: candidate,
+          code: code,
+          colorHex: (row['colorHex'] ?? '#0d9488').toString(),
+          isActive: row['isActive'] == null ? true : asBool(row['isActive']),
           owner: owner,
+          area: (row['area'] ?? '').toString(),
           createdAt: (row['createdAt'] ?? '').toString().isEmpty
               ? nowIso()
               : row['createdAt'].toString(),
@@ -186,13 +202,63 @@ class LegacyImporter {
           uuid: newUuid(),
           networkId: networkId,
           areaId: areaMap[asInt(row['areaId'])],
+          pointNumber: (row['pointNumber'] ?? '').toString(),
           name: candidate,
           placeType: PlaceType.parse(row['placeType']?.toString()),
           location: (row['location'] ?? '').toString(),
+          status: PointStatus.parse(row['status']?.toString()),
+          ownerName: (row['ownerName'] ?? '').toString(),
+          ownerPhone: (row['ownerPhone'] ?? '').toString(),
+          powerSourceType: (row['powerSourceType'] ?? '').toString(),
+          powerSourceNote: (row['powerSourceNote'] ?? '').toString(),
+          netSourceType: (row['netSourceType'] ?? '').toString(),
+          netSourceNote: (row['netSourceNote'] ?? '').toString(),
+          netSourcePointId: pointMap[asInt(row['netSourcePointId'])],
+          powerSourceAreaId: areaMap[asInt(row['powerSourceAreaId'])],
+          netSourceAreaId: areaMap[asInt(row['netSourceAreaId'])],
+          latitude: (row['latitude'] ?? '').toString(),
+          longitude: (row['longitude'] ?? '').toString(),
           notes: (row['notes'] ?? '').toString(),
         ).toMap());
         pointMap[asIntOr(row['id'], 0)] = id;
         pointCount++;
+      }
+      // Second pass: point/area source references may point forward, so they
+      // can only be remapped once every new point id is known. Remapping uses
+      // the legacy ids stored on the source rows; self and cross-network
+      // references are dropped instead of corrupting the data.
+      for (final row in points) {
+        final newId = pointMap[asIntOr(row['id'], 0)];
+        if (newId == null) continue;
+        final networkId = net(asInt(row['networkId']));
+        final updates = <String, Object?>{};
+        final oldSourcePoint = asInt(row['netSourcePointId']);
+        if (oldSourcePoint != null && oldSourcePoint != asIntOr(row['id'], 0)) {
+          final targetId = pointMap[oldSourcePoint];
+          if (targetId != null && targetId != newId) {
+            final target = await txn.query('points',
+                columns: ['id'],
+                where: 'id = ? AND networkId = ? AND deletedAt IS NULL',
+                whereArgs: [targetId, networkId],
+                limit: 1);
+            if (target.isNotEmpty) updates['netSourcePointId'] = targetId;
+          }
+        }
+        for (final column in const ['powerSourceAreaId', 'netSourceAreaId']) {
+          final oldAreaId = asInt(row[column]);
+          if (oldAreaId == null) continue;
+          final targetId = areaMap[oldAreaId];
+          if (targetId == null) continue;
+          final target = await txn.query('areas',
+              columns: ['id'],
+              where: 'id = ? AND networkId = ? AND deletedAt IS NULL',
+              whereArgs: [targetId, networkId],
+              limit: 1);
+          if (target.isNotEmpty) updates[column] = targetId;
+        }
+        if (updates.isNotEmpty) {
+          await txn.update('points', updates, where: 'id = ?', whereArgs: [newId]);
+        }
       }
 
       final purchaseMap = <int, int>{};
@@ -360,6 +426,7 @@ class LegacyImporter {
           model: (row['model'] ?? row['type'] ?? '').toString(),
           quantity: double.tryParse((row['quantity'] ?? '1').toString()) ?? 1,
           isManual: true,
+          conditionStatus: AssetCondition.parse(row['conditionStatus']?.toString()),
           notes: '${row['notes'] ?? ''} (ترحيل يدوي)'.trim(),
         ).toMap());
         assetCount++;
@@ -383,6 +450,9 @@ class LegacyImporter {
             portNumber: portNumber,
             isUplink: asBool(row['isUplink']),
             deviceId: deviceMap[asInt(row['deviceId'])],
+            customerName: (row['customerName'] ?? '').toString(),
+            modemReference: (row['modemReference'] ?? '').toString(),
+            notes: (row['notes'] ?? '').toString(),
           ).toMap());
         } catch (_) {
           warnings.add('تعارض منفذ $portNumber تم تجاهله.');

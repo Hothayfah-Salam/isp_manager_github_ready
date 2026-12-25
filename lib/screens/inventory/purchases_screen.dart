@@ -1,8 +1,11 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/audit.dart';
 import '../../models/entities.dart';
+import '../../services/export_service.dart';
 import '../../services/inventory_service.dart';
+import '../../services/report_service.dart';
 import '../../utils/app_utils.dart';
 import '../../widgets/common.dart';
 import 'purchase_details_screen.dart';
@@ -40,12 +43,32 @@ class _PurchasesScreenState extends State<PurchasesScreen> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _exportPurchases() async {
+    try {
+      final table = await ReportService.instance.purchases(widget.networkId, from: _from, to: _to);
+      final bytes = ExportService.instance.toXlsx([table]);
+      final path = await FilePicker.saveFile(
+        dialogTitle: 'تصدير المشتريات إلى Excel',
+        fileName: 'purchases_${widget.networkId}.xlsx',
+        bytes: bytes,
+      );
+      if (path != null && mounted) showSnack(context, 'تم تصدير المشتريات: $path');
+    } catch (error) {
+      if (mounted) showError(context, error);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('المشتريات'),
         actions: [
+          IconButton(
+            tooltip: 'تصدير Excel',
+            icon: const Icon(Icons.table_chart_outlined),
+            onPressed: _exportPurchases,
+          ),
           PopupMenuButton<String>(
             icon: const Icon(Icons.filter_alt_outlined),
             tooltip: 'الفئة والتاريخ',

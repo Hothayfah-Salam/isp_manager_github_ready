@@ -137,8 +137,9 @@ class DistributionService {
     }
     final q = search.trim();
     if (q.isNotEmpty) {
-      where.add('(p.name LIKE ? OR p.location LIKE ? OR a.name LIKE ?)');
-      args.addAll(List.filled(3, '%$q%'));
+      where.add('(p.name LIKE ? OR p.location LIKE ? OR a.name LIKE ? '
+          'OR p.pointNumber LIKE ? OR p.ownerName LIKE ? OR p.ownerPhone LIKE ?)');
+      args.addAll(List.filled(6, '%$q%'));
     }
     final rows = await db.rawQuery('''
       SELECT p.*, a.name AS areaName, pa.name AS areaParentName,
@@ -181,13 +182,85 @@ class DistributionService {
     return asIntOr(rows.first['networkId'], 0);
   }
 
+  /// Next free `CODE-NN` number for the network (e.g. `MKR-01`).
+  static String nextPointNumber(String networkCode, Iterable<String> existing) {
+    final prefix = networkCode.trim().isEmpty ? 'PT' : networkCode.trim().toUpperCase();
+    var max = 0;
+    final pattern = RegExp('^${RegExp.escape(prefix)}-(\\d+)\$');
+    for (final value in existing) {
+      final match = pattern.firstMatch(value.trim());
+      if (match != null) {
+        final n = int.parse(match.group(1)!);
+        if (n > max) max = n;
+      }
+    }
+    return '$prefix-${(max + 1).toString().padLeft(2, '0')}';
+  }
+
+  /// Validates the merged site fields before a point is written.
+  static void validatePointFields(Point point) {
+    final lat = point.latitude.trim();
+    final lon = point.longitude.trim();
+    if (lat.isNotEmpty || lon.isNotEmpty) {
+      final la = double.tryParse(lat);
+      final lo = double.tryParse(lon);
+      if (la == null || lo == null || la < -90 || la > 90 || lo < -180 || lo > 180) {
+        throw ArgumentError('إحداثيات GPS غير صحيحة.');
+      }
+    }
+    if (point.powerSourceType.trim() == previousAreaType &&
+        point.powerSourceAreaId == null) {
+      throw ArgumentError('اختر منطقة التغذية السابقة لمصدر الكهرباء.');
+    }
+    if (point.netSourceType.trim() == previousAreaType &&
+        point.netSourceAreaId == null) {
+      throw ArgumentError('اختر منطقة التغذية السابقة لمصدر الإنترنت.');
+    }
+    if (point.netSourcePointId != null && point.netSourcePointId == point.id) {
+      throw ArgumentError('لا يمكن جعل النقطة مصدرًا لنفسها.');
+    }
+  }
+
   Future<int> savePoint(Point point) async {
     if (point.name.trim().isEmpty) throw ArgumentError('اسم النقطة مطلوب.');
+    validatePointFields(point);
     final db = await _db;
     final id = await db.transaction((txn) async {
+      // Referenced areas/points must belong to the same network.
+      Future<void> ensureInNetwork(String table, int? refId, String what) async {
+        if (refId == null) return;
+        final rows = await txn.query(table,
+            columns: ['id'],
+            where: 'id = ? AND networkId = ? AND deletedAt IS NULL',
+            whereArgs: [refId, point.networkId],
+            limit: 1);
+        if (rows.isEmpty) {
+          throw StateError('$what المحدد غير موجود في هذه الشبكة.');
+        }
+      }
+
+      await ensureInNetwork('areas', point.areaId, 'المنطقة');
+      await ensureInNetwork('areas', point.powerSourceAreaId, 'منطقة مصدر الكهرباء');
+      await ensureInNetwork('areas', point.netSourceAreaId, 'منطقة مصدر الإنترنت');
+      await ensureInNetwork('points', point.netSourcePointId, 'نقطة مصدر الإنترنت');
       int id;
       if (point.id == null) {
-        id = await txn.insert('points', point.toMap());
+        var effective = point;
+        if (effective.pointNumber.trim().isEmpty) {
+          final netRows = await txn.query('networks',
+              columns: ['code'], where: 'id = ?', whereArgs: [point.networkId], limit: 1);
+          final code = netRows.isEmpty ? '' : '${netRows.first['code'] ?? ''}';
+          final existing = await txn.query('points',
+              columns: ['pointNumber'],
+              where: 'networkId = ? AND deletedAt IS NULL',
+              whereArgs: [point.networkId]);
+          effective = Point.fromMap({
+            ...point.toMap(),
+            'pointNumber': nextPointNumber(
+                code, existing.map((r) => '${r['pointNumber'] ?? ''}')),
+          });
+        }
+        id = await txn.insert('points', effective.toMap());
       } else {
         id = point.id!;
         await txn.update('points', point.toMap(), where: 'id = ?', whereArgs: [id]);
@@ -365,6 +438,9 @@ class DistributionService {
   /// that two devices can never share one port, even after a restore.
   Future<int> assignPort(SwitchPort port) async {
     if (port.portNumber <= 0) throw ArgumentError('رقم المنفذ مطلوب.');
+    if (port.isUplink && (port.deviceId != null || port.customerName.trim().isNotEmpty)) {
+      throw StateError('منفذ التغذية (Uplink) لا يُربط بجهاز أو عميل.');
+    }
     final db = await _db;
     final id = await db.transaction((txn) async {
       if (port.deviceId != null) {
@@ -384,12 +460,19 @@ class DistributionService {
         final row = samePort.first;
         final occupant = asIntOr(row['deviceId'], 0);
         if (port.deviceId == null) {
-          throw StateError('المنفذ ${port.portNumber} مستخدم بالفعل.');
+          throw StateError('المنفذ ${port.portNumber} محجوز بالفعل على هذا السويتش.');
         }
         if (occupant != 0 && occupant != port.deviceId) {
           throw StateError('المنفذ ${port.portNumber} مرتبط بجهاز آخر. حرره أولًا.');
         }
-        await txn.update('switch_ports', {'deviceId': port.deviceId, 'isUplink': port.isUplink ? 1 : 0},
+        await txn.update('switch_ports', {
+          'deviceId': port.deviceId,
+          'isUplink': port.isUplink ? 1 : 0,
+          'customerName': port.customerName.trim(),
+          'modemReference': port.modemReference.trim(),
+          'notes': port.notes.trim(),
+          'updatedAt': nowIso(),
+        },
             where: 'id = ?', whereArgs: [row['id']]);
         await Audit.log(txn,
             networkId: port.networkId,
@@ -427,6 +510,99 @@ class DistributionService {
       await Audit.log(txn,
           networkId: port.networkId, action: 'port_delete', entity: 'switch_port', entityId: id,
           summary: 'حذف منفذ ${port.portNumber} من النقطة');
+    });
+    AppEvents.notify();
+  }
+
+  // -- Switch <-> broadcast links ------------------------------------------
+
+  Future<List<SwitchBroadcastLink>> broadcastLinks(int pointId) async {
+    final db = await _db;
+    final rows = await db.query('switch_broadcast_links',
+        where: 'pointId = ? AND deletedAt IS NULL',
+        whereArgs: [pointId],
+        orderBy: 'switchAssetId');
+    return rows.map(SwitchBroadcastLink.fromMap).toList();
+  }
+
+  /// All switch assets of a network (with their point), used to link a
+  /// broadcast device to the switch feeding it from the point screen.
+  Future<List<PointAsset>> switchesOfNetwork(int networkId) async {
+    final db = await _db;
+    final rows = await db.query('point_assets',
+        where: "networkId = ? AND assetType = 'switch' AND deletedAt IS NULL",
+        whereArgs: [networkId],
+        orderBy: 'pointId, name');
+    return rows.map(PointAsset.fromMap).toList();
+  }
+
+  /// Links a broadcast device to a switch asset at the same point. The
+  /// (switch, device) pair is unique, so re-linking updates the row.
+  Future<int> saveBroadcastLink(SwitchBroadcastLink link) async {
+    final db = await _db;
+    final id = await db.transaction((txn) async {
+      final deviceRows = await txn.query('devices',
+          columns: ['id', 'kind', 'pointId'],
+          where: 'id = ? AND networkId = ? AND deletedAt IS NULL',
+          whereArgs: [link.deviceId, link.networkId],
+          limit: 1);
+      if (deviceRows.isEmpty) throw StateError('جهاز البث غير موجود.');
+      if (deviceRows.first['kind'] != 'broadcast') {
+        throw StateError('يمكن ربط أجهزة البث فقط بالسويتش.');
+      }
+      if (deviceRows.first['pointId'] != null &&
+          deviceRows.first['pointId'] != link.pointId) {
+        throw StateError('جهاز البث مثبت في نقطة أخرى.');
+      }
+      final assetRows = await txn.query('point_assets',
+          columns: ['id', 'assetType', 'pointId'],
+          where: 'id = ? AND deletedAt IS NULL',
+          whereArgs: [link.switchAssetId],
+          limit: 1);
+      if (assetRows.isEmpty) throw StateError('السويتش غير موجود في هذه النقطة.');
+      if (assetRows.first['assetType'] != 'switch') {
+        throw StateError('الأصل المحدد ليس سويتشًا.');
+      }
+      if (assetRows.first['pointId'] != link.pointId) {
+        throw StateError('السويتش لا ينتمي إلى هذه النقطة.');
+      }
+      final existing = await txn.query('switch_broadcast_links',
+          where: 'switchAssetId = ? AND deviceId = ?',
+          whereArgs: [link.switchAssetId, link.deviceId],
+          limit: 1);
+      int id;
+      if (existing.isNotEmpty) {
+        id = asIntOr(existing.first['id'], 0);
+        await txn.update('switch_broadcast_links', link.toMap(),
+            where: 'id = ?', whereArgs: [id]);
+      } else {
+        id = await txn.insert('switch_broadcast_links', link.toMap());
+      }
+      await Audit.log(txn,
+          networkId: link.networkId,
+          action: 'link',
+          entity: 'switch_broadcast_link',
+          entityId: id,
+          summary: 'ربط جهاز بث بسويتش في النقطة');
+      return id;
+    });
+    AppEvents.notify();
+    return id;
+  }
+
+  Future<void> deleteBroadcastLink(SwitchBroadcastLink link) async {
+    final id = link.id;
+    if (id == null) return;
+    final db = await _db;
+    await db.transaction((txn) async {
+      await txn.delete('switch_broadcast_links',
+          where: 'id = ?', whereArgs: [id]);
+      await Audit.log(txn,
+          networkId: link.networkId,
+          action: 'unlink',
+          entity: 'switch_broadcast_link',
+          entityId: id,
+          summary: 'فك ربط جهاز بث عن سويتش');
     });
     AppEvents.notify();
   }

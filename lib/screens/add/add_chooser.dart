@@ -7,6 +7,7 @@ import '../devices/device_form_screen.dart';
 import '../distribution/area_form_sheet.dart';
 import '../distribution/point_form_sheet.dart';
 import '../inventory/purchase_form_screen.dart';
+import '../inventory/ready_devices_screen.dart';
 
 /// The single "إضافة" entry point. Every add action in the network starts
 /// here, so the owner always finds the same place to record new things.
@@ -27,6 +28,14 @@ Future<void> showAddChooser(BuildContext context, {required int networkId}) asyn
       color: AppColors.blue,
       open: (context) => Navigator.of(context).push(MaterialPageRoute(
           builder: (_) => DeviceFormScreen(networkId: networkId, kind: DeviceKind.home))),
+    ),
+    _AddOption(
+      label: 'تجهيز جهاز جاهز',
+      subtitle: 'وحدة مهيأة بالمخزون تُركّب لاحقًا في نقطة',
+      icon: Icons.tune,
+      color: AppColors.green,
+      open: (context) => Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => ReadyDevicesScreen(networkId: networkId))),
     ),
     _AddOption(
       label: 'إضافة نقطة',

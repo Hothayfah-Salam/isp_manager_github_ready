@@ -1,6 +1,9 @@
-/// Schema v1 for the 2.0.0 line. Databases from the 1.x line are intentionally
-/// not reused: the owner asked to start with a clean database.
-const int schemaVersion = 1;
+/// Schema v2 for the 2.1.0 line: adds the field-work features merged from the
+/// reference build (network identity, point site details with GPS, ready
+/// devices and switch/broadcast links) on top of the v1 SQLCipher schema.
+/// Databases from the 1.x line are intentionally not reused: the owner asked
+/// to start with a clean database.
+const int schemaVersion = 2;
 const String databaseFileName = 'makari_networks_v2.db';
 const List<String> legacyDatabaseFileNames = ['isp_devices.db'];
 
@@ -8,18 +11,43 @@ const List<String> legacyDatabaseFileNames = ['isp_devices.db'];
 /// Values are stored as returned by the SQLite query, so encrypted columns
 /// remain encrypted and are only useful on a device holding the same key.
 const Map<String, List<String>> syncedTables = {
-  'networks': ['id', 'uuid', 'name', 'owner', 'location', 'notes', 'updatedAt', 'deletedAt'],
+  'networks': ['id', 'uuid', 'name', 'code', 'colorHex', 'isActive', 'owner', 'phone', 'area', 'location', 'notes', 'updatedAt', 'deletedAt'],
   'areas': ['id', 'uuid', 'networkId', 'name', 'parentId', 'areaType', 'notes', 'updatedAt', 'deletedAt'],
-  'points': ['id', 'uuid', 'networkId', 'areaId', 'name', 'placeType', 'location', 'notes', 'updatedAt', 'deletedAt'],
+  'points': ['id', 'uuid', 'networkId', 'areaId', 'pointNumber', 'name', 'placeType', 'location', 'status', 'ownerName', 'ownerPhone', 'powerSourceType', 'powerSourceNote', 'netSourceType', 'netSourceNote', 'netSourcePointId', 'powerSourceAreaId', 'netSourceAreaId', 'latitude', 'longitude', 'notes', 'updatedAt', 'deletedAt'],
   'clients': ['id', 'uuid', 'networkId', 'fullName', 'phone', 'altPhone', 'areaId', 'address', 'connectionType', 'notes', 'updatedAt', 'deletedAt'],
   'devices': ['id', 'uuid', 'networkId', 'kind', 'clientId', 'pointId', 'name', 'manufacturer', 'deviceType', 'model', 'macAddress', 'ipAddress', 'vlanId', 'broadcastType', 'username', 'password', 'location', 'installDate', 'status', 'lastCheckDate', 'notes', 'updatedAt', 'deletedAt'],
   'purchases': ['id', 'uuid', 'networkId', 'category', 'itemName', 'type', 'model', 'quantity', 'unit', 'unitPrice', 'currency', 'minQuantity', 'invoiceNumber', 'supplier', 'purchaseDate', 'notes', 'isDemo', 'updatedAt', 'deletedAt'],
   'stock_movements': ['id', 'uuid', 'networkId', 'purchaseId', 'type', 'quantity', 'unitCost', 'currency', 'pointId', 'clientId', 'deviceId', 'transferRef', 'note', 'createdAt', 'updatedAt', 'deletedAt'],
-  'point_assets': ['id', 'uuid', 'networkId', 'pointId', 'purchaseId', 'name', 'assetType', 'model', 'quantity', 'isManual', 'notes', 'updatedAt', 'deletedAt'],
-  'switch_ports': ['id', 'uuid', 'networkId', 'pointId', 'switchAssetId', 'portNumber', 'isUplink', 'deviceId', 'notes', 'updatedAt', 'deletedAt'],
+  'point_assets': ['id', 'uuid', 'networkId', 'pointId', 'purchaseId', 'name', 'assetType', 'model', 'quantity', 'isManual', 'conditionStatus', 'notes', 'updatedAt', 'deletedAt'],
+  'switch_ports': ['id', 'uuid', 'networkId', 'pointId', 'switchAssetId', 'portNumber', 'isUplink', 'deviceId', 'customerName', 'modemReference', 'notes', 'updatedAt', 'deletedAt'],
+  'switch_broadcast_links': ['id', 'uuid', 'networkId', 'pointId', 'switchAssetId', 'deviceId', 'notes', 'updatedAt', 'deletedAt'],
+  'ready_devices': ['id', 'uuid', 'networkId', 'purchaseId', 'ipAddress', 'macAddress', 'vlanId', 'broadcastType', 'location', 'status', 'pointId', 'assetId', 'deviceId', 'createdAt', 'notes', 'updatedAt', 'deletedAt'],
 };
 
 const List<String> _baseTables = [
+  'meta',
+  'networks',
+  'areas',
+  'points',
+  'clients',
+  'devices',
+  'purchases',
+  'stock_movements',
+  'point_assets',
+  'switch_ports',
+  'switch_broadcast_links',
+  'ready_devices',
+  'alerts_state',
+  'attachments',
+  'audit_log',
+  'sync_changes',
+];
+
+bool isApplicationSchema(Set<String> tables) => _baseTables.every(tables.contains);
+
+/// Tables expected by a v1 database, used to recognise a database that still
+/// needs the v1 -> v2 upgrade before it can be verified as current.
+const List<String> schemaV1Tables = [
   'meta',
   'networks',
   'areas',
@@ -36,7 +64,84 @@ const List<String> _baseTables = [
   'sync_changes',
 ];
 
-bool isApplicationSchema(Set<String> tables) => _baseTables.every(tables.contains);
+bool isSchemaV1(Set<String> tables) => schemaV1Tables.every(tables.contains);
+
+/// Columns added by the v1 -> v2 upgrade: table -> (column, SQL definition).
+const Map<String, List<(String, String)>> schemaV2AddedColumns = {
+  'networks': [
+    ('code', "TEXT NOT NULL DEFAULT ''"),
+    ('colorHex', "TEXT NOT NULL DEFAULT '#0d9488'"),
+    ('isActive', 'INTEGER NOT NULL DEFAULT 1'),
+    ('area', "TEXT NOT NULL DEFAULT ''"),
+    ('phone', "TEXT NOT NULL DEFAULT ''"),
+  ],
+  'points': [
+    ('pointNumber', "TEXT NOT NULL DEFAULT ''"),
+    ('status', "TEXT NOT NULL DEFAULT 'active'"),
+    ('ownerName', "TEXT NOT NULL DEFAULT ''"),
+    ('ownerPhone', "TEXT NOT NULL DEFAULT ''"),
+    ('powerSourceType', "TEXT NOT NULL DEFAULT ''"),
+    ('powerSourceNote', "TEXT NOT NULL DEFAULT ''"),
+    ('netSourceType', "TEXT NOT NULL DEFAULT ''"),
+    ('netSourceNote', "TEXT NOT NULL DEFAULT ''"),
+    ('netSourcePointId', 'INTEGER'),
+    ('powerSourceAreaId', 'INTEGER'),
+    ('netSourceAreaId', 'INTEGER'),
+    ('latitude', "TEXT NOT NULL DEFAULT ''"),
+    ('longitude', "TEXT NOT NULL DEFAULT ''"),
+  ],
+  'point_assets': [
+    ('conditionStatus', "TEXT NOT NULL DEFAULT 'good'"),
+  ],
+  'switch_ports': [
+    ('customerName', "TEXT NOT NULL DEFAULT ''"),
+    ('modemReference', "TEXT NOT NULL DEFAULT ''"),
+  ],
+};
+
+/// Tables created by the v1 -> v2 upgrade (also part of [createSchemaSql]).
+const String createSchemaV2TablesSql = '''
+CREATE TABLE IF NOT EXISTS switch_broadcast_links (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uuid TEXT NOT NULL UNIQUE,
+  networkId INTEGER NOT NULL REFERENCES networks(id) ON DELETE CASCADE,
+  pointId INTEGER NOT NULL REFERENCES points(id) ON DELETE CASCADE,
+  switchAssetId INTEGER NOT NULL REFERENCES point_assets(id) ON DELETE CASCADE,
+  deviceId INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+  notes TEXT NOT NULL DEFAULT '',
+  updatedAt TEXT NOT NULL,
+  deletedAt TEXT,
+  UNIQUE(switchAssetId, deviceId)
+);
+
+CREATE TABLE IF NOT EXISTS ready_devices (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uuid TEXT NOT NULL UNIQUE,
+  networkId INTEGER NOT NULL REFERENCES networks(id) ON DELETE CASCADE,
+  purchaseId INTEGER NOT NULL REFERENCES purchases(id) ON DELETE RESTRICT,
+  ipAddress TEXT NOT NULL DEFAULT '',
+  macAddress TEXT NOT NULL DEFAULT '',
+  vlanId TEXT NOT NULL DEFAULT '',
+  broadcastType TEXT NOT NULL DEFAULT 'home',
+  location TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'ready',
+  pointId INTEGER REFERENCES points(id) ON DELETE SET NULL,
+  assetId INTEGER REFERENCES point_assets(id) ON DELETE SET NULL,
+  deviceId INTEGER REFERENCES devices(id) ON DELETE SET NULL,
+  createdAt TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  updatedAt TEXT NOT NULL,
+  deletedAt TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_links_switch ON switch_broadcast_links(switchAssetId, deletedAt);
+CREATE INDEX IF NOT EXISTS idx_links_device ON switch_broadcast_links(deviceId);
+CREATE INDEX IF NOT EXISTS idx_ready_network ON ready_devices(networkId, deletedAt);
+CREATE INDEX IF NOT EXISTS idx_ready_purchase ON ready_devices(purchaseId, status, deletedAt);
+CREATE INDEX IF NOT EXISTS idx_ready_point ON ready_devices(pointId);
+CREATE INDEX IF NOT EXISTS idx_ready_asset ON ready_devices(assetId);
+CREATE INDEX IF NOT EXISTS idx_ready_device ON ready_devices(deviceId);
+''';
 
 /// SQL executed inside `onCreate`. `_updatedAt` defaults are applied by the
 /// services (ISO-8601 UTC text) so backups stay comparable across devices.
@@ -50,7 +155,12 @@ CREATE TABLE IF NOT EXISTS networks (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   uuid TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  code TEXT NOT NULL DEFAULT '',
+  colorHex TEXT NOT NULL DEFAULT '#0d9488',
+  isActive INTEGER NOT NULL DEFAULT 1,
   owner TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  area TEXT NOT NULL DEFAULT '',
   location TEXT NOT NULL DEFAULT '',
   notes TEXT NOT NULL DEFAULT '',
   createdAt TEXT NOT NULL,
@@ -76,9 +186,22 @@ CREATE TABLE IF NOT EXISTS points (
   uuid TEXT NOT NULL UNIQUE,
   networkId INTEGER NOT NULL REFERENCES networks(id) ON DELETE CASCADE,
   areaId INTEGER REFERENCES areas(id) ON DELETE SET NULL,
+  pointNumber TEXT NOT NULL DEFAULT '',
   name TEXT NOT NULL COLLATE NOCASE,
   placeType TEXT NOT NULL DEFAULT 'other',
   location TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'active',
+  ownerName TEXT NOT NULL DEFAULT '',
+  ownerPhone TEXT NOT NULL DEFAULT '',
+  powerSourceType TEXT NOT NULL DEFAULT '',
+  powerSourceNote TEXT NOT NULL DEFAULT '',
+  netSourceType TEXT NOT NULL DEFAULT '',
+  netSourceNote TEXT NOT NULL DEFAULT '',
+  netSourcePointId INTEGER REFERENCES points(id) ON DELETE SET NULL,
+  powerSourceAreaId INTEGER REFERENCES areas(id) ON DELETE SET NULL,
+  netSourceAreaId INTEGER REFERENCES areas(id) ON DELETE SET NULL,
+  latitude TEXT NOT NULL DEFAULT '',
+  longitude TEXT NOT NULL DEFAULT '',
   notes TEXT NOT NULL DEFAULT '',
   updatedAt TEXT NOT NULL,
   deletedAt TEXT,
@@ -181,6 +304,7 @@ CREATE TABLE IF NOT EXISTS point_assets (
   model TEXT NOT NULL DEFAULT '',
   quantity REAL NOT NULL DEFAULT 1 CHECK(quantity >= 0),
   isManual INTEGER NOT NULL DEFAULT 0,
+  conditionStatus TEXT NOT NULL DEFAULT 'good',
   notes TEXT NOT NULL DEFAULT '',
   updatedAt TEXT NOT NULL,
   deletedAt TEXT
@@ -195,10 +319,45 @@ CREATE TABLE IF NOT EXISTS switch_ports (
   portNumber INTEGER NOT NULL CHECK(portNumber > 0),
   isUplink INTEGER NOT NULL DEFAULT 0,
   deviceId INTEGER REFERENCES devices(id) ON DELETE SET NULL,
+  customerName TEXT NOT NULL DEFAULT '',
+  modemReference TEXT NOT NULL DEFAULT '',
   notes TEXT NOT NULL DEFAULT '',
   updatedAt TEXT NOT NULL,
   deletedAt TEXT,
   UNIQUE(switchAssetId, portNumber)
+);
+
+CREATE TABLE IF NOT EXISTS switch_broadcast_links (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uuid TEXT NOT NULL UNIQUE,
+  networkId INTEGER NOT NULL REFERENCES networks(id) ON DELETE CASCADE,
+  pointId INTEGER NOT NULL REFERENCES points(id) ON DELETE CASCADE,
+  switchAssetId INTEGER NOT NULL REFERENCES point_assets(id) ON DELETE CASCADE,
+  deviceId INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+  notes TEXT NOT NULL DEFAULT '',
+  updatedAt TEXT NOT NULL,
+  deletedAt TEXT,
+  UNIQUE(switchAssetId, deviceId)
+);
+
+CREATE TABLE IF NOT EXISTS ready_devices (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uuid TEXT NOT NULL UNIQUE,
+  networkId INTEGER NOT NULL REFERENCES networks(id) ON DELETE CASCADE,
+  purchaseId INTEGER NOT NULL REFERENCES purchases(id) ON DELETE RESTRICT,
+  ipAddress TEXT NOT NULL DEFAULT '',
+  macAddress TEXT NOT NULL DEFAULT '',
+  vlanId TEXT NOT NULL DEFAULT '',
+  broadcastType TEXT NOT NULL DEFAULT 'home',
+  location TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'ready',
+  pointId INTEGER REFERENCES points(id) ON DELETE SET NULL,
+  assetId INTEGER REFERENCES point_assets(id) ON DELETE SET NULL,
+  deviceId INTEGER REFERENCES devices(id) ON DELETE SET NULL,
+  createdAt TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  updatedAt TEXT NOT NULL,
+  deletedAt TEXT
 );
 
 CREATE TABLE IF NOT EXISTS alerts_state (
@@ -265,6 +424,17 @@ CREATE INDEX IF NOT EXISTS idx_movements_client ON stock_movements(clientId, cre
 CREATE INDEX IF NOT EXISTS idx_attachments_entity ON attachments(entityType, entityId);
 CREATE INDEX IF NOT EXISTS idx_audit_network ON audit_log(networkId, id);
 CREATE INDEX IF NOT EXISTS idx_sync_network ON sync_changes(networkId, id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_networks_code
+  ON networks(code) WHERE code <> '' AND deletedAt IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_points_number
+  ON points(networkId, pointNumber) WHERE pointNumber <> '' AND deletedAt IS NULL;
+CREATE INDEX IF NOT EXISTS idx_links_switch ON switch_broadcast_links(switchAssetId, deletedAt);
+CREATE INDEX IF NOT EXISTS idx_links_device ON switch_broadcast_links(deviceId);
+CREATE INDEX IF NOT EXISTS idx_ready_network ON ready_devices(networkId, deletedAt);
+CREATE INDEX IF NOT EXISTS idx_ready_purchase ON ready_devices(purchaseId, status, deletedAt);
+CREATE INDEX IF NOT EXISTS idx_ready_point ON ready_devices(pointId);
+CREATE INDEX IF NOT EXISTS idx_ready_asset ON ready_devices(assetId);
+CREATE INDEX IF NOT EXISTS idx_ready_device ON ready_devices(deviceId);
 ''';
 
 /// AFTER triggers write one row per change into [sync_changes]. The future

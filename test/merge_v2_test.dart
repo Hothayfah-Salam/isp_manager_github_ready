@@ -1,0 +1,391 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:makari_networks/core/credential_vault.dart';
+import 'package:makari_networks/core/db.dart';
+import 'package:makari_networks/models/entities.dart';
+import 'package:makari_networks/services/client_service.dart';
+import 'package:makari_networks/services/device_excel_service.dart';
+import 'package:makari_networks/services/device_service.dart';
+import 'package:makari_networks/services/distribution_service.dart';
+import 'package:makari_networks/services/inventory_service.dart';
+import 'package:makari_networks/services/network_service.dart';
+import 'package:makari_networks/services/ready_device_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+void main() {
+  late Directory dir;
+  late int networkId;
+
+  setUp(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    CredentialVault.instance = CredentialVault(store: MemoryKeyStore());
+
+    dir = await Directory.systemTemp.createTemp('makari_merge_');
+    await MakariDb.instance.openForTesting('${dir.path}/test.db');
+    networkId = await NetworkService.instance.create(name: 'شبكة الاختبار', code: 'MKR');
+  });
+
+  tearDown(() async {
+    await MakariDb.instance.close();
+    await dir.delete(recursive: true);
+    CredentialVault.instance = CredentialVault();
+  });
+
+  Future<int> newPurchase(String item, double qty) =>
+      InventoryService.instance.createPurchase(Purchase(
+        uuid: newUuid(),
+        networkId: networkId,
+        category: 'مودمات / ONU',
+        itemName: item,
+        quantity: qty,
+        unit: 'قطعة',
+        unitPrice: 100,
+        currency: Currency.yer,
+      ));
+
+  test('point numbers are generated from the network code', () async {
+    final first = await DistributionService.instance.getPoint(
+        await DistributionService.instance.savePoint(
+            Point(uuid: newUuid(), networkId: networkId, name: 'نقطة أولى')));
+    final second = await DistributionService.instance.getPoint(
+        await DistributionService.instance.savePoint(
+            Point(uuid: newUuid(), networkId: networkId, name: 'نقطة ثانية')));
+    expect(first?.pointNumber, 'MKR-01');
+    expect(second?.pointNumber, 'MKR-02');
+    expect(DistributionService.nextPointNumber('MKR', ['MKR-09', 'X-3']), 'MKR-10');
+  });
+
+  test('a point can record GPS, sources and owner, and rejects bad GPS', () async {
+    final id = await DistributionService.instance.savePoint(Point(
+      uuid: newUuid(),
+      networkId: networkId,
+      name: 'برج ميداني',
+      status: PointStatus.maintenance,
+      ownerName: 'مالك الأرض',
+      ownerPhone: '0771234567',
+      powerSourceType: 'طاقة شمسية',
+      powerSourceNote: 'ألواح 550W',
+      netSourceType: 'لاسلكي',
+      latitude: '15.3694',
+      longitude: '44.1910',
+    ));
+    final point = await DistributionService.instance.getPoint(id);
+    expect(point?.hasGps, isTrue);
+    expect(point?.status, PointStatus.maintenance);
+    expect(point?.ownerName, 'مالك الأرض');
+
+    await expectLater(
+      DistributionService.instance.savePoint(Point(
+        uuid: newUuid(),
+        networkId: networkId,
+        name: 'إحداثيات خاطئة',
+        latitude: '999',
+        longitude: '44',
+      )),
+      throwsA(isA<ArgumentError>()),
+    );
+  });
+
+  test('ready devices reserve stock and deploy into a point asset + device', () async {
+    final purchaseId = await newPurchase('مودم ONU جاهز', 3);
+    final pointId = await DistributionService.instance.savePoint(
+        Point(uuid: newUuid(), networkId: networkId, name: 'نقطة تركيب'));
+
+    final readyId = await ReadyDeviceService.instance.create(ReadyDevice(
+      uuid: newUuid(),
+      networkId: networkId,
+      purchaseId: purchaseId,
+      ipAddress: '192.168.10.5',
+      macAddress: 'AA:BB:CC:DD:EE:01',
+      vlanId: '10',
+      location: 'صندوق النقطة',
+    ));
+    // One unit is reserved, but the ledger balance is still 3.
+    expect(await ReadyDeviceService.instance.availableForReady(purchaseId), 2);
+    expect((await InventoryService.instance.stockItem(purchaseId))?.balance, 3);
+
+    final deviceId = await ReadyDeviceService.instance.deploy(
+      readyId: readyId,
+      pointId: pointId,
+      kind: DeviceKind.broadcast,
+    );
+    expect((await InventoryService.instance.stockItem(purchaseId))?.balance, 2);
+    final assets = await DistributionService.instance.assets(pointId);
+    expect(assets.single.purchaseId, purchaseId);
+    final device = await DeviceService.instance.get(deviceId);
+    expect(device?.pointId, pointId);
+    expect(device?.ipAddress, '192.168.10.5');
+    final ready = await ReadyDeviceService.instance.get(readyId);
+    expect(ready?.status, ReadyStatus.installed);
+    expect(ready?.deviceId, deviceId);
+  });
+
+  test('ready reservation cannot exceed the available balance', () async {
+    final purchaseId = await newPurchase('صنف واحد', 1);
+    await ReadyDeviceService.instance.create(ReadyDevice(
+      uuid: newUuid(),
+      networkId: networkId,
+      purchaseId: purchaseId,
+      macAddress: 'AA:BB:CC:DD:EE:02',
+    ));
+    await expectLater(
+      ReadyDeviceService.instance.create(ReadyDevice(
+        uuid: newUuid(),
+        networkId: networkId,
+        purchaseId: purchaseId,
+        macAddress: 'AA:BB:CC:DD:EE:03',
+      )),
+      throwsA(isA<StateError>()),
+    );
+  });
+
+  test('a broadcast device links to a switch at its point', () async {
+    final pointId = await DistributionService.instance.savePoint(
+        Point(uuid: newUuid(), networkId: networkId, name: 'نقطة سويتش'));
+    final switchId = await DistributionService.instance.saveAsset(PointAsset(
+      uuid: newUuid(),
+      networkId: networkId,
+      pointId: pointId,
+      name: 'D-Link 8 Port',
+      assetType: AssetType.switch_,
+      isManual: true,
+    ));
+    final deviceId = await DeviceService.instance.save(Device(
+      uuid: newUuid(),
+      networkId: networkId,
+      kind: DeviceKind.broadcast,
+      pointId: pointId,
+      name: 'لاقط البث',
+    ));
+    await DistributionService.instance.saveBroadcastLink(SwitchBroadcastLink(
+      uuid: newUuid(),
+      networkId: networkId,
+      pointId: pointId,
+      switchAssetId: switchId,
+      deviceId: deviceId,
+    ));
+    final links = await DistributionService.instance.broadcastLinks(pointId);
+    expect(links.single.deviceId, deviceId);
+    expect(links.single.switchAssetId, switchId);
+  });
+
+  test('device attachments are capped at 4MB and 12 photos', () async {
+    final clientId = await ClientService.instance.create(Client(
+        uuid: newUuid(), networkId: networkId, fullName: 'عميل', phone: '0771234567'));
+    final deviceId = await DeviceService.instance.save(Device(
+      uuid: newUuid(),
+      networkId: networkId,
+      kind: DeviceKind.home,
+      clientId: clientId,
+      name: 'جهاز',
+    ));
+    await expectLater(
+      DeviceService.instance.addAttachment(
+        entityType: 'device',
+        entityId: deviceId,
+        networkId: networkId,
+        bytes: Uint8List(5 * 1024 * 1024),
+      ),
+      throwsA(isA<ArgumentError>()),
+    );
+    for (var i = 0; i < 12; i++) {
+      await DeviceService.instance.addAttachment(
+        entityType: 'device',
+        entityId: deviceId,
+        networkId: networkId,
+        bytes: Uint8List.fromList([1, 2, 3]),
+      );
+    }
+    await expectLater(
+      DeviceService.instance.addAttachment(
+        entityType: 'device',
+        entityId: deviceId,
+        networkId: networkId,
+        bytes: Uint8List.fromList([1]),
+      ),
+      throwsA(isA<StateError>()),
+    );
+  });
+
+  test('device Excel round-trip: export rows re-import as validated rows', () async {
+    final clientId = await ClientService.instance.create(Client(
+        uuid: newUuid(), networkId: networkId, fullName: 'عميل Excel', phone: '0779998887'));
+    final pointId = await DistributionService.instance.savePoint(
+        Point(uuid: newUuid(), networkId: networkId, name: 'نقطة Excel'));
+    await DeviceService.instance.save(Device(
+      uuid: newUuid(),
+      networkId: networkId,
+      kind: DeviceKind.home,
+      clientId: clientId,
+      pointId: pointId,
+      model: 'ONU X1',
+      ipAddress: '10.0.0.7',
+      macAddress: 'AA:BB:CC:DD:EE:09',
+      vlanId: '7',
+    ));
+
+    final rows = await DeviceService.instance.list(networkId, const DeviceFilter());
+    final bytes = DeviceExcelService.instance.createBytes(rows);
+    expect(bytes.length, greaterThan(100));
+
+    final parsed = DeviceExcelService.instance.readBytes(bytes);
+    expect(parsed.length, 1);
+    expect(parsed.single.isValid, isTrue, reason: '${parsed.single.errors}');
+    expect(parsed.single.values['ipAddress'], '10.0.0.7');
+    expect(parsed.single.values['macAddress'], 'aa:bb:cc:dd:ee:09');
+
+    // Importing the same row again is skipped as a duplicate.
+    final summary = await DeviceExcelService.instance.importRows(networkId, parsed);
+    expect(summary.inserted, 0);
+    expect(summary.skipped, 1);
+  });
+
+  test('plaintext v1 database upgrades to v2 keeping its rows', () async {
+    final path = '${dir.path}/legacy-v1.db';
+    final plaintext = await databaseFactoryFfi.openDatabase(path,
+        options: OpenDatabaseOptions(
+          version: 1,
+          onCreate: (db, version) async {
+            await db.execute(_schemaV1Sql);
+            await db.execute(_syncTriggersV1Sql);
+            await db.insert(
+                'meta', {'key': 'schema_version', 'value': '1'});
+          },
+        ));
+    await plaintext.insert('networks', {
+      'uuid': 'v1-network',
+      'name': 'شبكة قديمة',
+      'createdAt': DateTime.utc(2025).toIso8601String(),
+      'updatedAt': DateTime.utc(2025).toIso8601String(),
+    });
+    await plaintext.insert('points', {
+      'uuid': 'v1-point',
+      'networkId': 1,
+      'name': 'نقطة قديمة',
+      'updatedAt': DateTime.utc(2025).toIso8601String(),
+    });
+    await plaintext.close();
+
+    final db = await MakariDb.instance.openForTesting(path);
+    await MakariDb.verifyCurrentSchema(db);
+    final networks = await db.query('networks');
+    expect(networks.single['name'], 'شبكة قديمة');
+    expect((networks.single['code'] as String).isNotEmpty, isTrue);
+    final points = await db.query('points');
+    expect(points.single['name'], 'نقطة قديمة');
+    expect(points.single['status'], 'active');
+    final tables = (await db.rawQuery(
+            "SELECT name FROM sqlite_master WHERE type='table'"))
+        .map((r) => r['name'].toString())
+        .toSet();
+    expect(tables, containsAll(['ready_devices', 'switch_broadcast_links']));
+  });
+}
+
+/// The v1 schema (tables only), used to build a legacy plaintext database.
+const _schemaV1Sql = '''
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE networks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE, owner TEXT NOT NULL DEFAULT '',
+  location TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+  createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL, deletedAt TEXT);
+CREATE TABLE areas (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL UNIQUE,
+  networkId INTEGER NOT NULL, name TEXT NOT NULL COLLATE NOCASE,
+  parentId INTEGER NOT NULL DEFAULT 0, areaType TEXT NOT NULL DEFAULT 'main',
+  notes TEXT NOT NULL DEFAULT '', updatedAt TEXT NOT NULL, deletedAt TEXT,
+  UNIQUE(networkId, parentId, name));
+CREATE TABLE points (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL UNIQUE,
+  networkId INTEGER NOT NULL, areaId INTEGER, name TEXT NOT NULL COLLATE NOCASE,
+  placeType TEXT NOT NULL DEFAULT 'other', location TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '', updatedAt TEXT NOT NULL, deletedAt TEXT,
+  UNIQUE(networkId, name));
+CREATE TABLE clients (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL UNIQUE,
+  networkId INTEGER NOT NULL, fullName TEXT NOT NULL COLLATE NOCASE,
+  phone TEXT NOT NULL DEFAULT '', phoneHash TEXT NOT NULL DEFAULT '',
+  altPhone TEXT NOT NULL DEFAULT '', areaId INTEGER, address TEXT NOT NULL DEFAULT '',
+  connectionType TEXT NOT NULL DEFAULT 'wireless', notes TEXT NOT NULL DEFAULT '',
+  updatedAt TEXT NOT NULL, deletedAt TEXT);
+CREATE TABLE devices (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL UNIQUE,
+  networkId INTEGER NOT NULL, kind TEXT NOT NULL DEFAULT 'home',
+  clientId INTEGER, pointId INTEGER, name TEXT NOT NULL DEFAULT '',
+  manufacturer TEXT NOT NULL DEFAULT '', deviceType TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '', macAddress TEXT NOT NULL DEFAULT '',
+  ipAddress TEXT NOT NULL DEFAULT '', vlanId TEXT NOT NULL DEFAULT '',
+  broadcastType TEXT NOT NULL DEFAULT 'home', username TEXT NOT NULL DEFAULT '',
+  password TEXT NOT NULL DEFAULT '', location TEXT NOT NULL DEFAULT '',
+  installDate TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'monitoring',
+  lastCheckDate TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+  updatedAt TEXT NOT NULL, deletedAt TEXT,
+  CHECK(kind IN ('broadcast','home')));
+CREATE TABLE purchases (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL UNIQUE,
+  networkId INTEGER NOT NULL, category TEXT NOT NULL COLLATE NOCASE,
+  itemName TEXT NOT NULL COLLATE NOCASE, type TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '', quantity REAL NOT NULL DEFAULT 0,
+  unit TEXT NOT NULL DEFAULT 'قطعة', unitPrice REAL NOT NULL DEFAULT 0,
+  currency TEXT NOT NULL DEFAULT 'YER', minQuantity REAL NOT NULL DEFAULT 0,
+  invoiceNumber TEXT NOT NULL DEFAULT '', supplier TEXT NOT NULL DEFAULT '',
+  purchaseDate TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+  isDemo INTEGER NOT NULL DEFAULT 0, updatedAt TEXT NOT NULL, deletedAt TEXT);
+CREATE TABLE stock_movements (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL UNIQUE,
+  networkId INTEGER NOT NULL, purchaseId INTEGER NOT NULL, type TEXT NOT NULL,
+  quantity REAL NOT NULL, unitCost REAL NOT NULL DEFAULT 0,
+  currency TEXT NOT NULL DEFAULT 'YER', pointId INTEGER, clientId INTEGER,
+  deviceId INTEGER, transferRef TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '', createdAt TEXT NOT NULL,
+  updatedAt TEXT NOT NULL, deletedAt TEXT);
+CREATE TABLE point_assets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL UNIQUE,
+  networkId INTEGER NOT NULL, pointId INTEGER NOT NULL, purchaseId INTEGER,
+  name TEXT NOT NULL COLLATE NOCASE, assetType TEXT NOT NULL DEFAULT 'other',
+  model TEXT NOT NULL DEFAULT '', quantity REAL NOT NULL DEFAULT 1,
+  isManual INTEGER NOT NULL DEFAULT 0, notes TEXT NOT NULL DEFAULT '',
+  updatedAt TEXT NOT NULL, deletedAt TEXT);
+CREATE TABLE switch_ports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL UNIQUE,
+  networkId INTEGER NOT NULL, pointId INTEGER NOT NULL,
+  switchAssetId INTEGER NOT NULL, portNumber INTEGER NOT NULL,
+  isUplink INTEGER NOT NULL DEFAULT 0, deviceId INTEGER,
+  notes TEXT NOT NULL DEFAULT '', updatedAt TEXT NOT NULL, deletedAt TEXT,
+  UNIQUE(switchAssetId, portNumber));
+CREATE TABLE alerts_state (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, networkId INTEGER NOT NULL,
+  alertKey TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'snoozed',
+  snoozedUntil TEXT, note TEXT NOT NULL DEFAULT '', updatedAt TEXT NOT NULL,
+  UNIQUE(networkId, alertKey));
+CREATE TABLE attachments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, networkId INTEGER NOT NULL,
+  entityType TEXT NOT NULL, entityId INTEGER NOT NULL,
+  note TEXT NOT NULL DEFAULT '', data BLOB NOT NULL, createdAt TEXT NOT NULL);
+CREATE TABLE audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, networkId INTEGER NOT NULL DEFAULT 0,
+  at TEXT NOT NULL, action TEXT NOT NULL, entity TEXT NOT NULL,
+  entityId INTEGER, summary TEXT NOT NULL DEFAULT '');
+  CREATE TABLE sync_changes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, networkId INTEGER NOT NULL DEFAULT 0,
+    entity TEXT NOT NULL, entityUuid TEXT NOT NULL, operation TEXT NOT NULL,
+    payload TEXT NOT NULL, changedAt TEXT NOT NULL);
+''';
+
+/// Minimal v1 sync triggers (uuid + networkId only) so the fixture database
+/// does not reference the v2-only columns before the upgrade runs.
+const _syncTriggersV1Sql = '''
+CREATE TRIGGER trg_networks_insert AFTER INSERT ON networks BEGIN
+  INSERT INTO sync_changes(networkId, entity, entityUuid, operation, payload, changedAt)
+  VALUES (NEW.id, 'networks', NEW.uuid, 'upsert', json_object('id', NEW.id, 'uuid', NEW.uuid), strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+END;
+CREATE TRIGGER trg_points_insert AFTER INSERT ON points BEGIN
+  INSERT INTO sync_changes(networkId, entity, entityUuid, operation, payload, changedAt)
+  VALUES (NEW.networkId, 'points', NEW.uuid, 'upsert', json_object('id', NEW.id, 'uuid', NEW.uuid), strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+END;
+''';

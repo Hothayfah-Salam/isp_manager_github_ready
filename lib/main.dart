@@ -6,11 +6,15 @@ import 'core/db.dart';
 import 'screens/home_screen.dart';
 import 'screens/lock_screen.dart';
 import 'services/notification_service.dart';
+import 'services/temp_files.dart';
 import 'utils/app_utils.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MakariDb.initPlatform();
+  // Remove shared export leftovers from earlier sessions (they may contain
+  // customer names and phone numbers).
+  await TempFiles.cleanupStale();
   runApp(const MakariApp());
 }
 

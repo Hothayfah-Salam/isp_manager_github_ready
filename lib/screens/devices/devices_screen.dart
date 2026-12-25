@@ -1,7 +1,9 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/audit.dart';
 import '../../models/entities.dart';
+import '../../services/device_excel_service.dart';
 import '../../services/device_service.dart';
 import '../../utils/app_utils.dart';
 import '../../widgets/common.dart';
@@ -42,12 +44,115 @@ class _DevicesScreenState extends State<DevicesScreen> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _exportDevices() async {
+    try {
+      final rows = await DeviceService.instance.list(
+        widget.networkId,
+        DeviceFilter(kind: _kind, status: _status, search: _search.text, manufacturer: _manufacturer),
+      );
+      final bytes = DeviceExcelService.instance.createBytes(rows);
+      final path = await FilePicker.saveFile(
+        dialogTitle: 'تصدير الأجهزة إلى Excel',
+        fileName: 'devices_${widget.networkId}.xlsx',
+        bytes: bytes,
+      );
+      if (path != null && mounted) showSnack(context, 'تم تصدير ${rows.length} جهاز: $path');
+    } catch (error) {
+      if (mounted) showError(context, error);
+    }
+  }
+
+  Future<void> _importDevices() async {
+    final file = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ['xlsx', 'xls']);
+    if (file == null || !mounted) return;
+    List<DeviceImportRow> parsed;
+    try {
+      final bytes = await file.readAsBytes();
+      parsed = DeviceExcelService.instance.readBytes(bytes);
+    } catch (error) {
+      if (mounted) showError(context, error);
+      return;
+    }
+    if (!mounted) return;
+    final valid = parsed.where((r) => r.isValid).length;
+    final mode = await showDialog<ImportDuplicateMode>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('معاينة استيراد Excel'),
+        content: SizedBox(
+          width: 520,
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('صفوف صالحة: $valid من ${parsed.length}'),
+              const SizedBox(height: 8),
+              const Text('الصفوف الخاطئة ستُتخطى. الأجهزة المكررة (نفس IP أو MAC) تُتخطى افتراضيًا ويمكن تحديثها بدلًا من ذلك.',
+                  style: TextStyle(color: AppColors.muted, fontSize: 12)),
+              const SizedBox(height: 8),
+              for (final row in parsed.take(30))
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Text(
+                    row.isValid
+                        ? 'سطر ${row.rowNumber}: ${row.values['customerName'] ?? ''} — ${row.values['ipAddress'] ?? ''}'
+                        : 'سطر ${row.rowNumber}: ${row.errors.join('، ')}',
+                    style: TextStyle(color: row.isValid ? null : AppColors.red, fontSize: 12),
+                  ),
+                ),
+              if (parsed.length > 30)
+                const Text('…توجد صفوف إضافية ستُعالج كلها.', style: TextStyle(color: AppColors.muted, fontSize: 12)),
+            ]),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, ImportDuplicateMode.update),
+            child: const Text('استيراد وتحديث المكرر'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, ImportDuplicateMode.skip),
+            child: const Text('استيراد وتخطي المكرر'),
+          ),
+        ],
+      ),
+    );
+    if (mode == null || !mounted) return;
+    try {
+      final summary = await DeviceExcelService.instance.importRows(widget.networkId, parsed, mode: mode);
+      if (mounted) {
+        showSnack(context, 'اكتمل الاستيراد: جديد ${summary.inserted}، محدّث ${summary.updated}، متخطى ${summary.skipped}');
+      }
+    } catch (error) {
+      if (mounted) showError(context, error);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final title = _kind == null ? 'الأجهزة' : _kind!.plural;
     return Scaffold(
       appBar: AppBar(
         title: Text(title),
+        actions: [
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.more_vert),
+            tooltip: 'استيراد وتصدير Excel',
+            onSelected: (value) async {
+              if (value == 'import') {
+                await _importDevices();
+              } else if (value == 'export') {
+                await _exportDevices();
+              } else if (value == 'template') {
+                await _exportDevices();
+              }
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(value: 'import', child: ListTile(leading: Icon(Icons.file_upload_outlined), title: Text('استيراد من Excel'))),
+              PopupMenuItem(value: 'export', child: ListTile(leading: Icon(Icons.file_download_outlined), title: Text('تصدير الأجهزة Excel'))),
+              PopupMenuItem(value: 'template', child: ListTile(leading: Icon(Icons.table_chart_outlined), title: Text('تصدير حسب الفلاتر الحالية'))),
+            ],
+          ),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(104),
           child: Padding(

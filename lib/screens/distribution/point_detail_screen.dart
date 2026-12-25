@@ -88,7 +88,9 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
     final id = point.id!;
     return Scaffold(
       appBar: AppBar(
-        title: Text(point.name),
+        title: Text(point.pointNumber.trim().isEmpty
+            ? point.name
+            : '${point.pointNumber} — ${point.name}'),
         actions: [
           IconButton(
             tooltip: 'ملصق QR',
@@ -134,12 +136,16 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
                 ),
               ]),
             ),
+            const SizedBox(height: 12),
+            _pointInfoCard(point),
             const SizedBox(height: 16),
             _devicesSection(networkId, id),
             const SizedBox(height: 12),
             _assetsSection(networkId, id),
             const SizedBox(height: 12),
             _portsSection(networkId, id),
+            const SizedBox(height: 12),
+            _broadcastLinksSection(networkId, id),
             const SizedBox(height: 12),
             _stockSection(networkId, id),
             const SizedBox(height: 12),
@@ -149,6 +155,53 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  static Color _statusColor(PointStatus status) => switch (status) {
+        PointStatus.active => AppColors.green,
+        PointStatus.maintenance => AppColors.orange,
+        PointStatus.down => AppColors.red,
+      };
+
+  Widget _infoRow(IconData icon, String label, String value) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(children: [
+          Icon(icon, size: 18, color: AppColors.muted),
+          const SizedBox(width: 8),
+          Text('$label: ', style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+          Expanded(child: Text(value, style: const TextStyle(fontSize: 13))),
+        ]),
+      );
+
+  Widget _pointInfoCard(Point point) {
+    final hasDetails = point.pointNumber.trim().isNotEmpty ||
+        point.ownerName.isNotEmpty ||
+        point.powerSourceType.isNotEmpty ||
+        point.netSourceType.isNotEmpty ||
+        point.hasGps;
+    if (!hasDetails) return const SizedBox.shrink();
+    return AppCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        _sectionHeader(Icons.info_outline, 'بيانات النقطة'),
+        if (point.pointNumber.trim().isNotEmpty)
+          _infoRow(Icons.tag, 'رقم النقطة', point.pointNumber),
+        _infoRow(Icons.flag_outlined, 'الحالة', point.status.label),
+        if (point.ownerName.isNotEmpty)
+          _infoRow(Icons.person_outline, 'مالك الموقع', point.ownerName),
+        if (point.ownerPhone.isNotEmpty)
+          _infoRow(Icons.phone_outlined, 'هاتف المالك', point.ownerPhone),
+        if (point.powerSourceType.isNotEmpty)
+          _infoRow(Icons.bolt_outlined, 'مصدر الكهرباء',
+              [point.powerSourceType, point.powerSourceNote].where((e) => e.trim().isNotEmpty).join(' — ')),
+        if (point.netSourceType.isNotEmpty)
+          _infoRow(Icons.wifi_outlined, 'مصدر الإنترنت',
+              [point.netSourceType, point.netSourceNote].where((e) => e.trim().isNotEmpty).join(' — ')),
+        if (point.hasGps)
+          _infoRow(Icons.explore_outlined, 'الإحداثيات', '${point.latitude}, ${point.longitude}'),
+        const SizedBox(height: 4),
+        StatusBadge(text: point.status.label, color: _statusColor(point.status)),
+      ]),
     );
   }
 
@@ -231,7 +284,7 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
                     contentPadding: EdgeInsets.zero,
                     leading: Icon(assetIcon(asset.assetType)),
                     title: Text('${asset.name}${asset.model.isEmpty ? '' : ' — ${asset.model}'}'),
-                    subtitle: Text('${asset.assetType.label} • الكمية ${formatQuantity(asset.quantity)}'),
+                    subtitle: Text('${asset.assetType.label} • الكمية ${formatQuantity(asset.quantity)} • الحالة ${asset.conditionStatus.label}'),
                     trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                       StatusBadge(
                         text: asset.isManual ? 'يدوي / قديم' : 'مرتبط بالمخزون',
@@ -265,6 +318,150 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
         ]),
       );
 
+  Widget _broadcastLinksSection(int networkId, int pointId) => AppCard(
+        child: Column(children: [
+          _sectionHeader(Icons.link, 'ربط أجهزة البث بالسويتش', action: IconButton(
+            tooltip: 'إضافة ربط',
+            icon: const Icon(Icons.add),
+            onPressed: () => _editBroadcastLink(networkId, pointId, null),
+          )),
+          FutureBuilder<List<SwitchBroadcastLink>>(
+            future: DistributionService.instance.broadcastLinks(pointId),
+            builder: (context, snapshot) {
+              final links = snapshot.data ?? const <SwitchBroadcastLink>[];
+              if (links.isEmpty) {
+                return const Align(
+                  alignment: Alignment.centerRight,
+                  child: Text('اربط جهاز البث بالسويتش الذي يغذيه في هذه النقطة.',
+                      style: TextStyle(color: AppColors.muted)),
+                );
+              }
+              return FutureBuilder<List<PointAsset>>(
+                future: DistributionService.instance.assets(pointId),
+                builder: (context, assetsSnapshot) {
+                  final assets = assetsSnapshot.data ?? const <PointAsset>[];
+                  String assetName(int id) =>
+                      assets.where((a) => a.id == id).firstOrNull?.name ?? 'سويتش $id';
+                  return Column(children: [
+                    for (final link in links)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.cell_tower, color: AppColors.cyan),
+                        title: Text('سويتش: ${assetName(link.switchAssetId)}'),
+                        subtitle: Text(link.notes.isEmpty ? 'جهاز بث مرتبط' : link.notes),
+                        trailing: IconButton(
+                          tooltip: 'فك الربط',
+                          icon: const Icon(Icons.link_off),
+                          onPressed: () async {
+                            final ok = await confirmDialog(context,
+                                title: 'فك الربط',
+                                message: 'سيتم فك ربط جهاز البث عن هذا السويتش.',
+                                confirmText: 'فك الربط',
+                                destructive: true);
+                            if (!ok || !context.mounted) return;
+                            await runAction(context,
+                                () => DistributionService.instance.deleteBroadcastLink(link));
+                          },
+                        ),
+                      ),
+                  ]);
+                },
+              );
+            },
+          ),
+        ]),
+      );
+
+  Future<void> _editBroadcastLink(int networkId, int pointId, SwitchBroadcastLink? link) async {
+    final assets = await DistributionService.instance.assets(pointId);
+    final switches = assets.where((a) => a.assetType == AssetType.switch_).toList();
+    if (switches.isEmpty) {
+      if (mounted) showSnack(context, 'أضف سويتشًا في الأصول أولًا.', error: true);
+      return;
+    }
+    final devices = (await DeviceService.instance.list(networkId, DeviceFilter(pointId: pointId)))
+        .where((r) => r.device.kind == DeviceKind.broadcast)
+        .toList();
+    if (devices.isEmpty) {
+      if (mounted) showSnack(context, 'لا توجد أجهزة بث على هذه النقطة للربط.', error: true);
+      return;
+    }
+    if (!mounted) return;
+    final notes = TextEditingController(text: link?.notes ?? '');
+    final formKey = GlobalKey<FormState>();
+    var switchId = switches.first.id!;
+    int? deviceId = devices.first.device.id;
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: const Text('ربط جهاز بث بسويتش'),
+          content: SizedBox(
+            width: 420,
+            child: Form(
+              key: formKey,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                DropdownButtonFormField<int>(
+                  initialValue: switchId,
+                  decoration: fieldDecoration('السويتش'),
+                  items: [
+                    for (final s in switches)
+                      DropdownMenuItem(value: s.id, child: Text(s.name)),
+                  ],
+                  onChanged: (v) => setState(() => switchId = v ?? switchId),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<int?>(
+                  initialValue: deviceId,
+                  isExpanded: true,
+                  decoration: fieldDecoration('جهاز البث'),
+                  items: [
+                    for (final d in devices)
+                      DropdownMenuItem<int?>(
+                        value: d.device.id,
+                        child: Text(DeviceService.displayName(d.device),
+                            overflow: TextOverflow.ellipsis),
+                      ),
+                  ],
+                  onChanged: (v) => setState(() => deviceId = v),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: notes,
+                  decoration: fieldDecoration('ملاحظات الربط', icon: Icons.notes),
+                ),
+              ]),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+            FilledButton(
+              onPressed: () async {
+                if (!formKey.currentState!.validate() || deviceId == null) return;
+                try {
+                  await DistributionService.instance.saveBroadcastLink(SwitchBroadcastLink(
+                    id: link?.id,
+                    uuid: link?.uuid ?? newUuid(),
+                    networkId: networkId,
+                    pointId: pointId,
+                    switchAssetId: switchId,
+                    deviceId: deviceId!,
+                    notes: notes.text,
+                  ));
+                  if (context.mounted) Navigator.pop(context, true);
+                } catch (error) {
+                  if (context.mounted) showError(context, error);
+                }
+              },
+              child: const Text('حفظ الربط'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (saved == true && mounted) showSnack(context, 'تم حفظ الربط');
+  }
+
   Future<void> _editAsset(int networkId, int pointId, PointAsset? asset) async {
     final name = TextEditingController(text: asset?.name ?? '');
     final model = TextEditingController(text: asset?.model ?? '');
@@ -272,6 +469,7 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
     final notes = TextEditingController(text: asset?.notes ?? '');
     final formKey = GlobalKey<FormState>();
     var type = asset?.assetType ?? AssetType.switch_;
+    var condition = asset?.conditionStatus ?? AssetCondition.good;
     int? purchaseId = asset?.purchaseId;
     final saved = await showDialog<bool>(
       context: context,
@@ -299,6 +497,16 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
                         DropdownMenuItem(value: t, child: Text(t.label)),
                     ],
                     onChanged: (v) => setState(() => type = v ?? AssetType.other),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<AssetCondition>(
+                    initialValue: condition,
+                    decoration: fieldDecoration('حالة الأصل'),
+                    items: [
+                      for (final c in AssetCondition.values)
+                        DropdownMenuItem(value: c, child: Text(c.label)),
+                    ],
+                    onChanged: (v) => setState(() => condition = v ?? AssetCondition.good),
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
@@ -365,6 +573,7 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
                     model: model.text,
                     quantity: v.parseDecimal(qty.text) ?? 1,
                     isManual: purchaseId == null,
+                    conditionStatus: condition,
                     notes: notes.text,
                   ));
                   if (context.mounted) Navigator.pop(context, true);
@@ -452,6 +661,8 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
     if (!mounted) return;
     final number = TextEditingController(text: port == null ? '' : '${port.portNumber}');
     final notes = TextEditingController(text: port?.notes ?? '');
+    final customer = TextEditingController(text: port?.customerName ?? '');
+    final modem = TextEditingController(text: port?.modemReference ?? '');
     final formKey = GlobalKey<FormState>();
     var switchId = port?.switchAssetId ?? switches.first.id!;
     int? deviceId = port?.deviceId;
@@ -510,6 +721,16 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
+                  controller: customer,
+                  decoration: fieldDecoration('اسم العميل على المنفذ', icon: Icons.person_outline),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: modem,
+                  decoration: fieldDecoration('مرجع المودم / الجهاز', icon: Icons.router_outlined),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
                   controller: notes,
                   decoration: fieldDecoration('ملاحظات', icon: Icons.notes),
                 ),
@@ -539,6 +760,8 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
                     portNumber: int.parse(number.text),
                     isUplink: uplink,
                     deviceId: deviceId,
+                    customerName: customer.text,
+                    modemReference: modem.text,
                     notes: notes.text,
                   ));
                   if (context.mounted) Navigator.pop(context, true);

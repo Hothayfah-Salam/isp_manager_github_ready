@@ -72,10 +72,7 @@ class MakariDb {
     final db = await _openEncrypted(path, passphrase,
         version: schemaVersion,
         onCreate: (db, version) async => _create(db),
-        onUpgrade: (db, from, to) async {
-          throw StateError(
-              'إصدار قاعدة البيانات $from غير معروف لهذا الإصدار من التطبيق.');
-        });
+        onUpgrade: (db, from, to) async => _upgrade(db, from, to));
     _db = db;
     return db;
   }
@@ -119,6 +116,70 @@ class MakariDb {
     }
   }
 
+  /// Upgrades a v1 database to v2 in place. Only additive changes are made
+  /// (new columns with defaults, new tables, indexes and sync triggers), so
+  /// existing rows, the stock ledger and encrypted columns stay untouched.
+  static Future<void> _upgrade(Database db, int from, int to) async {
+    if (from != 1 || to != schemaVersion) {
+      throw StateError(
+          'إصدار قاعدة البيانات $from غير معروف لهذا الإصدار من التطبيق.');
+    }
+    await db.execute(createSchemaV2TablesSql);
+    for (final entry in schemaV2AddedColumns.entries) {
+      final existing = (await db.rawQuery('PRAGMA table_info(${entry.key})'))
+          .map((r) => r['name'].toString())
+          .toSet();
+      for (final (column, definition) in entry.value) {
+        if (!existing.contains(column)) {
+          await db.execute(
+              'ALTER TABLE ${entry.key} ADD COLUMN $column $definition');
+        }
+      }
+    }
+    await db.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_networks_code "
+        "ON networks(code) WHERE code <> '' AND deletedAt IS NULL");
+    await db.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_points_number "
+        "ON points(networkId, pointNumber) WHERE pointNumber <> '' AND deletedAt IS NULL");
+    // Backfill a short code for every existing network (same scheme as the
+    // reference build) so point numbers can be generated immediately.
+    final rows = await db.query('networks', columns: ['id', 'name', 'code']);
+    const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    final used = <String>{
+      for (final r in rows)
+        if ('${r['code'] ?? ''}'.isNotEmpty) '${r['code']}'.toUpperCase(),
+    };
+    for (final row in rows) {
+      if ('${row['code'] ?? ''}'.isNotEmpty) continue;
+      final id = (row['id'] as num).toInt();
+      var code = id == 1 && '${row['name']}'.contains('مكاري')
+          ? 'MKR'
+          : 'N${letters[(id ~/ 26) % 26]}${letters[id % 26]}';
+      if (used.contains(code)) {
+        code = 'X${letters[(id ~/ 26) % 26]}${letters[id % 26]}';
+      }
+      var attempt = 2;
+      while (used.contains(code)) {
+        code = 'X$attempt${letters[id % 26]}';
+        attempt++;
+      }
+      used.add(code);
+      await db.update('networks', {'code': code},
+          where: 'id = ?', whereArgs: [id]);
+    }
+    // Recreate sync triggers so the new columns are replicated as well.
+    for (final table in syncedTables.keys) {
+      for (final op in const ['insert', 'update', 'delete']) {
+        await db.execute('DROP TRIGGER IF EXISTS trg_${table}_$op');
+      }
+    }
+    await db.execute(syncTriggersSql());
+    await db.insert('meta',
+        {'key': 'schema_version', 'value': '$schemaVersion'},
+        conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
   /// Checks integrity, application tables and schema version on an open DB.
   static Future<void> verifyCurrentSchema(Database db) async {
     final integrity = await db.rawQuery('PRAGMA integrity_check');
@@ -141,6 +202,29 @@ class MakariDb {
     }
   }
 
+  /// Verifies a plaintext database that may still be at schema v1: such a
+  /// database is upgraded in place (additive only) before encryption, so the
+  /// exported file already has the current schema.
+  static Future<void> _verifyOrUpgradePlaintext(Database db) async {
+    final tables = (await db
+            .rawQuery("SELECT name FROM sqlite_master WHERE type='table'"))
+        .map((row) => row['name'].toString())
+        .toSet();
+    final version = (await db.rawQuery('PRAGMA user_version'))
+        .first.values.first as int;
+    if (version == schemaVersion) {
+      await verifyCurrentSchema(db);
+      return;
+    }
+    if (version == 1 && isSchemaV1(tables)) {
+      await _upgrade(db, 1, schemaVersion);
+      await db.execute('PRAGMA user_version = $schemaVersion');
+      await verifyCurrentSchema(db);
+      return;
+    }
+    await verifyCurrentSchema(db);
+  }
+
   Future<void> _migratePlaintextDatabase(
       String path, String passphrase) async {
     final sourceFile = File(path);
@@ -158,7 +242,7 @@ class MakariDb {
         Database? recovered;
         try {
           recovered = await _openEncrypted(path, passphrase, readOnly: true);
-          await verifyCurrentSchema(recovered);
+          await _verifyRecovered(recovered);
           await recovered.close();
           recovered = null;
           await rollbackFile.delete();
@@ -182,7 +266,7 @@ class MakariDb {
       // modified until a fully exported and validated encrypted file exists.
       plaintext = await databaseFactory.openDatabase(path,
           options: OpenDatabaseOptions());
-      await verifyCurrentSchema(plaintext);
+      await _verifyOrUpgradePlaintext(plaintext);
       await plaintext.rawQuery('PRAGMA wal_checkpoint(FULL)');
       await plaintext.rawQuery('PRAGMA journal_mode = DELETE');
 
@@ -269,12 +353,33 @@ class MakariDb {
     });
   }
 
+  /// A recovered SQLCipher file may still be at v1 if the process stopped
+  /// after the rename but before the upgrade ran; accept v1 here and let the
+  /// normal open path upgrade it.
+  static Future<void> _verifyRecovered(Database db) async {
+    try {
+      await verifyCurrentSchema(db);
+      return;
+    } on FormatException {
+      final tables = (await db
+              .rawQuery("SELECT name FROM sqlite_master WHERE type='table'"))
+          .map((row) => row['name'].toString())
+          .toSet();
+      final version = (await db.rawQuery('PRAGMA user_version'))
+          .first.values.first as int;
+      if (version == 1 && isSchemaV1(tables)) return;
+      rethrow;
+    }
+  }
+
   /// Deletes every row but keeps the schema (used by "حذف البيانات التجريبية").
   Future<void> clearAllData() async {
     final db = await database;
     await db.transaction((txn) async {
       for (final table in [
         'attachments',
+        'ready_devices',
+        'switch_broadcast_links',
         'switch_ports',
         'point_assets',
         'stock_movements',

@@ -31,6 +31,39 @@ class NetworkService {
 
   Future<Database> get _db => MakariDb.instance.database;
 
+  static final _codePattern = RegExp(r'^[A-Za-z]{3,4}$');
+  static final _colorPattern = RegExp(r'^#[0-9A-Fa-f]{6}$');
+
+  /// Validates and normalises the identity fields merged from the reference
+  /// build. An empty code is allowed (legacy rows); a given code must be
+  /// 3–4 letters and unique across networks.
+  static Network normalizeIdentity(Network network) {
+    final code = network.code.trim().toUpperCase();
+    if (code.isNotEmpty && !_codePattern.hasMatch(code)) {
+      throw ArgumentError('رمز الشبكة يجب أن يكون 3 أو 4 أحرف إنجليزية.');
+    }
+    final color = network.colorHex.trim().isEmpty
+        ? '#0d9488'
+        : network.colorHex.trim();
+    if (!_colorPattern.hasMatch(color)) {
+      throw ArgumentError('لون الشبكة يجب أن يكون بصيغة صحيحة مثل #0D9488.');
+    }
+    return network.copyWith(code: code, colorHex: color.toLowerCase());
+  }
+
+  Future<void> _ensureCodeUnique(
+      DatabaseExecutor txn, String code, int? exceptId) async {
+    if (code.isEmpty) return;
+    final rows = await txn.query('networks',
+        columns: ['id'],
+        where: "upper(code) = upper(?) AND code <> ''${exceptId == null ? '' : ' AND id <> ?'}",
+        whereArgs: [code, ?exceptId],
+        limit: 1);
+    if (rows.isNotEmpty) {
+      throw StateError('رمز الشبكة «$code» مستخدم لشبكة أخرى.');
+    }
+  }
+
   Future<List<Network>> list() async {
     final db = await _db;
     final rows = await db.query('networks',
@@ -44,18 +77,34 @@ class NetworkService {
     return rows.isEmpty ? null : Network.fromMap(rows.first);
   }
 
-  Future<int> create({required String name, String owner = '', String location = '', String notes = ''}) async {
+  Future<int> create({
+    required String name,
+    String code = '',
+    String colorHex = '#0d9488',
+    bool isActive = true,
+    String owner = '',
+    String phone = '',
+    String area = '',
+    String location = '',
+    String notes = '',
+  }) async {
     final db = await _db;
-    final network = Network(
+    final network = normalizeIdentity(Network(
       uuid: newUuid(),
       name: name,
+      code: code,
+      colorHex: colorHex,
+      isActive: isActive,
       owner: owner,
+      phone: phone,
+      area: area,
       location: location,
       notes: notes,
       createdAt: nowIso(),
       updatedAt: nowIso(),
-    );
+    ));
     final id = await db.transaction((txn) async {
+      await _ensureCodeUnique(txn, network.code, null);
       final id = await txn.insert('networks', network.toMap());
       await Audit.log(txn,
           networkId: id, action: 'create', entity: 'network', entityId: id,
@@ -69,12 +118,14 @@ class NetworkService {
   Future<void> update(Network network) async {
     final id = network.id;
     if (id == null) throw ArgumentError('الشبكة غير محفوظة.');
+    final normalized = normalizeIdentity(network);
     final db = await _db;
     await db.transaction((txn) async {
-      await txn.update('networks', network.toMap(), where: 'id = ?', whereArgs: [id]);
+      await _ensureCodeUnique(txn, normalized.code, id);
+      await txn.update('networks', normalized.toMap(), where: 'id = ?', whereArgs: [id]);
       await Audit.log(txn,
           networkId: id, action: 'update', entity: 'network', entityId: id,
-          summary: 'تعديل بيانات الشبكة ${network.name.trim()}');
+          summary: 'تعديل بيانات الشبكة ${normalized.name.trim()}');
     });
     AppEvents.notify();
   }

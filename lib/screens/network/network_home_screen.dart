@@ -17,11 +17,12 @@ import '../distribution/distribution_screen.dart';
 import '../home_screen.dart';
 import '../inventory/inventory_screen.dart';
 import '../inventory/purchases_screen.dart';
+import '../inventory/ready_devices_screen.dart';
 import '../reports/reports_screen.dart';
 import '../search/search_screen.dart';
 import '../settings/settings_screen.dart';
 
-enum _Dest { dashboard, clients, broadcast, home, points, inventory, purchases, reports, alerts }
+enum _Dest { dashboard, clients, broadcast, home, points, readyDevices, inventory, purchases, reports, alerts }
 
 class NetworkHomeScreen extends StatefulWidget {
   final int networkId;
@@ -82,6 +83,7 @@ class _NetworkHomeScreenState extends State<NetworkHomeScreen> {
       _Dest.broadcast => DevicesScreen(networkId: widget.networkId, initialKind: DeviceKind.broadcast),
       _Dest.home => DevicesScreen(networkId: widget.networkId, initialKind: DeviceKind.home),
       _Dest.points => DistributionScreen(networkId: widget.networkId),
+      _Dest.readyDevices => ReadyDevicesScreen(networkId: widget.networkId),
       _Dest.inventory => InventoryScreen(networkId: widget.networkId),
       _Dest.purchases => PurchasesScreen(networkId: widget.networkId),
       _Dest.reports => ReportsScreen(networkId: widget.networkId),
@@ -164,6 +166,7 @@ class _NetworkHomeScreenState extends State<NetworkHomeScreen> {
                   NavigationRailDestination(icon: Icon(Icons.cell_tower), label: Text('أجهزة البث')),
                   NavigationRailDestination(icon: Icon(Icons.router_outlined), label: Text('المنزلية')),
                   NavigationRailDestination(icon: Icon(Icons.location_on_outlined), label: Text('النقاط')),
+                  NavigationRailDestination(icon: Icon(Icons.tune), label: Text('أجهزة جاهزة')),
                   NavigationRailDestination(icon: Icon(Icons.inventory_2_outlined), label: Text('المخزون')),
                   NavigationRailDestination(icon: Icon(Icons.shopping_cart_outlined), label: Text('المشتريات')),
                   NavigationRailDestination(icon: Icon(Icons.bar_chart), label: Text('التقارير')),
@@ -245,6 +248,7 @@ class _Dashboard extends StatelessWidget {
             SectionCard(icon: Icons.cell_tower, title: 'أجهزة البث', subtitle: 'VBNT، OpenWrt، D-Link، TP-Link، Netis', color: AppColors.cyan, onTap: () => onOpen(_Dest.broadcast)),
             SectionCard(icon: Icons.router_outlined, title: 'الأجهزة المنزلية', subtitle: 'مرتبطة بالعميل والنقطة', color: AppColors.blue, onTap: () => onOpen(_Dest.home)),
             SectionCard(icon: Icons.account_tree_outlined, title: 'النقاط والمناطق', subtitle: 'الأصول والمنافذ والمخزون في كل نقطة', color: AppColors.orange, onTap: () => onOpen(_Dest.points)),
+            SectionCard(icon: Icons.tune, title: 'الأجهزة الجاهزة', subtitle: 'وحدات مهيأة بالمخزون تُركّب في النقاط', color: AppColors.cyan, onTap: () => onOpen(_Dest.readyDevices)),
             SectionCard(icon: Icons.inventory_2_outlined, title: 'المخزون', subtitle: 'الأرصدة وحركات الصرف والتحويل', color: AppColors.yellow, onTap: () => onOpen(_Dest.inventory), badge: stats.lowStock),
             SectionCard(icon: Icons.shopping_cart_outlined, title: 'المشتريات', subtitle: 'الوارد وسعره بالريال اليمني أو السعودي أو الدولار', color: AppColors.green, onTap: () => onOpen(_Dest.purchases)),
             SectionCard(icon: Icons.bar_chart, title: 'التقارير', subtitle: 'PDF وExcel وCSV', color: AppColors.purple, onTap: () => onOpen(_Dest.reports)),

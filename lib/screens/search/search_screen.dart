@@ -5,11 +5,13 @@ import '../../services/client_service.dart';
 import '../../services/device_service.dart';
 import '../../services/distribution_service.dart';
 import '../../services/inventory_service.dart';
+import '../../services/ready_device_service.dart';
 import '../../utils/app_utils.dart';
 import '../../widgets/common.dart';
 import '../clients/client_details_screen.dart';
 import '../devices/device_details_screen.dart';
 import '../distribution/point_detail_screen.dart';
+import '../inventory/ready_devices_screen.dart';
 import '../inventory/purchase_details_screen.dart';
 
 class SearchScreen extends StatefulWidget {
@@ -29,6 +31,7 @@ class _SearchScreenState extends State<SearchScreen> {
   List<PointRow> _points = const [];
   List<AreaRow> _areas = const [];
   List<StockItem> _purchases = const [];
+  List<ReadyDeviceRow> _readyDevices = const [];
 
   @override
   void initState() {
@@ -52,6 +55,7 @@ class _SearchScreenState extends State<SearchScreen> {
         ClientService.instance.list(widget.networkId, search: q),
         DistributionService.instance.points(widget.networkId, search: q),
         InventoryService.instance.purchases(widget.networkId, search: q),
+        ReadyDeviceService.instance.list(widget.networkId, search: q),
       ]);
       final areas = (await DistributionService.instance.areas(widget.networkId))
           .where((a) => a.area.name.contains(q))
@@ -62,6 +66,7 @@ class _SearchScreenState extends State<SearchScreen> {
         _clients = results[1] as List<ClientSummary>;
         _points = results[2] as List<PointRow>;
         _purchases = results[3] as List<StockItem>;
+        _readyDevices = results[4] as List<ReadyDeviceRow>;
         _areas = areas;
       });
     } catch (error) {
@@ -73,7 +78,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final total = _devices.length + _clients.length + _points.length + _areas.length + _purchases.length;
+    final total = _devices.length + _clients.length + _points.length + _areas.length + _purchases.length + _readyDevices.length;
     return Scaffold(
       appBar: AppBar(
         title: TextField(
@@ -82,7 +87,7 @@ class _SearchScreenState extends State<SearchScreen> {
           textInputAction: TextInputAction.search,
           onSubmitted: (_) => _search(),
           decoration: const InputDecoration(
-            hintText: 'ابحث: اسم، هاتف، IP، MAC، نقطة، صنف، مورد…',
+            hintText: 'ابحث: اسم، هاتف، IP، MAC، رقم نقطة، صنف، مورد…',
             border: InputBorder.none,
           ),
         ),
@@ -117,6 +122,23 @@ class _SearchScreenState extends State<SearchScreen> {
                                     builder: (_) => DeviceDetailsScreen(deviceId: d.device.id!))),
                               ),
                           ]),
+                          _group('الأجهزة الجاهزة (${_readyDevices.length})', [
+                            for (final r in _readyDevices)
+                              ListTile(
+                                leading: Icon(Icons.tune, color: r.ready.isReady ? AppColors.green : AppColors.blue),
+                                title: Text(r.itemName),
+                                subtitle: Text([
+                                  r.category,
+                                  r.ready.status.label,
+                                  if (r.ready.ipAddress.isNotEmpty) r.ready.ipAddress,
+                                  if (r.ready.macAddress.isNotEmpty) r.ready.macAddress,
+                                  if (r.ready.location.isNotEmpty) r.ready.location,
+                                ].join(' • ')),
+                                trailing: StatusBadge(text: r.ready.status.label, color: r.ready.isReady ? AppColors.green : AppColors.blue),
+                                onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                                    builder: (_) => ReadyDevicesScreen(networkId: widget.networkId))),
+                              ),
+                          ]),
                           _group('العملاء (${_clients.length})', [
                             for (final c in _clients)
                               ListTile(
@@ -131,8 +153,13 @@ class _SearchScreenState extends State<SearchScreen> {
                             for (final p in _points)
                               ListTile(
                                 leading: Icon(placeIcon(p.point.placeType)),
-                                title: Text(p.point.name),
-                                subtitle: Text(p.areaPath),
+                                title: Text(p.point.pointNumber.trim().isEmpty ? p.point.name : '${p.point.pointNumber} — ${p.point.name}'),
+                                subtitle: Text([
+                                  p.areaPath,
+                                  p.point.status.label,
+                                  if (p.point.ownerName.isNotEmpty) p.point.ownerName,
+                                  if (p.point.location.isNotEmpty) p.point.location,
+                                ].join(' • ')),
                                 onTap: () => Navigator.of(context).push(MaterialPageRoute(
                                     builder: (_) => PointDetailScreen(pointId: p.point.id!))),
                               ),
