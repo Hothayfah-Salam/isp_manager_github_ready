@@ -3,145 +3,130 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/entities.dart';
 import '../../services/distribution_service.dart';
+import '../../services/network_service.dart';
 import '../../utils/app_utils.dart';
 import '../../utils/validators.dart';
 import '../../widgets/common.dart';
 import '../../widgets/pickers.dart';
 
-Future<int?> showPointForm(BuildContext context, {required int networkId, Point? point}) {
-  return showDialog<int>(
-    context: context,
-    builder: (context) => _PointFormDialog(networkId: networkId, point: point),
+/// Box contents offered as quick counters when a point is created. Any other
+/// type can be added by name below them.
+const _boxPresets = <(String, AssetType, String)>[
+  ('صندوق وتر بروف', AssetType.other, 'Waterproof Box'),
+  ('سويتش D-Link 8 Port', AssetType.switch_, 'D-Link 8 Port'),
+  ('فيش وأفياش', AssetType.other, ''),
+  ('محولات PoE', AssetType.other, 'PoE'),
+];
+
+/// Opens the add/edit point form as a full screen (matching the reference
+/// build) and returns the saved point id.
+Future<int?> showPointForm(
+  BuildContext context, {
+  required int networkId,
+  Point? point,
+}) {
+  return Navigator.of(context).push<int>(
+    MaterialPageRoute(
+      builder: (_) => PointFormScreen(networkId: networkId, point: point),
+    ),
   );
 }
 
-class _PointFormDialog extends StatefulWidget {
+/// Add / edit a distribution point (site), matching the reference form:
+/// network card, basics, GPS, owner, power/internet source chips with the
+/// cascading area picker, box contents at creation, then notes.
+class PointFormScreen extends StatefulWidget {
   final int networkId;
   final Point? point;
-  const _PointFormDialog({required this.networkId, this.point});
+  const PointFormScreen({super.key, required this.networkId, this.point});
 
   @override
-  State<_PointFormDialog> createState() => _PointFormDialogState();
+  State<PointFormScreen> createState() => _PointFormScreenState();
 }
 
-class _PointFormDialogState extends State<_PointFormDialog> {
-  final _formKey = GlobalKey<FormState>();
-  late final _name = TextEditingController(text: widget.point?.name ?? '');
-  late final _pointNumber = TextEditingController(text: widget.point?.pointNumber ?? '');
-  late final _location = TextEditingController(text: widget.point?.location ?? '');
-  late final _ownerName = TextEditingController(text: widget.point?.ownerName ?? '');
-  late final _ownerPhone = TextEditingController(text: widget.point?.ownerPhone ?? '');
-  late final _powerNote = TextEditingController(text: widget.point?.powerSourceNote ?? '');
-  late final _netNote = TextEditingController(text: widget.point?.netSourceNote ?? '');
-  late final _latitude = TextEditingController(text: widget.point?.latitude ?? '');
-  late final _longitude = TextEditingController(text: widget.point?.longitude ?? '');
-  late final _notes = TextEditingController(text: widget.point?.notes ?? '');
-
-  late PlaceType _type = widget.point?.placeType ?? PlaceType.other;
-  late PointStatus _status = widget.point?.status ?? PointStatus.active;
+class _PointFormScreenState extends State<PointFormScreen> {
+  final _key = GlobalKey<FormState>();
+  late final Map<String, TextEditingController> _c;
+  Network? _network;
+  List<PointRow> _otherPoints = [];
+  int? _areaId;
+  PlaceType _placeType = PlaceType.other;
   String _powerType = '';
   String _netType = '';
-  int? _areaId;
+  int? _netSourcePoint;
   int? _powerAreaId;
   int? _netAreaId;
-  int? _netPointId;
+  final List<(TextEditingController, int)> _custom = [];
+  PointStatus _status = PointStatus.active;
+  final List<int> _preset = List.filled(_boxPresets.length, 0);
+  bool _loaded = false;
   bool _saving = false;
+  bool _locating = false;
+
+  bool get _editing => widget.point != null;
 
   @override
   void initState() {
     super.initState();
-    _areaId = widget.point?.areaId;
-    _powerAreaId = widget.point?.powerSourceAreaId;
-    _netAreaId = widget.point?.netSourceAreaId;
-    _netPointId = widget.point?.netSourcePointId;
-    _powerType = widget.point?.powerSourceType ?? '';
-    _netType = widget.point?.netSourceType ?? '';
+    final p = widget.point;
+    _c = {
+      'pointNumber': TextEditingController(text: p?.pointNumber ?? ''),
+      'name': TextEditingController(text: p?.name ?? ''),
+      'location': TextEditingController(text: p?.location ?? ''),
+      'notes': TextEditingController(text: p?.notes ?? ''),
+      'ownerName': TextEditingController(text: p?.ownerName ?? ''),
+      'ownerPhone': TextEditingController(text: p?.ownerPhone ?? ''),
+      'powerSourceNote': TextEditingController(text: p?.powerSourceNote ?? ''),
+      'netSourceNote': TextEditingController(text: p?.netSourceNote ?? ''),
+      'latitude': TextEditingController(text: p?.latitude ?? ''),
+      'longitude': TextEditingController(text: p?.longitude ?? ''),
+    };
+    _areaId = p?.areaId;
+    _placeType = p?.placeType ?? PlaceType.other;
+    _powerType = p?.powerSourceType ?? '';
+    _netType = p?.netSourceType ?? '';
+    _netSourcePoint = p?.netSourcePointId;
+    _powerAreaId = p?.powerSourceAreaId;
+    _netAreaId = p?.netSourceAreaId;
+    _status = p?.status ?? PointStatus.active;
+    _init();
+  }
+
+  Future<void> _init() async {
+    final network = await NetworkService.instance.get(widget.networkId);
+    final points = await DistributionService.instance.points(widget.networkId);
+    if (!_editing && _c['pointNumber']!.text.isEmpty && network != null) {
+      _c['pointNumber']!.text = DistributionService.nextPointNumber(
+        network.code,
+        points.map((p) => p.point.pointNumber),
+      );
+    }
+    if (!mounted) return;
+    setState(() {
+      _network = network;
+      _otherPoints = points
+          .where((p) => p.point.id != widget.point?.id)
+          .toList();
+      _loaded = true;
+    });
   }
 
   @override
   void dispose() {
-    _name.dispose();
-    _pointNumber.dispose();
-    _location.dispose();
-    _ownerName.dispose();
-    _ownerPhone.dispose();
-    _powerNote.dispose();
-    _netNote.dispose();
-    _latitude.dispose();
-    _longitude.dispose();
-    _notes.dispose();
+    for (final c in _c.values) {
+      c.dispose();
+    }
+    for (final item in _custom) {
+      item.$1.dispose();
+    }
     super.dispose();
   }
 
-  Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
-    setState(() => _saving = true);
+  Future<void> _locate() async {
+    setState(() => _locating = true);
     try {
-      final id = await DistributionService.instance.savePoint(Point(
-        id: widget.point?.id,
-        uuid: widget.point?.uuid ?? newUuid(),
-        networkId: widget.networkId,
-        areaId: _areaId,
-        pointNumber: _pointNumber.text,
-        name: _name.text,
-        placeType: _type,
-        location: _location.text,
-        status: _status,
-        ownerName: _ownerName.text,
-        ownerPhone: _ownerPhone.text,
-        powerSourceType: _powerType,
-        powerSourceNote: _powerNote.text,
-        netSourceType: _netType,
-        netSourceNote: _netNote.text,
-        netSourcePointId: _netType == previousAreaType ? null : _netPointId,
-        powerSourceAreaId:
-            _powerType == previousAreaType ? _powerAreaId : null,
-        netSourceAreaId: _netType == previousAreaType ? _netAreaId : null,
-        latitude: _latitude.text,
-        longitude: _longitude.text,
-        notes: _notes.text,
-      ));
-      if (mounted) Navigator.pop(context, id);
-    } catch (error) {
-      if (mounted) showError(context, error);
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  Widget _section(String title) => Padding(
-        padding: const EdgeInsets.only(top: 14, bottom: 8),
-        child: Text(title,
-            style: const TextStyle(
-                fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.cyan)),
-      );
-
-  DropdownButtonFormField<String> _sourceField(
-    String label,
-    IconData icon,
-    List<String> options,
-    String value,
-    ValueChanged<String> onChanged,
-  ) =>
-      DropdownButtonFormField<String>(
-        initialValue: options.contains(value) ? value : '',
-        isExpanded: true,
-        decoration: fieldDecoration(label, icon: icon),
-        items: [
-          const DropdownMenuItem(value: '', child: Text('غير محدد')),
-          for (final o in options) DropdownMenuItem(value: o, child: Text(o)),
-        ],
-        onChanged: (v) => onChanged(v ?? ''),
-      );
-
-  Future<void> _captureLocation() async {
-    try {
-      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
-      if (!serviceEnabled) {
-        if (mounted) {
-          showSnack(context, 'خدمة الموقع غير مفعّلة على الجهاز.', error: true);
-        }
-        return;
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        throw StateError('خدمة الموقع (GPS) مغلقة على الجهاز.');
       }
       var permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
@@ -149,193 +134,462 @@ class _PointFormDialogState extends State<_PointFormDialog> {
       }
       if (permission == LocationPermission.denied ||
           permission == LocationPermission.deniedForever) {
-        if (mounted) {
-          showSnack(context, 'صلاحية الموقع مطلوبة لتسجيل إحداثيات النقطة.', error: true);
-        }
-        return;
+        throw StateError('لم يُمنح إذن الوصول إلى الموقع.');
       }
       final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+        ),
       );
-      if (!mounted) return;
-      setState(() {
-        _latitude.text = position.latitude.toStringAsFixed(6);
-        _longitude.text = position.longitude.toStringAsFixed(6);
-      });
-      showSnack(context, 'تم التقاط موقع النقطة الحالي');
-    } catch (error) {
-      if (mounted) showError(context, error);
+      _c['latitude']!.text = position.latitude.toStringAsFixed(6);
+      _c['longitude']!.text = position.longitude.toStringAsFixed(6);
+      if (mounted) setState(() {});
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _locating = false);
     }
   }
 
+  Future<void> _save() async {
+    if (!_key.currentState!.validate()) return;
+    setState(() => _saving = true);
+    String t(String k) => _c[k]!.text;
+    try {
+      final id = await DistributionService.instance.savePoint(
+        Point(
+          id: widget.point?.id,
+          uuid: widget.point?.uuid ?? newUuid(),
+          networkId: widget.networkId,
+          areaId: _areaId,
+          pointNumber: t('pointNumber'),
+          name: t('name'),
+          placeType: _placeType,
+          location: t('location'),
+          status: _status,
+          ownerName: t('ownerName'),
+          ownerPhone: t('ownerPhone'),
+          powerSourceType: _powerType,
+          powerSourceNote: t('powerSourceNote'),
+          netSourceType: _netType,
+          netSourcePointId: _netType == previousAreaType
+              ? null
+              : _netSourcePoint,
+          netSourceNote: t('netSourceNote'),
+          latitude: t('latitude'),
+          longitude: t('longitude'),
+          powerSourceAreaId: _powerType == previousAreaType
+              ? _powerAreaId
+              : null,
+          netSourceAreaId: _netType == previousAreaType ? _netAreaId : null,
+          notes: t('notes'),
+        ),
+      );
+      if (!_editing) {
+        for (final item in _custom) {
+          final label = item.$1.text.trim();
+          if (label.isEmpty || item.$2 <= 0) continue;
+          await DistributionService.instance.saveAsset(
+            PointAsset(
+              uuid: newUuid(),
+              networkId: widget.networkId,
+              pointId: id,
+              name: label,
+              assetType: AssetType.other,
+              quantity: item.$2.toDouble(),
+              isManual: true,
+            ),
+          );
+        }
+        for (var i = 0; i < _boxPresets.length; i++) {
+          if (_preset[i] <= 0) continue;
+          final (label, type, model) = _boxPresets[i];
+          await DistributionService.instance.saveAsset(
+            PointAsset(
+              uuid: newUuid(),
+              networkId: widget.networkId,
+              pointId: id,
+              name: label,
+              assetType: type,
+              model: model,
+              quantity: _preset[i].toDouble(),
+              isManual: true,
+            ),
+          );
+        }
+      }
+      if (mounted) Navigator.of(context).pop(id);
+    } catch (error) {
+      if (mounted) {
+        setState(() => _saving = false);
+        showError(context, error);
+      }
+    }
+  }
+
+  /// Main area, then its sub-areas, for a source fed by an earlier area.
+  Widget _previousArea(int? current, void Function(int?) onPick) => Padding(
+    padding: const EdgeInsets.only(top: 10),
+    child: AreaPicker(
+      networkId: widget.networkId,
+      value: current,
+      onChanged: onPick,
+    ),
+  );
+
+  Widget _section(String title) => Padding(
+    padding: const EdgeInsets.only(top: 20, bottom: 8),
+    child: Text(
+      title,
+      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+    ),
+  );
+
+  Widget _chips(
+    List<String> options,
+    String selected,
+    ValueChanged<String> onPick,
+  ) => Wrap(
+    spacing: 8,
+    runSpacing: 6,
+    children: [
+      for (final o in options)
+        ChoiceChip(
+          label: Text(o),
+          selected: selected == o,
+          onSelected: (on) => onPick(on ? o : ''),
+        ),
+    ],
+  );
+
+  String? Function(String?) _coordinate(double limit) => (value) {
+    final text = (value ?? '').trim();
+    if (text.isEmpty) return null;
+    final n = double.tryParse(text);
+    if (n == null || n.abs() > limit) return 'قيمة غير صالحة';
+    return null;
+  };
+
   @override
   Widget build(BuildContext context) {
-    final editing = widget.point != null;
-    return AlertDialog(
-      title: Text(editing ? 'تعديل النقطة' : 'إضافة نقطة'),
-      content: SizedBox(
-        width: 460,
-        child: Form(
-          key: _formKey,
-          child: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              TextFormField(
-                controller: _name,
-                autofocus: true,
-                decoration: fieldDecoration('اسم النقطة', icon: Icons.location_on_outlined),
-                validator: (v) => validateRequired(v, field: 'اسم النقطة'),
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _pointNumber,
-                textDirection: TextDirection.ltr,
-                decoration: fieldDecoration('رقم النقطة (اختياري)',
-                    icon: Icons.tag, hint: 'يُولّد تلقائيًا مثل MKR-01'),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<PlaceType>(
-                initialValue: _type,
-                decoration: fieldDecoration('نوع المكان', icon: Icons.category_outlined),
-                items: [
-                  for (final t in PlaceType.values)
-                    DropdownMenuItem(value: t, child: Text(t.label)),
-                ],
-                onChanged: (v) => setState(() => _type = v ?? PlaceType.other),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<PointStatus>(
-                initialValue: _status,
-                decoration: fieldDecoration('حالة النقطة', icon: Icons.flag_outlined),
-                items: [
-                  for (final s in PointStatus.values)
-                    DropdownMenuItem(value: s, child: Text(s.label)),
-                ],
-                onChanged: (v) => setState(() => _status = v ?? PointStatus.active),
-              ),
-              const SizedBox(height: 12),
-              AreaPicker(
-                networkId: widget.networkId,
-                value: _areaId,
-                onChanged: (v) => setState(() => _areaId = v),
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _location,
-                decoration: fieldDecoration('الموقع التفصيلي', icon: Icons.place_outlined),
-              ),
-              _section('مالك الموقع'),
-              TextFormField(
-                controller: _ownerName,
-                decoration: fieldDecoration('اسم المالك', icon: Icons.person_outline),
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _ownerPhone,
-                keyboardType: TextInputType.phone,
-                decoration: fieldDecoration('هاتف المالك', icon: Icons.phone_outlined),
-              ),
-              _section('مصدر الكهرباء'),
-              _sourceField('نوع مصدر الكهرباء', Icons.bolt_outlined,
-                  powerSourceTypes, _powerType, (v) => setState(() => _powerType = v)),
-              if (_powerType == previousAreaType) ...[
-                const SizedBox(height: 12),
-                AreaPicker(
-                  networkId: widget.networkId,
-                  value: _powerAreaId,
-                  onChanged: (v) => setState(() => _powerAreaId = v),
-                ),
-              ],
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _powerNote,
-                decoration: fieldDecoration('تفاصيل مصدر الكهرباء (اختياري)',
-                    icon: Icons.notes, hint: 'مثال: ألواح شمسية 550W + بطارية 200Ah'),
-              ),
-              _section('مصدر الإنترنت'),
-              _sourceField('نوع مصدر الإنترنت', Icons.wifi_outlined,
-                  netSourceTypes, _netType, (v) => setState(() => _netType = v)),
-              if (_netType == previousAreaType) ...[
-                const SizedBox(height: 12),
-                AreaPicker(
-                  networkId: widget.networkId,
-                  value: _netAreaId,
-                  onChanged: (v) => setState(() => _netAreaId = v),
-                ),
-              ] else if (_netType.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                PointPicker(
-                  networkId: widget.networkId,
-                  value: _netPointId,
-                  onChanged: (v) => setState(() => _netPointId = v),
-                  label: 'النقطة المصدر (اختياري)',
-                ),
-              ],
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _netNote,
-                decoration: fieldDecoration('تفاصيل مصدر الإنترنت (اختياري)',
-                    icon: Icons.notes, hint: 'مثال: لاقط على برج المنطقة المجاورة'),
-              ),
-              _section('الموقع على الخريطة (GPS)'),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  onPressed: _captureLocation,
-                  icon: const Icon(Icons.my_location_outlined),
-                  label: const Text('استخدام موقعي الحالي'),
-                ),
-              ),
-              Row(children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _latitude,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
-                    textDirection: TextDirection.ltr,
-                    decoration: fieldDecoration('خط العرض', icon: Icons.explore_outlined),
-                    validator: (v) {
-                      if ((v ?? '').trim().isEmpty && _longitude.text.trim().isEmpty) return null;
-                      final n = double.tryParse((v ?? '').trim());
-                      if (n == null || n < -90 || n > 90) return 'خط عرض غير صحيح';
-                      return null;
-                    },
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: TextFormField(
-                    controller: _longitude,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
-                    textDirection: TextDirection.ltr,
-                    decoration: fieldDecoration('خط الطول', icon: Icons.explore_outlined),
-                    validator: (v) {
-                      if ((v ?? '').trim().isEmpty && _latitude.text.trim().isEmpty) return null;
-                      final n = double.tryParse((v ?? '').trim());
-                      if (n == null || n < -180 || n > 180) return 'خط طول غير صحيح';
-                      return null;
-                    },
-                  ),
-                ),
-              ]),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _notes,
-                maxLines: 3,
-                decoration: fieldDecoration(
-                    'محتويات الصندوق وملاحظات أخرى',
-                    icon: Icons.inventory_2_outlined,
-                    hint: 'مثال: صندوق وتر بروف، سويتش D-Link 8 Port، فيش وأفياش، محولات PoE'),
-              ),
-            ]),
-          ),
-        ),
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_editing ? 'تعديل نقطة البث' : 'إضافة نقطة بث جديدة'),
       ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
-        FilledButton(
-          onPressed: _saving ? null : _save,
-          child: Text(_saving ? 'جارٍ الحفظ…' : 'حفظ'),
-        ),
-      ],
+      body: !_loaded
+          ? const Center(child: CircularProgressIndicator())
+          : Form(
+              key: _key,
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  AppCard(
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 12,
+                          height: 12,
+                          decoration: BoxDecoration(
+                            color: _networkColor(),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text('الشبكة: ${_network?.name ?? ''}'),
+                      ],
+                    ),
+                  ),
+                  _section('الأساسيات'),
+                  TextFormField(
+                    controller: _c['pointNumber'],
+                    textDirection: TextDirection.ltr,
+                    decoration: fieldDecoration('رمز النقطة', icon: Icons.tag),
+                  ),
+                  const SizedBox(height: 10),
+                  TextFormField(
+                    controller: _c['name'],
+                    decoration: fieldDecoration(
+                      'اسم النقطة *',
+                      icon: Icons.hub_outlined,
+                    ),
+                    validator: (v) => validateRequired(v, field: 'اسم النقطة'),
+                  ),
+                  const SizedBox(height: 10),
+                  AreaPicker(
+                    networkId: widget.networkId,
+                    value: _areaId,
+                    onChanged: (v) => _areaId = v,
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<PlaceType>(
+                    initialValue: _placeType,
+                    decoration: fieldDecoration('نوع الموقع'),
+                    items: [
+                      for (final t in PlaceType.values)
+                        DropdownMenuItem(value: t, child: Text(t.label)),
+                    ],
+                    onChanged: (v) =>
+                        setState(() => _placeType = v ?? PlaceType.other),
+                  ),
+                  if (_editing) ...[
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<PointStatus>(
+                      initialValue: _status,
+                      decoration: fieldDecoration('حالة النقطة'),
+                      items: [
+                        for (final s in PointStatus.values)
+                          DropdownMenuItem(value: s, child: Text(s.label)),
+                      ],
+                      onChanged: (v) =>
+                          setState(() => _status = v ?? PointStatus.active),
+                    ),
+                  ],
+                  _section('الموقع (GPS)'),
+                  TextFormField(
+                    controller: _c['location'],
+                    decoration: fieldDecoration(
+                      'وصف الموقع / العنوان',
+                      icon: Icons.location_on_outlined,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          controller: _c['latitude'],
+                          textDirection: TextDirection.ltr,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                            signed: true,
+                          ),
+                          decoration: fieldDecoration('خط العرض'),
+                          validator: _coordinate(90),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextFormField(
+                          controller: _c['longitude'],
+                          textDirection: TextDirection.ltr,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                            signed: true,
+                          ),
+                          decoration: fieldDecoration('خط الطول'),
+                          validator: _coordinate(180),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: _locating ? null : _locate,
+                    icon: _locating
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.my_location),
+                    label: const Text('تحديد موقعي الحالي عبر GPS'),
+                  ),
+                  _section('بيانات المالك والوصول'),
+                  TextFormField(
+                    controller: _c['ownerName'],
+                    decoration: fieldDecoration(
+                      'اسم صاحب المكان / المسؤول',
+                      icon: Icons.person_outline,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextFormField(
+                    controller: _c['ownerPhone'],
+                    keyboardType: TextInputType.phone,
+                    decoration: fieldDecoration(
+                      'رقم الجوال',
+                      icon: Icons.phone_outlined,
+                    ),
+                  ),
+                  _section('مصدر تغذية الكهرباء'),
+                  _chips(
+                    powerSourceTypes,
+                    _powerType,
+                    (v) => setState(() => _powerType = v),
+                  ),
+                  const SizedBox(height: 10),
+                  if (_powerType == previousAreaType)
+                    _previousArea(_powerAreaId, (v) => _powerAreaId = v),
+                  const SizedBox(height: 10),
+                  TextFormField(
+                    controller: _c['powerSourceNote'],
+                    decoration: fieldDecoration(
+                      _powerType == previousAreaType
+                          ? 'ملاحظات أخرى'
+                          : 'تفاصيل المصدر',
+                      icon: Icons.notes,
+                      hint: 'مثال: عداد بيت فلان، فيش خارجي بالسطح',
+                    ),
+                  ),
+                  _section('مصدر تغذية الإنترنت (الربط / Backhaul)'),
+                  _chips(
+                    netSourceTypes,
+                    _netType,
+                    (v) => setState(() => _netType = v),
+                  ),
+                  if (_netType == previousAreaType)
+                    _previousArea(_netAreaId, (v) => _netAreaId = v),
+                  const SizedBox(height: 10),
+                  if (_netType != previousAreaType)
+                    DropdownButtonFormField<int?>(
+                      initialValue:
+                          _otherPoints.any((p) => p.point.id == _netSourcePoint)
+                          ? _netSourcePoint
+                          : null,
+                      isExpanded: true,
+                      decoration: fieldDecoration(
+                        'النقطة المرسِلة للنت (اختياري)',
+                      ),
+                      items: [
+                        const DropdownMenuItem<int?>(
+                          value: null,
+                          child: Text('بدون'),
+                        ),
+                        for (final p in _otherPoints)
+                          DropdownMenuItem<int?>(
+                            value: p.point.id,
+                            child: Text(
+                              '${p.point.pointNumber.isEmpty ? '' : '${p.point.pointNumber} — '}${p.point.name}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (v) => setState(() => _netSourcePoint = v),
+                    ),
+                  const SizedBox(height: 10),
+                  TextFormField(
+                    controller: _c['netSourceNote'],
+                    decoration: fieldDecoration(
+                      _netType == previousAreaType
+                          ? 'ملاحظات أخرى'
+                          : 'تفاصيل الربط',
+                      icon: Icons.notes,
+                      hint: 'مثال: PowerBeam M5 على VLAN 105',
+                    ),
+                  ),
+                  if (!_editing) ...[
+                    _section('محتويات الصندوق والتأسيس'),
+                    for (var i = 0; i < _boxPresets.length; i++)
+                      Row(
+                        children: [
+                          Expanded(child: Text(_boxPresets[i].$1)),
+                          IconButton(
+                            onPressed: _preset[i] > 0
+                                ? () => setState(() => _preset[i]--)
+                                : null,
+                            icon: const Icon(Icons.remove_circle_outline),
+                          ),
+                          SizedBox(
+                            width: 28,
+                            child: Text(
+                              '${_preset[i]}',
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () => setState(() => _preset[i]++),
+                            icon: const Icon(Icons.add_circle_outline),
+                          ),
+                        ],
+                      ),
+                    for (var i = 0; i < _custom.length; i++)
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _custom[i].$1,
+                              decoration: fieldDecoration('اسم النوع'),
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: _custom[i].$2 > 0
+                                ? () => setState(
+                                    () => _custom[i] = (
+                                      _custom[i].$1,
+                                      _custom[i].$2 - 1,
+                                    ),
+                                  )
+                                : null,
+                            icon: const Icon(Icons.remove_circle_outline),
+                          ),
+                          SizedBox(
+                            width: 28,
+                            child: Text(
+                              '${_custom[i].$2}',
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () => setState(
+                              () => _custom[i] = (
+                                _custom[i].$1,
+                                _custom[i].$2 + 1,
+                              ),
+                            ),
+                            icon: const Icon(Icons.add_circle_outline),
+                          ),
+                          IconButton(
+                            tooltip: 'حذف',
+                            onPressed: () => setState(() {
+                              _custom[i].$1.dispose();
+                              _custom.removeAt(i);
+                            }),
+                            icon: const Icon(Icons.close, color: AppColors.red),
+                          ),
+                        ],
+                      ),
+                    TextButton.icon(
+                      onPressed: () => setState(
+                        () => _custom.add((TextEditingController(), 1)),
+                      ),
+                      icon: const Icon(Icons.add),
+                      label: const Text('إضافة نوع آخر إلى المحتويات'),
+                    ),
+                  ],
+                  _section('ملاحظات إضافية'),
+                  TextFormField(
+                    controller: _c['notes'],
+                    maxLines: 3,
+                    decoration: fieldDecoration('ملاحظات الوصول والتركيب'),
+                  ),
+                  const SizedBox(height: 20),
+                  SizedBox(
+                    height: 50,
+                    child: FilledButton.icon(
+                      onPressed: _saving ? null : _save,
+                      icon: const Icon(Icons.check),
+                      label: Text(
+                        _saving ? 'جارٍ الحفظ…' : 'حفظ وإضافة النقطة',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('إلغاء'),
+                  ),
+                ],
+              ),
+            ),
     );
+  }
+
+  Color _networkColor() {
+    final hex = _network?.colorHex ?? '';
+    if (hex.length == 7 && hex.startsWith('#')) {
+      final value = int.tryParse(hex.substring(1), radix: 16);
+      if (value != null) return Color(0xFF000000 | value);
+    }
+    return AppColors.cyan;
   }
 }

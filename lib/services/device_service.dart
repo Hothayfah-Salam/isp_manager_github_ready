@@ -121,16 +121,21 @@ class DeviceService {
   }
 
   /// Normalises and validates a device before it is written.
+  ///
+  /// Empty IP/MAC values are accepted (imported devices may be incomplete and
+  /// completed later from the edit screen); only a non-empty value with a bad
+  /// format is rejected. A home device may also have no client yet.
   Future<Device> prepare(Device device) async {
     final mac = v.normalizeMac(device.macAddress);
-    if (mac == null) throw ArgumentError(v.validateMac(device.macAddress)!);
+    if (mac == null) {
+      throw ArgumentError(v.validateMac(device.macAddress) ?? 'عنوان MAC غير صالح.');
+    }
     final ip = v.normalizeIp(device.ipAddress);
-    if (ip == null) throw ArgumentError(v.validateIp(device.ipAddress)!);
+    if (ip == null) {
+      throw ArgumentError(v.validateIp(device.ipAddress) ?? 'عنوان IP غير صالح.');
+    }
     if (v.validateVlan(device.vlanId) != null) {
       throw ArgumentError(v.validateVlan(device.vlanId)!);
-    }
-    if (device.kind == DeviceKind.home && device.clientId == null) {
-      throw ArgumentError('اختر العميل صاحب الجهاز المنزلي.');
     }
     if (device.kind == DeviceKind.broadcast && device.clientId != null) {
       throw ArgumentError('جهاز البث لا يُنسب إلى عميل.');

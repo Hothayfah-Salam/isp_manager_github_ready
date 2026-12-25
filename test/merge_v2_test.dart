@@ -239,9 +239,105 @@ void main() {
     expect(parsed.single.values['macAddress'], 'aa:bb:cc:dd:ee:09');
 
     // Importing the same row again is skipped as a duplicate.
-    final summary = await DeviceExcelService.instance.importRows(networkId, parsed);
+    final summary = await DeviceExcelService.instance.importRows(networkId, parsed,
+        kind: DeviceKind.home);
     expect(summary.inserted, 0);
     expect(summary.skipped, 1);
+  });
+
+  test('Excel import lands in the kind of the screen it started from', () async {
+    DeviceImportRow row(int n, String ip, String mac, String model) =>
+        DeviceImportRow(rowNumber: n, values: {
+          'ipAddress': ip,
+          'macAddress': mac,
+          'model': model,
+          'customerName': '',
+          'phone': '',
+          'location': '',
+          'vlanId': '',
+          'broadcastLabel': '',
+          'statusLabel': '',
+          'installDate': '',
+          'notes': '',
+        });
+
+    final broadcastSummary = await DeviceExcelService.instance.importRows(
+      networkId,
+      [row(2, '10.10.0.1', 'aa:bb:cc:dd:ee:21', 'AP Broadcast')],
+      kind: DeviceKind.broadcast,
+    );
+    expect(broadcastSummary.inserted, 1);
+    final broadcast = await DeviceService.instance
+        .list(networkId, const DeviceFilter(kind: DeviceKind.broadcast));
+    expect(broadcast.map((r) => r.device.model), contains('AP Broadcast'));
+    final homeAfterBroadcast = await DeviceService.instance
+        .list(networkId, const DeviceFilter(kind: DeviceKind.home));
+    expect(homeAfterBroadcast, isEmpty);
+
+    final homeSummary = await DeviceExcelService.instance.importRows(
+      networkId,
+      [row(2, '10.10.0.2', 'aa:bb:cc:dd:ee:22', 'ONU Home')],
+      kind: DeviceKind.home,
+    );
+    expect(homeSummary.inserted, 1);
+    final home = await DeviceService.instance
+        .list(networkId, const DeviceFilter(kind: DeviceKind.home));
+    expect(home.map((r) => r.device.model), contains('ONU Home'));
+    final broadcastAfterHome = await DeviceService.instance
+        .list(networkId, const DeviceFilter(kind: DeviceKind.broadcast));
+    expect(broadcastAfterHome.map((r) => r.device.model),
+        isNot(contains('ONU Home')));
+  });
+
+  test('Excel import accepts incomplete rows and stores empty fields empty', () async {
+    final summary = await DeviceExcelService.instance.importRows(
+      networkId,
+      const [
+        DeviceImportRow(rowNumber: 2, values: {
+          'ipAddress': '',
+          'macAddress': '',
+          'model': 'جهاز ناقص البيانات',
+          'customerName': '',
+          'phone': '',
+          'location': '',
+          'vlanId': '',
+          'broadcastLabel': '',
+          'statusLabel': '',
+          'installDate': '',
+          'notes': '',
+        }),
+      ],
+      kind: DeviceKind.broadcast,
+    );
+    expect(summary.inserted, 1);
+    final rows = await DeviceService.instance
+        .list(networkId, const DeviceFilter(kind: DeviceKind.broadcast));
+    final device = rows.singleWhere((r) => r.device.model == 'جهاز ناقص البيانات');
+    expect(device.device.ipAddress, '');
+    expect(device.device.macAddress, '');
+    expect(device.device.clientId, isNull);
+
+    // A malformed non-empty value is still rejected by the parser.
+    final bad = DeviceImportRow(rowNumber: 3, errors: const ['IP'], values: const {
+      'ipAddress': '999.1.1.1',
+      'model': 'سيئ',
+    });
+    final badSummary = await DeviceExcelService.instance.importRows(
+        networkId, [bad], kind: DeviceKind.broadcast);
+    expect(badSummary.inserted, 0);
+    expect(badSummary.skipped, 1);
+  });
+
+  test('area code is saved, normalised and shown back', () async {
+    final id = await DistributionService.instance.saveArea(Area(
+      uuid: newUuid(),
+      networkId: networkId,
+      name: 'المنطقة الرئيسية الأولى',
+      code: ' a-01 ',
+    ));
+    final rows = await DistributionService.instance.areas(networkId);
+    final saved = rows.singleWhere((r) => r.area.id == id);
+    expect(saved.area.code, 'A-01');
   });
 
   test('plaintext v1 database upgrades to v2 keeping its rows', () async {

@@ -152,6 +152,7 @@ class Area {
   final String uuid;
   final int networkId;
   final String name;
+  final String code;
   final int parentId;
   final AreaType areaType;
   final String notes;
@@ -161,6 +162,7 @@ class Area {
     required this.uuid,
     required this.networkId,
     required this.name,
+    this.code = '',
     this.parentId = 0,
     this.areaType = AreaType.main,
     this.notes = '',
@@ -171,6 +173,7 @@ class Area {
         uuid: (m['uuid'] ?? newUuid()).toString(),
         networkId: asIntOr(m['networkId'], 1),
         name: (m['name'] ?? '').toString(),
+        code: (m['code'] ?? '').toString().trim().toUpperCase(),
         parentId: asIntOr(m['parentId'], 0),
         areaType: AreaType.parse(m['areaType']?.toString()),
         notes: (m['notes'] ?? '').toString(),
@@ -180,6 +183,7 @@ class Area {
         'uuid': uuid,
         'networkId': networkId,
         'name': name.trim(),
+        'code': code.trim().toUpperCase(),
         'parentId': areaType == AreaType.main ? 0 : parentId,
         'areaType': areaType.db,
         'notes': notes.trim(),

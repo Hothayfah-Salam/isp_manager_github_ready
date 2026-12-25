@@ -127,7 +127,14 @@ class DeviceExcelService {
     final installDateColumn = findColumn(
         ['تاريخ التسجيل', 'تاريخ التركيب', 'تاريخ التثبيت', 'تاريخ التنصيب']);
     final notesColumn = findColumn(['الملاحظات', 'ملاحظة', 'ملاحظات أخرى']);
-    if (customerColumn == null || locationColumn == null || modelColumn == null) {
+    // Missing columns are tolerated (rows import with empty fields and are
+    // completed later), but a file with no recognised column at all is not
+    // a devices workbook.
+    if (customerColumn == null &&
+        locationColumn == null &&
+        modelColumn == null &&
+        ipColumn == null &&
+        macColumn == null) {
       throw const FormatException('عناوين الأعمدة لا تطابق نموذج الأجهزة');
     }
 
@@ -148,9 +155,8 @@ class DeviceExcelService {
       final model = valueAt(row, modelColumn);
       final rawIp = valueAt(row, ipColumn);
       final rawMac = valueAt(row, macColumn);
-      if (customer.isEmpty) errors.add('اسم العميل مطلوب');
-      if (location.isEmpty) errors.add('الموقع / القطاع مطلوب');
-      if (model.isEmpty) errors.add('نوع / موديل الجهاز مطلوب');
+      // Incomplete rows import with empty fields (completed later from the
+      // edit screen); only a malformed non-empty value is an error.
       final ip = v.normalizeIp(rawIp);
       if (ip == null) errors.add('عنوان IP غير صالح: $rawIp');
       final mac = v.normalizeMac(rawMac);
@@ -189,13 +195,16 @@ class DeviceExcelService {
     return result;
   }
 
-  /// Writes the valid rows. Duplicates are detected by IP/MAC inside the
-  /// network: [mode] decides whether they are skipped or updated. The client
-  /// is found by phone (or created), and the location text is matched to a
-  /// point by name when possible.
+  /// Writes the valid rows as devices of [kind] — the kind of the screen the
+  /// import was started from, so broadcast imports land in «أجهزة البث» and
+  /// home imports land in «الأجهزة المنزلية». Duplicates are detected by
+  /// IP/MAC inside the network: [mode] decides whether they are skipped or
+  /// updated. The client is found by phone (or created), and the location
+  /// text is matched to a point by name when possible.
   Future<ImportSummary> importRows(
     int networkId,
     List<DeviceImportRow> rows, {
+    required DeviceKind kind,
     ImportDuplicateMode mode = ImportDuplicateMode.skip,
   }) async {
     // The phone cache is per-import: stale ids from a previous import (or a
@@ -221,36 +230,40 @@ class DeviceExcelService {
         skipped++;
         continue;
       }
-      final customerName = values['customerName'] ?? '';
-      final phone = v.normalizePhone(values['phone'] ?? '');
+      // Broadcast devices never belong to a client; only home imports
+      // resolve (or create) the customer.
       int? clientId;
-      // Clients created earlier in this same import, keyed by phone, so
-      // several rows for one customer do not create duplicates.
-      final cacheKey = '$networkId|$phone';
-      final cached = _clientCache[cacheKey];
-      if (cached != null) {
-        clientId = cached;
-      } else if (phone.isNotEmpty) {
-        final found =
-            await ClientService.instance.findByPhone(networkId, phone);
-        if (found != null) {
-          clientId = found.id;
-          _clientCache[cacheKey] = found.id!;
-        } else if (v.validatePhone(phone, required: false) == null) {
-          clientId = await ClientService.instance.create(Client(
-            uuid: newUuid(),
-            networkId: networkId,
-            fullName: customerName.isEmpty ? 'عميل $phone' : customerName,
-            phone: phone,
-          ));
-          _clientCache[cacheKey] = clientId;
+      if (kind == DeviceKind.home) {
+        final customerName = values['customerName'] ?? '';
+        final phone = v.normalizePhone(values['phone'] ?? '');
+        // Clients created earlier in this same import, keyed by phone, so
+        // several rows for one customer do not create duplicates.
+        final cacheKey = '$networkId|$phone';
+        final cached = _clientCache[cacheKey];
+        if (cached != null) {
+          clientId = cached;
+        } else if (phone.isNotEmpty) {
+          final found =
+              await ClientService.instance.findByPhone(networkId, phone);
+          if (found != null) {
+            clientId = found.id;
+            _clientCache[cacheKey] = found.id!;
+          } else if (v.validatePhone(phone, required: false) == null) {
+            clientId = await ClientService.instance.create(Client(
+              uuid: newUuid(),
+              networkId: networkId,
+              fullName: customerName.isEmpty ? 'عميل $phone' : customerName,
+              phone: phone,
+            ));
+            _clientCache[cacheKey] = clientId;
+          }
         }
+        // A row without a usable phone still needs its client. The interactive
+        // form requires a phone, so the import inserts the client directly
+        // with an empty phone (no blind-index hash, nothing to collide). The
+        // same applies when the typed phone was invalid.
+        clientId ??= await _createPhoneLessClient(networkId, customerName);
       }
-      // A row without a usable phone still needs its client. The interactive
-      // form requires a phone, so the import inserts the client directly
-      // with an empty phone (no blind-index hash, nothing to collide). The
-      // same applies when the typed phone was invalid.
-      clientId ??= await _createPhoneLessClient(networkId, customerName);
       final pointId = pointByName[_normalize(values['location'] ?? '')];
       final status = _parseStatus(values['statusLabel'] ?? '');
       final broadcast = _normalize(values['broadcastLabel'] ?? '') ==
@@ -264,15 +277,15 @@ class DeviceExcelService {
           id: existing.id,
           uuid: existing.uuid,
           networkId: networkId,
-          kind: DeviceKind.home,
-          clientId: clientId,
+          kind: kind,
+          clientId: kind == DeviceKind.home ? clientId : null,
           pointId: pointId,
           name: existing.name,
           manufacturer: existing.manufacturer,
           deviceType: existing.deviceType,
           model: model.isEmpty ? existing.model : model,
-          macAddress: mac,
-          ipAddress: ip,
+          macAddress: mac.isEmpty ? existing.macAddress : mac,
+          ipAddress: ip.isEmpty ? existing.ipAddress : ip,
           vlanId: values['vlanId'] ?? '',
           broadcastType: broadcast,
           location: values['location'] ?? '',
@@ -285,7 +298,7 @@ class DeviceExcelService {
         await DeviceService.instance.save(Device(
           uuid: newUuid(),
           networkId: networkId,
-          kind: DeviceKind.home,
+          kind: kind,
           clientId: clientId,
           pointId: pointId,
           model: model,

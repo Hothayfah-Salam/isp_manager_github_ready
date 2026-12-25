@@ -183,10 +183,16 @@ class _DistributionScreenState extends State<DistributionScreen> with SingleTick
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(row.area.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                        Text(
+                          row.area.code.isEmpty
+                              ? row.area.name
+                              : '${row.area.name} (${row.area.code})',
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                        ),
                         Text(
                           [
                             row.area.areaType.label,
+                            if (row.area.code.isNotEmpty) 'الرمز: ${row.area.code}',
                             if (row.parentName.isNotEmpty) 'داخل ${row.parentName}',
                             '${row.pointCount} نقطة',
                             '${row.clientCount} عميل',

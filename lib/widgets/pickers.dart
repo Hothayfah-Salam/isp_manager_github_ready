@@ -129,7 +129,11 @@ class PointPicker extends StatelessWidget {
   }
 }
 
-class AreaPicker extends StatelessWidget {
+/// Cascading area selector: the main area is picked first, and the sub-area
+/// dropdown only appears after a main area is chosen, listing just that
+/// main area's subs. The reported value is the sub-area when one is picked,
+/// otherwise the main area (null = no area).
+class AreaPicker extends StatefulWidget {
   final int networkId;
   final int? value;
   final ValueChanged<int?> onChanged;
@@ -143,28 +147,105 @@ class AreaPicker extends StatelessWidget {
   });
 
   @override
+  State<AreaPicker> createState() => _AreaPickerState();
+}
+
+class _AreaPickerState extends State<AreaPicker> {
+  int? _mainId;
+  int? _subId;
+  bool _loaded = false;
+
+  void _derive(List<AreaRow> rows) {
+    int? main;
+    int? sub;
+    for (final row in rows) {
+      if (row.area.id == widget.value) {
+        if (row.area.areaType == AreaType.main || row.area.parentId == 0) {
+          main = row.area.id;
+        } else {
+          main = row.area.parentId;
+          sub = row.area.id;
+        }
+        break;
+      }
+    }
+    _mainId = main;
+    _subId = sub;
+  }
+
+  void _emit() => widget.onChanged(_subId ?? _mainId);
+
+  @override
   Widget build(BuildContext context) {
     return FutureBuilder<List<AreaRow>>(
-      future: DistributionService.instance.areas(networkId),
+      future: DistributionService.instance.areas(widget.networkId),
       builder: (context, snapshot) {
-        final areas = (snapshot.data ?? const <AreaRow>[])
-            .where((a) => !mainOnly || a.area.areaType == AreaType.main)
+        final rows = snapshot.data ?? const <AreaRow>[];
+        if (!_loaded && snapshot.hasData) {
+          _loaded = true;
+          _derive(rows);
+        }
+        final mains = rows
+            .where((a) => a.area.areaType == AreaType.main || a.area.parentId == 0)
             .toList();
-        final ids = areas.map((a) => a.area.id).toSet();
-        return DropdownButtonFormField<int?>(
-          initialValue: ids.contains(value) ? value : null,
-          isExpanded: true,
-          decoration: fieldDecoration('المنطقة', icon: Icons.map_outlined),
-          items: [
-            const DropdownMenuItem<int?>(value: null, child: Text('بدون منطقة')),
-            for (final a in areas)
-              DropdownMenuItem<int?>(
-                value: a.area.id,
-                child: Text(a.parentName.isEmpty ? a.area.name : '${a.parentName} / ${a.area.name}',
-                    overflow: TextOverflow.ellipsis),
+        final subs = _mainId == null || widget.mainOnly
+            ? const <AreaRow>[]
+            : rows.where((a) => a.area.parentId == _mainId).toList();
+        final mainIds = mains.map((a) => a.area.id).toSet();
+        final subIds = subs.map((a) => a.area.id).toSet();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DropdownButtonFormField<int?>(
+              key: ValueKey('area-main-${widget.networkId}-$_mainId'),
+              initialValue: mainIds.contains(_mainId) ? _mainId : null,
+              isExpanded: true,
+              decoration: fieldDecoration('المنطقة الرئيسية', icon: Icons.map_outlined),
+              items: [
+                const DropdownMenuItem<int?>(value: null, child: Text('بدون منطقة')),
+                for (final a in mains)
+                  DropdownMenuItem<int?>(
+                    value: a.area.id,
+                    child: Text(
+                        a.area.code.isEmpty ? a.area.name : '${a.area.name} (${a.area.code})',
+                        overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: (v) {
+                setState(() {
+                  _mainId = v;
+                  _subId = null;
+                });
+                _emit();
+              },
+            ),
+            if (_mainId != null && subs.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              DropdownButtonFormField<int?>(
+                key: ValueKey('area-sub-$_mainId-$_subId'),
+                initialValue: subIds.contains(_subId) ? _subId : null,
+                isExpanded: true,
+                decoration:
+                    fieldDecoration('المنطقة الفرعية', icon: Icons.subdirectory_arrow_left),
+                items: [
+                  const DropdownMenuItem<int?>(
+                      value: null, child: Text('كل المناطق الفرعية')),
+                  for (final a in subs)
+                    DropdownMenuItem<int?>(
+                      value: a.area.id,
+                      child: Text(
+                          a.area.code.isEmpty ? a.area.name : '${a.area.name} (${a.area.code})',
+                          overflow: TextOverflow.ellipsis),
+                    ),
+                ],
+                onChanged: (v) {
+                  setState(() => _subId = v);
+                  _emit();
+                },
               ),
+            ],
           ],
-          onChanged: onChanged,
         );
       },
     );

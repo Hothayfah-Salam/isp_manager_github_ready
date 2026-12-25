@@ -11,7 +11,6 @@ import '../../utils/app_utils.dart';
 import '../../widgets/common.dart';
 import '../add/add_chooser.dart';
 import '../alerts/alerts_screen.dart';
-import '../clients/clients_screen.dart';
 import '../devices/devices_screen.dart';
 import '../distribution/distribution_screen.dart';
 import '../home_screen.dart';
@@ -22,7 +21,7 @@ import '../reports/reports_screen.dart';
 import '../search/search_screen.dart';
 import '../settings/settings_screen.dart';
 
-enum _Dest { dashboard, clients, broadcast, home, points, readyDevices, inventory, purchases, reports, alerts }
+enum _Dest { dashboard, broadcast, home, points, readyDevices, inventory, purchases, reports, alerts }
 
 class NetworkHomeScreen extends StatefulWidget {
   final int networkId;
@@ -79,7 +78,6 @@ class _NetworkHomeScreenState extends State<NetworkHomeScreen> {
   void _open(_Dest dest) {
     final Widget screen = switch (dest) {
       _Dest.dashboard => const SizedBox.shrink(),
-      _Dest.clients => ClientsScreen(networkId: widget.networkId),
       _Dest.broadcast => DevicesScreen(networkId: widget.networkId, initialKind: DeviceKind.broadcast),
       _Dest.home => DevicesScreen(networkId: widget.networkId, initialKind: DeviceKind.home),
       _Dest.points => DistributionScreen(networkId: widget.networkId),
@@ -162,7 +160,6 @@ class _NetworkHomeScreenState extends State<NetworkHomeScreen> {
                 onDestinationSelected: (i) => _open(_Dest.values[i]),
                 destinations: const [
                   NavigationRailDestination(icon: Icon(Icons.dashboard_outlined), label: Text('الرئيسية')),
-                  NavigationRailDestination(icon: Icon(Icons.people_outline), label: Text('العملاء')),
                   NavigationRailDestination(icon: Icon(Icons.cell_tower), label: Text('أجهزة البث')),
                   NavigationRailDestination(icon: Icon(Icons.router_outlined), label: Text('المنزلية')),
                   NavigationRailDestination(icon: Icon(Icons.location_on_outlined), label: Text('النقاط')),
@@ -214,7 +211,6 @@ class _Dashboard extends StatelessWidget {
           MetricsGrid(children: [
             MetricCard(icon: Icons.cell_tower, label: 'أجهزة البث', value: '${stats.broadcastDevices}', color: AppColors.cyan, onTap: () => onOpen(_Dest.broadcast)),
             MetricCard(icon: Icons.router_outlined, label: 'الأجهزة المنزلية', value: '${stats.homeDevices}', color: AppColors.blue, onTap: () => onOpen(_Dest.home)),
-            MetricCard(icon: Icons.people_outline, label: 'العملاء', value: '${stats.clients}', color: AppColors.green, onTap: () => onOpen(_Dest.clients)),
             MetricCard(icon: Icons.location_on_outlined, label: 'النقاط', value: '${stats.points}', color: AppColors.orange, onTap: () => onOpen(_Dest.points)),
             MetricCard(icon: Icons.warning_amber_outlined, label: 'مخزون منخفض', value: '${stats.lowStock}', color: AppColors.red, onTap: () => onOpen(_Dest.inventory)),
             MetricCard(icon: Icons.build_outlined, label: 'أجهزة تحتاج متابعة', value: '${stats.followUp}', color: AppColors.purple, onTap: () => onOpen(_Dest.home)),
@@ -244,7 +240,6 @@ class _Dashboard extends StatelessWidget {
           const Text('الأقسام', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
           const SizedBox(height: 10),
           ResponsiveGrid(children: [
-            SectionCard(icon: Icons.people_alt_outlined, title: 'العملاء', subtitle: 'عميل واحد بعدة أجهزة منزلية', color: AppColors.green, onTap: () => onOpen(_Dest.clients)),
             SectionCard(icon: Icons.cell_tower, title: 'أجهزة البث', subtitle: 'VBNT، OpenWrt، D-Link، TP-Link، Netis', color: AppColors.cyan, onTap: () => onOpen(_Dest.broadcast)),
             SectionCard(icon: Icons.router_outlined, title: 'الأجهزة المنزلية', subtitle: 'مرتبطة بالعميل والنقطة', color: AppColors.blue, onTap: () => onOpen(_Dest.home)),
             SectionCard(icon: Icons.account_tree_outlined, title: 'النقاط والمناطق', subtitle: 'الأصول والمنافذ والمخزون في كل نقطة', color: AppColors.orange, onTap: () => onOpen(_Dest.points)),

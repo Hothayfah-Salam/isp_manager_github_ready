@@ -75,6 +75,35 @@ class _DevicesScreenState extends State<DevicesScreen> {
     }
     if (!mounted) return;
     final valid = parsed.where((r) => r.isValid).length;
+    // The import target kind comes from this screen: broadcast imports land
+    // in «أجهزة البث» and home imports in «الأجهزة المنزلية». When the
+    // «الكل» filter is active the user must pick the kind explicitly.
+    DeviceKind? targetKind = _kind;
+    if (targetKind == null) {
+      targetKind = await showDialog<DeviceKind>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('نوع الأجهزة المستوردة'),
+          content: const Text(
+              'أنت في عرض «الكل». اختر نوع الأجهزة التي سيستوردها هذا الملف، وستظهر في قسمها مباشرة.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('إلغاء'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, DeviceKind.home),
+              child: const Text('الأجهزة المنزلية'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, DeviceKind.broadcast),
+              child: const Text('أجهزة البث'),
+            ),
+          ],
+        ),
+      );
+      if (targetKind == null || !mounted) return;
+    }
     final mode = await showDialog<ImportDuplicateMode>(
       context: context,
       builder: (context) => AlertDialog(
@@ -83,9 +112,9 @@ class _DevicesScreenState extends State<DevicesScreen> {
           width: 520,
           child: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('صفوف صالحة: $valid من ${parsed.length}'),
+              Text('صفوف صالحة: $valid من ${parsed.length} — ستُستورد كـ${targetKind!.label}'),
               const SizedBox(height: 8),
-              const Text('الصفوف الخاطئة ستُتخطى. الأجهزة المكررة (نفس IP أو MAC) تُتخطى افتراضيًا ويمكن تحديثها بدلًا من ذلك.',
+              const Text('الصفوف ذات القيم غير الصالحة (IP أو MAC أو VLAN خاطئ) ستُتخطى. الحقول الفارغة تُستورد فارغة ويمكن إكمالها لاحقًا من تعديل الجهاز. الأجهزة المكررة (نفس IP أو MAC) تُتخطى افتراضيًا ويمكن تحديثها بدلًا من ذلك.',
                   style: TextStyle(color: AppColors.muted, fontSize: 12)),
               const SizedBox(height: 8),
               for (final row in parsed.take(30))
@@ -93,7 +122,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                   padding: const EdgeInsets.symmetric(vertical: 2),
                   child: Text(
                     row.isValid
-                        ? 'سطر ${row.rowNumber}: ${row.values['customerName'] ?? ''} — ${row.values['ipAddress'] ?? ''}'
+                        ? 'سطر ${row.rowNumber}: ${row.values['customerName'] ?? ''} — ${row.values['ipAddress'] ?? ''}${row.warnings.isEmpty ? '' : ' (${row.warnings.join('، ')})'}'
                         : 'سطر ${row.rowNumber}: ${row.errors.join('، ')}',
                     style: TextStyle(color: row.isValid ? null : AppColors.red, fontSize: 12),
                   ),
@@ -118,7 +147,9 @@ class _DevicesScreenState extends State<DevicesScreen> {
     );
     if (mode == null || !mounted) return;
     try {
-      final summary = await DeviceExcelService.instance.importRows(widget.networkId, parsed, mode: mode);
+      final summary = await DeviceExcelService.instance.importRows(
+          widget.networkId, parsed,
+          kind: targetKind, mode: mode);
       if (mounted) {
         showSnack(context, 'اكتمل الاستيراد: جديد ${summary.inserted}، محدّث ${summary.updated}، متخطى ${summary.skipped}');
       }

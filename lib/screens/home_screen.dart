@@ -403,7 +403,6 @@ Future<void> showNetworkStats(BuildContext context, Network network) {
                 MetricsGrid(children: [
                   MetricCard(icon: Icons.cell_tower, label: 'أجهزة بث', value: '${_statsOf(data).broadcastDevices}', color: AppColors.cyan),
                   MetricCard(icon: Icons.router_outlined, label: 'أجهزة منزلية', value: '${_statsOf(data).homeDevices}', color: AppColors.blue),
-                  MetricCard(icon: Icons.people_outline, label: 'العملاء', value: '${_statsOf(data).clients}', color: AppColors.green),
                   MetricCard(icon: Icons.location_on_outlined, label: 'النقاط', value: '${_statsOf(data).points}', color: AppColors.orange),
                   MetricCard(icon: Icons.map_outlined, label: 'المناطق', value: '${_statsOf(data).areas}', color: AppColors.purple),
                   MetricCard(icon: Icons.inventory_2_outlined, label: 'المشتريات', value: '${_statsOf(data).purchases}', color: AppColors.yellow),

@@ -187,7 +187,7 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
                   const Icon(Icons.person_outline, color: AppColors.muted),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: Text(_clientId == null ? 'اختر العميل (مطلوب)' : _clientName,
+                    child: Text(_clientId == null ? 'اختر العميل (اختياري)' : _clientName,
                         style: TextStyle(
                             color: _clientId == null ? AppColors.muted : null,
                             fontSize: 16)),
@@ -199,8 +199,8 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
               if (_clientId == null)
                 const Padding(
                   padding: EdgeInsets.only(top: 6, right: 8),
-                  child: Text('كل جهاز منزلي يُنسب لعميل؛ ويمكن للعميل امتلاك أكثر من جهاز.',
-                      style: TextStyle(color: AppColors.red, fontSize: 12)),
+                  child: Text('العميل اختياري؛ يمكن حفظ الجهاز الآن وإكمال العميل لاحقًا من التعديل.',
+                      style: TextStyle(color: AppColors.muted, fontSize: 12)),
                 ),
               const SizedBox(height: 12),
             ],

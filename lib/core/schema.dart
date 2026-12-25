@@ -1,10 +1,11 @@
-/// Schema v2 for the 2.1.0 line: adds the field-work features merged from the
+/// Schema v3 for the 2.1.0 line: adds the field-work features merged from the
 /// reference build (network identity, point site details with GPS, ready
-/// devices and switch/broadcast links) on top of the v1 SQLCipher schema.
+/// devices and switch/broadcast links) on top of the v1 SQLCipher schema,
+/// plus the free-text area code entered when an area is created.
 /// Databases from the 1.x line are intentionally not reused: the owner asked
 /// to start with a clean database.
-const int schemaVersion = 2;
-const String databaseFileName = 'makari_networks_v2.db';
+const int schemaVersion = 3;
+const String databaseFileName = 'makari_networks_v3.db';
 const List<String> legacyDatabaseFileNames = ['isp_devices.db'];
 
 /// Columns replicated through [sync_changes] for a future technician app.
@@ -12,7 +13,7 @@ const List<String> legacyDatabaseFileNames = ['isp_devices.db'];
 /// remain encrypted and are only useful on a device holding the same key.
 const Map<String, List<String>> syncedTables = {
   'networks': ['id', 'uuid', 'name', 'code', 'colorHex', 'isActive', 'owner', 'phone', 'area', 'location', 'notes', 'updatedAt', 'deletedAt'],
-  'areas': ['id', 'uuid', 'networkId', 'name', 'parentId', 'areaType', 'notes', 'updatedAt', 'deletedAt'],
+  'areas': ['id', 'uuid', 'networkId', 'name', 'code', 'parentId', 'areaType', 'notes', 'updatedAt', 'deletedAt'],
   'points': ['id', 'uuid', 'networkId', 'areaId', 'pointNumber', 'name', 'placeType', 'location', 'status', 'ownerName', 'ownerPhone', 'powerSourceType', 'powerSourceNote', 'netSourceType', 'netSourceNote', 'netSourcePointId', 'powerSourceAreaId', 'netSourceAreaId', 'latitude', 'longitude', 'notes', 'updatedAt', 'deletedAt'],
   'clients': ['id', 'uuid', 'networkId', 'fullName', 'phone', 'altPhone', 'areaId', 'address', 'connectionType', 'notes', 'updatedAt', 'deletedAt'],
   'devices': ['id', 'uuid', 'networkId', 'kind', 'clientId', 'pointId', 'name', 'manufacturer', 'deviceType', 'model', 'macAddress', 'ipAddress', 'vlanId', 'broadcastType', 'username', 'password', 'location', 'installDate', 'status', 'lastCheckDate', 'notes', 'updatedAt', 'deletedAt'],
@@ -99,6 +100,13 @@ const Map<String, List<(String, String)>> schemaV2AddedColumns = {
   ],
 };
 
+/// Columns added by the v2 -> v3 upgrade: table -> (column, SQL definition).
+const Map<String, List<(String, String)>> schemaV3AddedColumns = {
+  'areas': [
+    ('code', "TEXT NOT NULL DEFAULT ''"),
+  ],
+};
+
 /// Tables created by the v1 -> v2 upgrade (also part of [createSchemaSql]).
 const String createSchemaV2TablesSql = '''
 CREATE TABLE IF NOT EXISTS switch_broadcast_links (
@@ -173,6 +181,7 @@ CREATE TABLE IF NOT EXISTS areas (
   uuid TEXT NOT NULL UNIQUE,
   networkId INTEGER NOT NULL REFERENCES networks(id) ON DELETE CASCADE,
   name TEXT NOT NULL COLLATE NOCASE,
+  code TEXT NOT NULL DEFAULT '',
   parentId INTEGER NOT NULL DEFAULT 0,
   areaType TEXT NOT NULL DEFAULT 'main',
   notes TEXT NOT NULL DEFAULT '',
@@ -426,6 +435,8 @@ CREATE INDEX IF NOT EXISTS idx_audit_network ON audit_log(networkId, id);
 CREATE INDEX IF NOT EXISTS idx_sync_network ON sync_changes(networkId, id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_networks_code
   ON networks(code) WHERE code <> '' AND deletedAt IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_areas_code
+  ON areas(networkId, code) WHERE code <> '' AND deletedAt IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_points_number
   ON points(networkId, pointNumber) WHERE pointNumber <> '' AND deletedAt IS NULL;
 CREATE INDEX IF NOT EXISTS idx_links_switch ON switch_broadcast_links(switchAssetId, deletedAt);

@@ -25,6 +25,7 @@ class _AreaFormDialog extends StatefulWidget {
 class _AreaFormDialogState extends State<_AreaFormDialog> {
   final _formKey = GlobalKey<FormState>();
   late final _name = TextEditingController(text: widget.area?.name ?? '');
+  late final _code = TextEditingController(text: widget.area?.code ?? '');
   late final _notes = TextEditingController(text: widget.area?.notes ?? '');
   late AreaType _type;
   int? _parentId;
@@ -40,6 +41,7 @@ class _AreaFormDialogState extends State<_AreaFormDialog> {
   @override
   void dispose() {
     _name.dispose();
+    _code.dispose();
     _notes.dispose();
     super.dispose();
   }
@@ -57,6 +59,7 @@ class _AreaFormDialogState extends State<_AreaFormDialog> {
         uuid: widget.area?.uuid ?? newUuid(),
         networkId: widget.networkId,
         name: _name.text,
+        code: _code.text,
         parentId: _type == AreaType.main ? 0 : _parentId!,
         areaType: _type,
         notes: _notes.text,
@@ -91,6 +94,14 @@ class _AreaFormDialogState extends State<_AreaFormDialog> {
                   validator: (v) => validateRequired(v, field: 'اسم المنطقة'),
                 ),
                 const SizedBox(height: 12),
+                TextFormField(
+                  controller: _code,
+                  textDirection: TextDirection.ltr,
+                  decoration: fieldDecoration('رمز المنطقة (اختياري)',
+                      icon: Icons.tag,
+                      hint: 'مثال: A-01'),
+                ),
+                const SizedBox(height: 12),
                 SegmentedButton<AreaType>(
                   showSelectedIcon: false,
                   segments: const [
@@ -108,7 +119,11 @@ class _AreaFormDialogState extends State<_AreaFormDialog> {
                     decoration: fieldDecoration('تابعة للمنطقة', icon: Icons.account_tree_outlined),
                     items: [
                       for (final a in mains)
-                        DropdownMenuItem(value: a.area.id, child: Text(a.area.name)),
+                        DropdownMenuItem(
+                            value: a.area.id,
+                            child: Text(a.area.code.isEmpty
+                                ? a.area.name
+                                : '${a.area.name} (${a.area.code})')),
                     ],
                     onChanged: (v) => setState(() => _parentId = v),
                   ),

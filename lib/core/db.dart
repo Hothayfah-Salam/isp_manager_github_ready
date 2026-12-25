@@ -116,25 +116,49 @@ class MakariDb {
     }
   }
 
-  /// Upgrades a v1 database to v2 in place. Only additive changes are made
-  /// (new columns with defaults, new tables, indexes and sync triggers), so
+  /// Upgrades an older database to the current schema in place. Only
+  /// additive changes are made (new columns with defaults, new tables,
+  /// indexes and sync triggers), so
   /// existing rows, the stock ledger and encrypted columns stay untouched.
   static Future<void> _upgrade(Database db, int from, int to) async {
-    if (from != 1 || to != schemaVersion) {
+    if ((from != 1 && from != 2) || to != schemaVersion) {
       throw StateError(
           'إصدار قاعدة البيانات $from غير معروف لهذا الإصدار من التطبيق.');
     }
-    await db.execute(createSchemaV2TablesSql);
-    for (final entry in schemaV2AddedColumns.entries) {
-      final existing = (await db.rawQuery('PRAGMA table_info(${entry.key})'))
-          .map((r) => r['name'].toString())
-          .toSet();
-      for (final (column, definition) in entry.value) {
-        if (!existing.contains(column)) {
-          await db.execute(
-              'ALTER TABLE ${entry.key} ADD COLUMN $column $definition');
+    Future<void> addColumns(Map<String, List<(String, String)>> additions) async {
+      for (final entry in additions.entries) {
+        final existing = (await db.rawQuery('PRAGMA table_info(${entry.key})'))
+            .map((r) => r['name'].toString())
+            .toSet();
+        for (final (column, definition) in entry.value) {
+          if (!existing.contains(column)) {
+            await db.execute(
+                'ALTER TABLE ${entry.key} ADD COLUMN $column $definition');
+          }
         }
       }
+    }
+
+    if (from == 1) {
+      await db.execute(createSchemaV2TablesSql);
+      await addColumns(schemaV2AddedColumns);
+    }
+    await addColumns(schemaV3AddedColumns);
+    await db.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_areas_code "
+        "ON areas(networkId, code) WHERE code <> '' AND deletedAt IS NULL");
+    if (from != 1) {
+      // v2 -> v3 needs nothing else: only the areas.code column above.
+      for (final table in syncedTables.keys) {
+        for (final op in const ['insert', 'update', 'delete']) {
+          await db.execute('DROP TRIGGER IF EXISTS trg_${table}_$op');
+        }
+      }
+      await db.execute(syncTriggersSql());
+      await db.insert('meta',
+          {'key': 'schema_version', 'value': '$schemaVersion'},
+          conflictAlgorithm: ConflictAlgorithm.replace);
+      return;
     }
     await db.execute(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_networks_code "
@@ -202,7 +226,7 @@ class MakariDb {
     }
   }
 
-  /// Verifies a plaintext database that may still be at schema v1: such a
+  /// Verifies a plaintext database that may still be at schema v1 or v2: such a
   /// database is upgraded in place (additive only) before encryption, so the
   /// exported file already has the current schema.
   static Future<void> _verifyOrUpgradePlaintext(Database db) async {
@@ -216,8 +240,9 @@ class MakariDb {
       await verifyCurrentSchema(db);
       return;
     }
-    if (version == 1 && isSchemaV1(tables)) {
-      await _upgrade(db, 1, schemaVersion);
+    if ((version == 1 && isSchemaV1(tables)) ||
+        (version == 2 && isApplicationSchema(tables))) {
+      await _upgrade(db, version, schemaVersion);
       await db.execute('PRAGMA user_version = $schemaVersion');
       await verifyCurrentSchema(db);
       return;
@@ -353,8 +378,9 @@ class MakariDb {
     });
   }
 
-  /// A recovered SQLCipher file may still be at v1 if the process stopped
-  /// after the rename but before the upgrade ran; accept v1 here and let the
+  /// A recovered SQLCipher file may still be at v1 or v2 if the process
+  /// stopped after the rename but before the upgrade ran; accept them here
+  /// and let the
   /// normal open path upgrade it.
   static Future<void> _verifyRecovered(Database db) async {
     try {
@@ -367,7 +393,10 @@ class MakariDb {
           .toSet();
       final version = (await db.rawQuery('PRAGMA user_version'))
           .first.values.first as int;
-      if (version == 1 && isSchemaV1(tables)) return;
+      if ((version == 1 && isSchemaV1(tables)) ||
+          (version == 2 && isApplicationSchema(tables))) {
+        return;
+      }
       rethrow;
     }
   }
