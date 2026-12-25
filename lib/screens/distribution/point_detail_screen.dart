@@ -1,0 +1,610 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/audit.dart';
+import '../../models/entities.dart';
+import '../../services/device_service.dart';
+import '../../services/distribution_service.dart';
+import '../../services/inventory_service.dart';
+import '../../utils/app_utils.dart';
+import '../../utils/validators.dart';
+import '../../utils/validators.dart' as v;
+import '../../widgets/common.dart';
+import '../devices/device_details_screen.dart';
+import '../devices/device_form_screen.dart';
+import '../inventory/movement_sheet.dart';
+import '../inventory/movement_tile.dart';
+import '../qr/qr_screen.dart';
+import 'point_form_sheet.dart';
+
+class PointDetailScreen extends StatefulWidget {
+  final int pointId;
+  const PointDetailScreen({super.key, required this.pointId});
+
+  @override
+  State<PointDetailScreen> createState() => _PointDetailScreenState();
+}
+
+class _PointDetailScreenState extends State<PointDetailScreen> {
+  PointRow? _row;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    AppEvents.changed.addListener(_load);
+  }
+
+  @override
+  void dispose() {
+    AppEvents.changed.removeListener(_load);
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final row = await DistributionService.instance.pointRow(widget.pointId);
+      if (!mounted) return;
+      setState(() {
+        _row = row;
+        _error = null;
+      });
+    } catch (error) {
+      if (mounted) setState(() => _error = error);
+    }
+  }
+
+  Future<void> _delete() async {
+    final row = _row;
+    if (row == null) return;
+    final ok = await confirmDialog(context,
+        title: 'حذف النقطة',
+        message: 'لا يمكن حذف نقطة عليها أجهزة. الأصول المرتبطة بالمخزون تُرجع للمخزن.',
+        confirmText: 'حذف',
+        destructive: true);
+    if (!ok || !mounted) return;
+    try {
+      await DistributionService.instance.deletePoint(row.point);
+      if (mounted) Navigator.pop(context);
+    } catch (error) {
+      if (mounted) showError(context, error);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final row = _row;
+    if (_error != null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('النقطة')),
+        body: EmptyState(icon: Icons.error_outline, title: 'تعذر تحميل النقطة', subtitle: friendlyError(_error!)),
+      );
+    }
+    if (row == null) {
+      return Scaffold(appBar: AppBar(title: const Text('النقطة')), body: const Loading());
+    }
+    final point = row.point;
+    final networkId = point.networkId;
+    final id = point.id!;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(point.name),
+        actions: [
+          IconButton(
+            tooltip: 'ملصق QR',
+            icon: const Icon(Icons.qr_code_2),
+            onPressed: () => openQrLabel(context,
+                networkId: networkId, entityType: 'point', entityId: id,
+                title: point.name, subtitle: row.areaPath),
+          ),
+          IconButton(
+            tooltip: 'تعديل',
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: () => showPointForm(context, networkId: networkId, point: point),
+          ),
+          IconButton(tooltip: 'حذف', icon: const Icon(Icons.delete_outline), onPressed: _delete),
+        ],
+      ),
+      body: Centered(
+        maxWidth: 1000,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
+          children: [
+            AppCard(
+              child: Row(children: [
+                Container(
+                  width: 54,
+                  height: 54,
+                  decoration: BoxDecoration(
+                    color: AppColors.orange.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(placeIcon(point.placeType), color: AppColors.orange, size: 28),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('${point.placeType.label} — ${row.areaPath}',
+                        style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                    if (point.location.isNotEmpty)
+                      Text(point.location, style: const TextStyle(fontSize: 15)),
+                    if (point.notes.isNotEmpty)
+                      Text(point.notes, style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                  ]),
+                ),
+              ]),
+            ),
+            const SizedBox(height: 16),
+            _devicesSection(networkId, id),
+            const SizedBox(height: 12),
+            _assetsSection(networkId, id),
+            const SizedBox(height: 12),
+            _portsSection(networkId, id),
+            const SizedBox(height: 12),
+            _stockSection(networkId, id),
+            const SizedBox(height: 12),
+            _historySection(networkId, id),
+            const SizedBox(height: 12),
+            AttachmentsSection(entityType: 'point', entityId: id, networkId: networkId, title: 'صور النقطة'),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _sectionHeader(IconData icon, String title, {Widget? action}) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Row(children: [
+          Icon(icon, size: 20, color: AppColors.cyan),
+          const SizedBox(width: 8),
+          Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          const Spacer(),
+          ?action,
+        ]),
+      );
+
+  Widget _devicesSection(int networkId, int pointId) => AppCard(
+        child: Column(children: [
+          _sectionHeader(Icons.devices_other, 'الأجهزة المثبتة', action: PopupMenuButton<DeviceKind>(
+            icon: const Icon(Icons.add),
+            tooltip: 'إضافة جهاز',
+            onSelected: (kind) => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => DeviceFormScreen(networkId: networkId, kind: kind))),
+            itemBuilder: (context) => const [
+              PopupMenuItem(value: DeviceKind.broadcast, child: ListTile(leading: Icon(Icons.cell_tower), title: Text('إضافة جهاز بث'))),
+              PopupMenuItem(value: DeviceKind.home, child: ListTile(leading: Icon(Icons.router_outlined), title: Text('إضافة جهاز منزلي'))),
+            ],
+          )),
+          FutureBuilder<List<DeviceRow>>(
+            future: DeviceService.instance.list(networkId, DeviceFilter(pointId: pointId)),
+            builder: (context, snapshot) {
+              final rows = snapshot.data ?? const <DeviceRow>[];
+              if (rows.isEmpty) {
+                return const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 6),
+                  child: Align(alignment: Alignment.centerRight,
+                      child: Text('لا توجد أجهزة على هذه النقطة.', style: TextStyle(color: AppColors.muted))),
+                );
+              }
+              return Column(children: [
+                for (final row in rows)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(deviceKindIcon(row.device.kind)),
+                    title: Text(DeviceService.displayName(row.device)),
+                    subtitle: Text([
+                      row.device.kind.label,
+                      if (row.clientName.isNotEmpty) row.clientName,
+                      if (row.device.ipAddress.isNotEmpty) row.device.ipAddress,
+                    ].join(' • ')),
+                    trailing: StatusBadge(text: row.device.status.label, color: statusColor(row.device.status)),
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                        builder: (_) => DeviceDetailsScreen(deviceId: row.device.id!))),
+                  ),
+              ]);
+            },
+          ),
+        ]),
+      );
+
+  Widget _assetsSection(int networkId, int pointId) => AppCard(
+        child: Column(children: [
+          _sectionHeader(Icons.settings_input_component, 'الأصول المركّبة', action: IconButton(
+            tooltip: 'إضافة أصل',
+            icon: const Icon(Icons.add),
+            onPressed: () => _editAsset(networkId, pointId, null),
+          )),
+          FutureBuilder<List<PointAsset>>(
+            future: DistributionService.instance.assets(pointId),
+            builder: (context, snapshot) {
+              final assets = snapshot.data ?? const <PointAsset>[];
+              if (assets.isEmpty) {
+                return const Align(
+                  alignment: Alignment.centerRight,
+                  child: Text('أضف السويتشات والراوترات المثبتة هنا، واربطها بالمخزون.',
+                      style: TextStyle(color: AppColors.muted)),
+                );
+              }
+              return Column(children: [
+                for (final asset in assets)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(assetIcon(asset.assetType)),
+                    title: Text('${asset.name}${asset.model.isEmpty ? '' : ' — ${asset.model}'}'),
+                    subtitle: Text('${asset.assetType.label} • الكمية ${formatQuantity(asset.quantity)}'),
+                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                      StatusBadge(
+                        text: asset.isManual ? 'يدوي / قديم' : 'مرتبط بالمخزون',
+                        color: asset.isManual ? AppColors.orange : AppColors.green,
+                      ),
+                      PopupMenuButton<String>(
+                        icon: const Icon(Icons.more_vert),
+                        onSelected: (value) async {
+                          if (value == 'edit') {
+                            await _editAsset(networkId, pointId, asset);
+                          } else if (value == 'delete') {
+                            final ok = await confirmDialog(context,
+                                title: 'حذف الأصل',
+                                message: 'إذا كان مرتبطًا بالمخزون سيُرجَع للمخزن تلقائيًا.',
+                                confirmText: 'حذف',
+                                destructive: true);
+                            if (!ok || !context.mounted) return;
+                            await runAction(context, () => DistributionService.instance.deleteAsset(asset));
+                          }
+                        },
+                        itemBuilder: (context) => const [
+                          PopupMenuItem(value: 'edit', child: Text('تعديل')),
+                          PopupMenuItem(value: 'delete', child: Text('حذف')),
+                        ],
+                      ),
+                    ]),
+                  ),
+              ]);
+            },
+          ),
+        ]),
+      );
+
+  Future<void> _editAsset(int networkId, int pointId, PointAsset? asset) async {
+    final name = TextEditingController(text: asset?.name ?? '');
+    final model = TextEditingController(text: asset?.model ?? '');
+    final qty = TextEditingController(text: asset == null ? '1' : formatQuantity(asset.quantity));
+    final notes = TextEditingController(text: asset?.notes ?? '');
+    final formKey = GlobalKey<FormState>();
+    var type = asset?.assetType ?? AssetType.switch_;
+    int? purchaseId = asset?.purchaseId;
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: Text(asset == null ? 'إضافة أصل للنقطة' : 'تعديل الأصل'),
+          content: SizedBox(
+            width: 440,
+            child: Form(
+              key: formKey,
+              child: SingleChildScrollView(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  TextFormField(
+                    controller: name,
+                    autofocus: true,
+                    decoration: fieldDecoration('اسم الجهاز', icon: Icons.badge_outlined),
+                    validator: (value) => validateRequired(value, field: 'اسم الجهاز'),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<AssetType>(
+                    initialValue: type,
+                    decoration: fieldDecoration('نوع الأصل'),
+                    items: [
+                      for (final t in AssetType.values)
+                        DropdownMenuItem(value: t, child: Text(t.label)),
+                    ],
+                    onChanged: (v) => setState(() => type = v ?? AssetType.other),
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: model,
+                    decoration: fieldDecoration('الموديل', icon: Icons.memory_outlined),
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: qty,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: fieldDecoration('الكمية', icon: Icons.numbers),
+                    validator: (value) => v.validateNonNegativeNumber(value),
+                  ),
+                  const SizedBox(height: 12),
+                  FutureBuilder<List<StockItem>>(
+                    future: InventoryService.instance.stock(networkId),
+                    builder: (context, snapshot) {
+                      final items = snapshot.data ?? const <StockItem>[];
+                      final ids = items.map((i) => i.purchase.id).toSet();
+                      return DropdownButtonFormField<int?>(
+                        initialValue: ids.contains(purchaseId) ? purchaseId : null,
+                        isExpanded: true,
+                        decoration: fieldDecoration('ربط بالمخزون (اختياري)'),
+                        items: [
+                          const DropdownMenuItem<int?>(value: null, child: Text('بدون ربط — جهاز قديم / يدوي')),
+                          for (final item in items)
+                            DropdownMenuItem<int?>(
+                              value: item.purchase.id,
+                              child: Text('${item.purchase.itemName} — المتاح ${formatQuantity(item.balance)}',
+                                  overflow: TextOverflow.ellipsis),
+                            ),
+                        ],
+                        onChanged: (value) => setState(() => purchaseId = value),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 6),
+                  const Text('عند الربط بالمخزون يُخصم تركيب الجهاز من الرصيد ويُسجَّل كحركة صرف للنقطة.',
+                      style: TextStyle(color: AppColors.muted, fontSize: 11)),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: notes,
+                    maxLines: 2,
+                    decoration: fieldDecoration('ملاحظات', icon: Icons.notes),
+                  ),
+                ]),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+            FilledButton(
+              onPressed: () async {
+                if (!formKey.currentState!.validate()) return;
+                try {
+                  await DistributionService.instance.saveAsset(PointAsset(
+                    id: asset?.id,
+                    uuid: asset?.uuid ?? newUuid(),
+                    networkId: networkId,
+                    pointId: pointId,
+                    purchaseId: purchaseId,
+                    name: name.text,
+                    assetType: type,
+                    model: model.text,
+                    quantity: v.parseDecimal(qty.text) ?? 1,
+                    isManual: purchaseId == null,
+                    notes: notes.text,
+                  ));
+                  if (context.mounted) Navigator.pop(context, true);
+                } catch (error) {
+                  if (context.mounted) showError(context, error);
+                }
+              },
+              child: const Text('حفظ'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (saved == true && mounted) showSnack(context, 'تم حفظ الأصل');
+  }
+
+  Widget _portsSection(int networkId, int pointId) => AppCard(
+        child: Column(children: [
+          _sectionHeader(Icons.cable, 'منافذ السويتش', action: IconButton(
+            tooltip: 'إضافة منفذ',
+            icon: const Icon(Icons.add),
+            onPressed: () => _editPort(networkId, pointId, null),
+          )),
+          FutureBuilder<List<PointAsset>>(
+            future: DistributionService.instance.assets(pointId),
+            builder: (context, assetsSnapshot) {
+              final switches = (assetsSnapshot.data ?? const <PointAsset>[])
+                  .where((a) => a.assetType == AssetType.switch_)
+                  .toList();
+              if (switches.isEmpty) {
+                return const Align(
+                  alignment: Alignment.centerRight,
+                  child: Text('أضف سويتشًا في الأصول أولًا لتسجيل منافذه.',
+                      style: TextStyle(color: AppColors.muted)),
+                );
+              }
+              return FutureBuilder<List<SwitchPort>>(
+                future: DistributionService.instance.ports(pointId),
+                builder: (context, snapshot) {
+                  final ports = snapshot.data ?? const <SwitchPort>[];
+                  return Column(children: [
+                    for (final sw in switches)
+                      Builder(builder: (context) {
+                        final own = ports.where((p) => p.switchAssetId == sw.id).toList()
+                          ..sort((a, b) => a.portNumber.compareTo(b.portNumber));
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(sw.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+                            const SizedBox(height: 6),
+                            if (own.isEmpty)
+                              const Text('لا توجد منافذ مسجلة.', style: TextStyle(color: AppColors.muted, fontSize: 12))
+                            else
+                              Wrap(spacing: 6, runSpacing: 6, children: [
+                                for (final port in own)
+                                  ActionChip(
+                                    avatar: Icon(
+                                      port.isUplink ? Icons.call_made : (port.deviceId == null ? Icons.radio_button_unchecked : Icons.link),
+                                      size: 16,
+                                      color: port.deviceId == null ? AppColors.muted : AppColors.cyan,
+                                    ),
+                                    label: Text('م${port.portNumber}'),
+                                    onPressed: () => _editPort(networkId, pointId, port),
+                                  ),
+                              ]),
+                          ]),
+                        );
+                      }),
+                  ]);
+                },
+              );
+            },
+          ),
+        ]),
+      );
+
+  Future<void> _editPort(int networkId, int pointId, SwitchPort? port) async {
+    final assets = await DistributionService.instance.assets(pointId);
+    final switches = assets.where((a) => a.assetType == AssetType.switch_).toList();
+    if (switches.isEmpty) {
+      if (mounted) showSnack(context, 'أضف سويتشًا في الأصول أولًا.', error: true);
+      return;
+    }
+    final devices = await DeviceService.instance.list(networkId, DeviceFilter(pointId: pointId));
+    if (!mounted) return;
+    final number = TextEditingController(text: port == null ? '' : '${port.portNumber}');
+    final notes = TextEditingController(text: port?.notes ?? '');
+    final formKey = GlobalKey<FormState>();
+    var switchId = port?.switchAssetId ?? switches.first.id!;
+    int? deviceId = port?.deviceId;
+    var uplink = port?.isUplink ?? false;
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: Text(port == null ? 'إضافة منفذ' : 'تعديل المنفذ'),
+          content: SizedBox(
+            width: 420,
+            child: Form(
+              key: formKey,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                DropdownButtonFormField<int>(
+                  initialValue: switches.any((s) => s.id == switchId) ? switchId : switches.first.id,
+                  decoration: fieldDecoration('السويتش'),
+                  items: [
+                    for (final s in switches)
+                      DropdownMenuItem(value: s.id, child: Text(s.name)),
+                  ],
+                  onChanged: (v) => setState(() => switchId = v ?? switchId),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: number,
+                  keyboardType: TextInputType.number,
+                  decoration: fieldDecoration('رقم المنفذ', icon: Icons.numbers),
+                  validator: (value) {
+                    final n = int.tryParse(value ?? '');
+                    if (n == null || n <= 0 || n > 96) return 'أدخل رقم منفذ صحيحًا.';
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 12),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: uplink,
+                  onChanged: (v) => setState(() => uplink = v),
+                  title: const Text('منفذ Uplink / تغذية'),
+                ),
+                DropdownButtonFormField<int?>(
+                  initialValue: devices.any((d) => d.device.id == deviceId) ? deviceId : null,
+                  isExpanded: true,
+                  decoration: fieldDecoration('الجهاز على المنفذ'),
+                  items: [
+                    const DropdownMenuItem<int?>(value: null, child: Text('منفذ حر')),
+                    for (final d in devices)
+                      DropdownMenuItem<int?>(
+                        value: d.device.id,
+                        child: Text('${DeviceService.displayName(d.device)}${d.clientName.isEmpty ? '' : ' — ${d.clientName}'}',
+                            overflow: TextOverflow.ellipsis),
+                      ),
+                  ],
+                  onChanged: (v) => setState(() => deviceId = v),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: notes,
+                  decoration: fieldDecoration('ملاحظات', icon: Icons.notes),
+                ),
+              ]),
+            ),
+          ),
+          actions: [
+            if (port != null)
+              TextButton(
+                onPressed: () async {
+                  await DistributionService.instance.deletePort(port);
+                  if (context.mounted) Navigator.pop(context, true);
+                },
+                child: const Text('حذف المنفذ'),
+              ),
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+            FilledButton(
+              onPressed: () async {
+                if (!formKey.currentState!.validate()) return;
+                try {
+                  await DistributionService.instance.assignPort(SwitchPort(
+                    id: port?.id,
+                    uuid: port?.uuid ?? newUuid(),
+                    networkId: networkId,
+                    pointId: pointId,
+                    switchAssetId: switchId,
+                    portNumber: int.parse(number.text),
+                    isUplink: uplink,
+                    deviceId: deviceId,
+                    notes: notes.text,
+                  ));
+                  if (context.mounted) Navigator.pop(context, true);
+                } catch (error) {
+                  if (context.mounted) showError(context, error);
+                }
+              },
+              child: const Text('حفظ'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (saved == true && mounted) showSnack(context, 'تم حفظ المنفذ');
+  }
+
+  Widget _stockSection(int networkId, int pointId) => AppCard(
+        child: Column(children: [
+          _sectionHeader(Icons.inventory_2_outlined, 'المخزون في النقطة', action: TextButton.icon(
+            onPressed: () => showMovementSheet(context,
+                networkId: networkId, type: MovementType.issue, pointId: pointId),
+            icon: const Icon(Icons.outbox_outlined),
+            label: const Text('صرف'),
+          )),
+          FutureBuilder<List<PointStock>>(
+            future: InventoryService.instance.pointStock(pointId),
+            builder: (context, snapshot) {
+              final items = snapshot.data ?? const <PointStock>[];
+              if (items.isEmpty) {
+                return const Align(
+                  alignment: Alignment.centerRight,
+                  child: Text('لم يُصرف شيء لهذه النقطة.', style: TextStyle(color: AppColors.muted)),
+                );
+              }
+              return Column(children: [
+                for (final item in items)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(categoryIcon(item.purchase.category)),
+                    title: Text(item.purchase.itemName),
+                    subtitle: Text(item.purchase.category),
+                    trailing: Text('${formatQuantity(item.quantity)} ${item.purchase.unit}',
+                        style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.cyan)),
+                  ),
+              ]);
+            },
+          ),
+        ]),
+      );
+
+  Widget _historySection(int networkId, int pointId) => AppCard(
+        child: Column(children: [
+          _sectionHeader(Icons.history, 'آخر الحركات'),
+          FutureBuilder<List<MovementRow>>(
+            future: InventoryService.instance.history(networkId, pointId: pointId, limit: 30),
+            builder: (context, snapshot) {
+              final rows = snapshot.data ?? const <MovementRow>[];
+              if (rows.isEmpty) {
+                return const Align(
+                  alignment: Alignment.centerRight,
+                  child: Text('لا توجد حركات.', style: TextStyle(color: AppColors.muted)),
+                );
+              }
+              return Column(children: [for (final row in rows) MovementTile(row: row)]);
+            },
+          ),
+        ]),
+      );
+}

@@ -1,0 +1,327 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'credential_vault.dart';
+import 'schema.dart';
+
+/// Owns the single SQLCipher connection of the application.
+class MakariDb {
+  MakariDb._();
+
+  static final MakariDb instance = MakariDb._();
+
+  Database? _db;
+  String? _path;
+  Future<Database>? _opening;
+
+  static const _migrationSuffix = '.makari-plaintext-migration-backup';
+  static const _stagedSuffix = '.makari-sqlcipher-staged';
+  static const _sqliteHeader = [
+    0x53, 0x51, 0x4c, 0x69, 0x74, 0x65, 0x20, 0x66,
+    0x6f, 0x72, 0x6d, 0x61, 0x74, 0x20, 0x33, 0x00,
+  ];
+
+  /// SQLCipher uses sqlite3.dart's native build hook on Android and desktop.
+  static void initPlatform() {
+    if (kIsWeb) {
+      throw UnsupportedError('التطبيق لا يدعم الويب.');
+    }
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+  }
+
+  /// Used by tests and tools: opens a database at an explicit path.
+  @visibleForTesting
+  Future<Database> openForTesting(String path) async {
+    await close();
+    initPlatform();
+    _path = path;
+    _opening = _open(path);
+    return _opening!;
+  }
+
+  @visibleForTesting
+  String? get testingPath => _path;
+
+  Future<String> getDatabasePath() async {
+    final cached = _path;
+    if (cached != null) return cached;
+    final directory = await getApplicationSupportDirectory();
+    await directory.create(recursive: true);
+    _path = p.join(directory.path, databaseFileName);
+    return _path!;
+  }
+
+  Future<Database> get database => _opening ??= getDatabasePath().then(_open);
+
+  Future<Database> _open(String path) async {
+    initPlatform();
+    final existingFile = File(path);
+    if (await existingFile.exists() &&
+        !await _hasSqliteHeader(existingFile) &&
+        !await CredentialVault.instance.hasStoredKey()) {
+      throw StateError(
+          'مفتاح قاعدة البيانات غير موجود في التخزين الآمن. لم تُمس القاعدة؛ استعد نسخة احتياطية مشفرة.');
+    }
+    final passphrase = await CredentialVault.instance.sqlCipherPassphrase();
+    await _migratePlaintextDatabase(path, passphrase);
+    final db = await _openEncrypted(path, passphrase,
+        version: schemaVersion,
+        onCreate: (db, version) async => _create(db),
+        onUpgrade: (db, from, to) async {
+          throw StateError(
+              'إصدار قاعدة البيانات $from غير معروف لهذا الإصدار من التطبيق.');
+        });
+    _db = db;
+    return db;
+  }
+
+  /// Opens an encrypted database read-only, used to authenticate backup data.
+  static Future<Database> openEncryptedReadOnly(
+      String path, String passphrase) async {
+    initPlatform();
+    return _openEncrypted(path, passphrase, readOnly: true);
+  }
+
+  static Future<Database> _openEncrypted(String path, String passphrase,
+      {bool readOnly = false,
+      int? version,
+      OnDatabaseCreateFn? onCreate,
+      OnDatabaseVersionChangeFn? onUpgrade}) {
+    return databaseFactory.openDatabase(path,
+        options: OpenDatabaseOptions(
+          readOnly: readOnly,
+          version: version,
+          onConfigure: (db) async {
+            // This must be the first statement executed on each connection.
+            await db.execute(_keyPragma(passphrase));
+            await _assertSqlCipher(db);
+            await db.execute('PRAGMA foreign_keys = ON');
+          },
+          onCreate: onCreate,
+          onUpgrade: onUpgrade,
+        ));
+  }
+
+  static String _keyPragma(String passphrase) =>
+      "PRAGMA key = '${passphrase.replaceAll("'", "''")}'";
+
+  static Future<void> _assertSqlCipher(Database db) async {
+    final rows = await db.rawQuery('PRAGMA cipher_version');
+    final version = rows.isEmpty ? '' : rows.first.values.first?.toString().trim() ?? '';
+    if (version.isEmpty) {
+      throw StateError(
+          'محرك SQLite المحمّل لا يوفّر SQLCipher؛ أوقف التطبيق لحماية البيانات.');
+    }
+  }
+
+  /// Checks integrity, application tables and schema version on an open DB.
+  static Future<void> verifyCurrentSchema(Database db) async {
+    final integrity = await db.rawQuery('PRAGMA integrity_check');
+    if (integrity.isEmpty ||
+        integrity.first.values.first.toString().toLowerCase() != 'ok') {
+      throw const FormatException('قاعدة البيانات تالفة (فشل فحص السلامة).');
+    }
+    final tables = (await db
+            .rawQuery("SELECT name FROM sqlite_master WHERE type='table'"))
+        .map((row) => row['name'].toString())
+        .toSet();
+    if (!isApplicationSchema(tables)) {
+      throw const FormatException('قاعدة البيانات لا تحتوي جداول التطبيق المطلوبة.');
+    }
+    final version = (await db.rawQuery('PRAGMA user_version'))
+        .first.values.first as int;
+    if (version != schemaVersion) {
+      throw FormatException(
+          'إصدار قاعدة البيانات ($version) لا يدعمه هذا التطبيق ($schemaVersion).');
+    }
+  }
+
+  Future<void> _migratePlaintextDatabase(
+      String path, String passphrase) async {
+    final sourceFile = File(path);
+    final rollbackFile = File('$path$_migrationSuffix');
+    final stagedFile = File('$path$_stagedSuffix');
+
+    // Recover a process interruption during the two-rename commit.
+    if (await rollbackFile.exists()) {
+      if (!await sourceFile.exists()) {
+        await rollbackFile.rename(path);
+      } else if (await _hasSqliteHeader(sourceFile)) {
+        throw StateError(
+            'عُثر على ملف ترحيل احتياطي غير مكتمل؛ لم تُحذف أي نسخة.');
+      } else {
+        Database? recovered;
+        try {
+          recovered = await _openEncrypted(path, passphrase, readOnly: true);
+          await verifyCurrentSchema(recovered);
+          await recovered.close();
+          recovered = null;
+          await rollbackFile.delete();
+        } catch (_) {
+          if (recovered != null) await recovered.close();
+          throw StateError(
+              'تعذر التحقق من قاعدة SQLCipher بعد انقطاع سابق. بقيت نسخة الترحيل الاحتياطية محفوظة.');
+        }
+      }
+    }
+
+    if (!await sourceFile.exists() || !await _hasSqliteHeader(sourceFile)) {
+      if (await stagedFile.exists()) await stagedFile.delete();
+      await removeSideFiles(stagedFile.path);
+      return;
+    }
+
+    Database? plaintext;
+    try {
+      // SQLCipher can read legacy plaintext SQLite without a key. No data is
+      // modified until a fully exported and validated encrypted file exists.
+      plaintext = await databaseFactory.openDatabase(path,
+          options: OpenDatabaseOptions());
+      await verifyCurrentSchema(plaintext);
+      await plaintext.rawQuery('PRAGMA wal_checkpoint(FULL)');
+      await plaintext.rawQuery('PRAGMA journal_mode = DELETE');
+
+      if (await stagedFile.exists()) await stagedFile.delete();
+      await removeSideFiles(stagedFile.path);
+      final escapedPath = stagedFile.path.replaceAll("'", "''");
+      final escapedKey = passphrase.replaceAll("'", "''");
+      await plaintext.execute(
+          "ATTACH DATABASE '$escapedPath' AS encrypted KEY '$escapedKey'");
+      try {
+        await plaintext.rawQuery("SELECT sqlcipher_export('encrypted')");
+        await plaintext.execute(
+            'PRAGMA encrypted.user_version = $schemaVersion');
+      } finally {
+        await plaintext.execute('DETACH DATABASE encrypted');
+      }
+      await plaintext.close();
+      plaintext = null;
+
+      Database? check = await _openEncrypted(stagedFile.path, passphrase,
+          readOnly: true);
+      try {
+        await verifyCurrentSchema(check);
+      } finally {
+        await check.close();
+        check = null;
+      }
+
+      // The active plaintext file remains intact until this point.
+      await removeSideFiles(path);
+      await sourceFile.rename(rollbackFile.path);
+      try {
+        await stagedFile.rename(path);
+        Database? committed = await _openEncrypted(path, passphrase,
+            readOnly: true);
+        try {
+          await verifyCurrentSchema(committed);
+        } finally {
+          await committed.close();
+          committed = null;
+        }
+        await rollbackFile.delete();
+      } catch (_) {
+        final failedReplacement = File(path);
+        if (await failedReplacement.exists()) {
+          await failedReplacement.delete();
+        }
+        if (await rollbackFile.exists()) {
+          await rollbackFile.rename(path);
+        }
+        rethrow;
+      }
+    } finally {
+      if (plaintext != null) await plaintext.close();
+      if (await stagedFile.exists()) await stagedFile.delete();
+      await removeSideFiles(stagedFile.path);
+    }
+  }
+
+  static Future<bool> _hasSqliteHeader(File file) async {
+    if (!await file.exists() || await file.length() < _sqliteHeader.length) {
+      return false;
+    }
+    final handle = await file.open();
+    try {
+      final header = await handle.read(_sqliteHeader.length);
+      for (var i = 0; i < _sqliteHeader.length; i++) {
+        if (header[i] != _sqliteHeader[i]) return false;
+      }
+      return true;
+    } finally {
+      await handle.close();
+    }
+  }
+
+  Future<void> _create(Database db) async {
+    await db.execute('PRAGMA journal_mode = WAL');
+    await db.execute(createSchemaSql);
+    await db.execute(syncTriggersSql());
+    await db.insert('meta', {'key': 'schema_version', 'value': '$schemaVersion'});
+    await db.insert('meta', {
+      'key': 'created_at',
+      'value': DateTime.now().toUtc().toIso8601String()
+    });
+  }
+
+  /// Deletes every row but keeps the schema (used by "حذف البيانات التجريبية").
+  Future<void> clearAllData() async {
+    final db = await database;
+    await db.transaction((txn) async {
+      for (final table in [
+        'attachments',
+        'switch_ports',
+        'point_assets',
+        'stock_movements',
+        'purchases',
+        'devices',
+        'clients',
+        'points',
+        'areas',
+        'alerts_state',
+        'networks',
+        'sync_changes',
+        'audit_log',
+      ]) {
+        await txn.delete(table);
+      }
+      await txn.execute(
+          "DELETE FROM sqlite_sequence WHERE name NOT IN ('meta')");
+    });
+  }
+
+  Future<void> close() async {
+    final opening = _opening;
+    _opening = null;
+    final db = _db;
+    _db = null;
+    if (opening != null) {
+      try {
+        await (await opening).close();
+      } catch (_) {
+        // Ignore close errors from an already closed connection.
+      }
+    } else if (db != null) {
+      await db.close();
+    }
+  }
+
+  /// Re-opens the database after a restore replaced the file on disk.
+  Future<void> reopen() async {
+    await close();
+    _opening = null;
+  }
+
+  /// Removes SQLite side files next to [path] (WAL and shared memory).
+  static Future<void> removeSideFiles(String path) async {
+    for (final suffix in const ['-wal', '-shm', '-journal']) {
+      final file = File('$path$suffix');
+      if (await file.exists()) await file.delete();
+    }
+  }
+}

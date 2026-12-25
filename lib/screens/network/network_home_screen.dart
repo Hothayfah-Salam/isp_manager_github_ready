@@ -1,0 +1,258 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/audit.dart';
+import '../../models/entities.dart';
+import '../../services/alert_service.dart';
+import '../../services/notification_service.dart';
+import '../../services/network_service.dart';
+import '../../services/report_service.dart';
+import '../../services/settings_service.dart';
+import '../../utils/app_utils.dart';
+import '../../widgets/common.dart';
+import '../add/add_chooser.dart';
+import '../alerts/alerts_screen.dart';
+import '../clients/clients_screen.dart';
+import '../devices/devices_screen.dart';
+import '../distribution/distribution_screen.dart';
+import '../home_screen.dart';
+import '../inventory/inventory_screen.dart';
+import '../inventory/purchases_screen.dart';
+import '../reports/reports_screen.dart';
+import '../search/search_screen.dart';
+import '../settings/settings_screen.dart';
+
+enum _Dest { dashboard, clients, broadcast, home, points, inventory, purchases, reports, alerts }
+
+class NetworkHomeScreen extends StatefulWidget {
+  final int networkId;
+  const NetworkHomeScreen({super.key, required this.networkId});
+
+  @override
+  State<NetworkHomeScreen> createState() => _NetworkHomeScreenState();
+}
+
+class _NetworkHomeScreenState extends State<NetworkHomeScreen> {
+  Network? _network;
+  NetworkStats _stats = const NetworkStats();
+  List<Currency> _currencies = const [];
+  Map<Currency, double> _values = const {};
+  int _alerts = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    SettingsService.instance.setActiveNetwork(widget.networkId);
+    _load();
+    AppEvents.changed.addListener(_load);
+  }
+
+  @override
+  void dispose() {
+    AppEvents.changed.removeListener(_load);
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final network = await ReportService.instance.network(widget.networkId);
+      final stats = await ReportService.instance.stats(widget.networkId);
+      final values = await ReportService.instance.stockValue(widget.networkId);
+      final days = await SettingsService.instance.followUpDays();
+      final alerts = await AlertService.instance.active(widget.networkId, followUpDays: days);
+      if (await SettingsService.instance.notificationsEnabled()) {
+        await NotificationService.instance.notifyNew(widget.networkId, alerts);
+      }
+      if (!mounted) return;
+      setState(() {
+        _network = network;
+        _stats = stats;
+        _values = values;
+        _currencies = Currency.values.where((c) => (values[c] ?? 0) > 0).toList();
+        _alerts = alerts.where((a) => !a.isSnoozed).length;
+      });
+    } catch (_) {
+      // The home screen stays usable; individual screens show their errors.
+    }
+  }
+
+  void _open(_Dest dest) {
+    final Widget screen = switch (dest) {
+      _Dest.dashboard => const SizedBox.shrink(),
+      _Dest.clients => ClientsScreen(networkId: widget.networkId),
+      _Dest.broadcast => DevicesScreen(networkId: widget.networkId, initialKind: DeviceKind.broadcast),
+      _Dest.home => DevicesScreen(networkId: widget.networkId, initialKind: DeviceKind.home),
+      _Dest.points => DistributionScreen(networkId: widget.networkId),
+      _Dest.inventory => InventoryScreen(networkId: widget.networkId),
+      _Dest.purchases => PurchasesScreen(networkId: widget.networkId),
+      _Dest.reports => ReportsScreen(networkId: widget.networkId),
+      _Dest.alerts => AlertsScreen(networkId: widget.networkId),
+    };
+    if (dest == _Dest.dashboard) return;
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final wide = Breakpoints.isWide(context);
+    final appBar = AppBar(
+      title: Text(_network?.name ?? 'إدارة الشبكة'),
+      actions: [
+        IconButton(
+          tooltip: 'البحث الشامل',
+          icon: const Icon(Icons.search),
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => SearchScreen(networkId: widget.networkId))),
+        ),
+        IconButton(
+          tooltip: 'التنبيهات',
+          icon: Badge(
+            isLabelVisible: _alerts > 0,
+            label: Text('$_alerts'),
+            child: const Icon(Icons.notifications_none),
+          ),
+          onPressed: () => _open(_Dest.alerts),
+        ),
+        PopupMenuButton<String>(
+          icon: const Icon(Icons.more_vert),
+          tooltip: 'خيارات',
+          onSelected: (value) async {
+            if (value == 'edit') {
+              final network = await ReportService.instance.network(widget.networkId);
+              if (network != null && context.mounted) {
+                await showNetworkForm(context, network: network);
+              }
+            } else if (value == 'settings') {
+              if (context.mounted) {
+                Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const SettingsScreen()));
+              }
+            }
+          },
+          itemBuilder: (context) => const [
+            PopupMenuItem(value: 'edit', child: ListTile(leading: Icon(Icons.edit_outlined), title: Text('تعديل الشبكة'))),
+            PopupMenuItem(value: 'settings', child: ListTile(leading: Icon(Icons.settings_outlined), title: Text('الإعدادات والنسخ'))),
+          ],
+        ),
+      ],
+    );
+    final body = _Dashboard(
+      network: _network,
+      stats: _stats,
+      values: _values,
+      currencies: _currencies,
+      alerts: _alerts,
+      onOpen: _open,
+      onSearch: () => Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => SearchScreen(networkId: widget.networkId))),
+    );
+    return Scaffold(
+      appBar: appBar,
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => showAddChooser(context, networkId: widget.networkId),
+        icon: const Icon(Icons.add),
+        label: const Text('إضافة'),
+      ),
+      body: wide
+          ? Row(children: [
+              NavigationRail(
+                selectedIndex: 0,
+                labelType: NavigationRailLabelType.all,
+                onDestinationSelected: (i) => _open(_Dest.values[i]),
+                destinations: const [
+                  NavigationRailDestination(icon: Icon(Icons.dashboard_outlined), label: Text('الرئيسية')),
+                  NavigationRailDestination(icon: Icon(Icons.people_outline), label: Text('العملاء')),
+                  NavigationRailDestination(icon: Icon(Icons.cell_tower), label: Text('أجهزة البث')),
+                  NavigationRailDestination(icon: Icon(Icons.router_outlined), label: Text('المنزلية')),
+                  NavigationRailDestination(icon: Icon(Icons.location_on_outlined), label: Text('النقاط')),
+                  NavigationRailDestination(icon: Icon(Icons.inventory_2_outlined), label: Text('المخزون')),
+                  NavigationRailDestination(icon: Icon(Icons.shopping_cart_outlined), label: Text('المشتريات')),
+                  NavigationRailDestination(icon: Icon(Icons.bar_chart), label: Text('التقارير')),
+                  NavigationRailDestination(icon: Icon(Icons.notifications_none), label: Text('التنبيهات')),
+                ],
+              ),
+              const VerticalDivider(width: 1),
+              Expanded(child: body),
+            ])
+          : body,
+    );
+  }
+}
+
+class _Dashboard extends StatelessWidget {
+  final Network? network;
+  final NetworkStats stats;
+  final Map<Currency, double> values;
+  final List<Currency> currencies;
+  final int alerts;
+  final void Function(_Dest) onOpen;
+  final VoidCallback onSearch;
+  const _Dashboard({
+    required this.network,
+    required this.stats,
+    required this.values,
+    required this.currencies,
+    required this.alerts,
+    required this.onOpen,
+    required this.onSearch,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Centered(
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+        children: [
+          if (network != null && network!.owner.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text('صاحب الشبكة: ${network!.owner}',
+                  style: const TextStyle(color: AppColors.muted)),
+            ),
+          MetricsGrid(children: [
+            MetricCard(icon: Icons.cell_tower, label: 'أجهزة البث', value: '${stats.broadcastDevices}', color: AppColors.cyan, onTap: () => onOpen(_Dest.broadcast)),
+            MetricCard(icon: Icons.router_outlined, label: 'الأجهزة المنزلية', value: '${stats.homeDevices}', color: AppColors.blue, onTap: () => onOpen(_Dest.home)),
+            MetricCard(icon: Icons.people_outline, label: 'العملاء', value: '${stats.clients}', color: AppColors.green, onTap: () => onOpen(_Dest.clients)),
+            MetricCard(icon: Icons.location_on_outlined, label: 'النقاط', value: '${stats.points}', color: AppColors.orange, onTap: () => onOpen(_Dest.points)),
+            MetricCard(icon: Icons.warning_amber_outlined, label: 'مخزون منخفض', value: '${stats.lowStock}', color: AppColors.red, onTap: () => onOpen(_Dest.inventory)),
+            MetricCard(icon: Icons.build_outlined, label: 'أجهزة تحتاج متابعة', value: '${stats.followUp}', color: AppColors.purple, onTap: () => onOpen(_Dest.home)),
+          ]),
+          if (currencies.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            AppCard(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Wrap(
+                spacing: 20,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  const Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.inventory_2_outlined, size: 18, color: AppColors.muted),
+                    SizedBox(width: 6),
+                    Text('قيمة المخزون:'),
+                  ]),
+                  for (final c in currencies)
+                    Text('${formatMoney(values[c]!, c, withSymbol: false)} ${c.label}',
+                        style: const TextStyle(fontWeight: FontWeight.bold)),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 20),
+          const Text('الأقسام', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 10),
+          ResponsiveGrid(children: [
+            SectionCard(icon: Icons.people_alt_outlined, title: 'العملاء', subtitle: 'عميل واحد بعدة أجهزة منزلية', color: AppColors.green, onTap: () => onOpen(_Dest.clients)),
+            SectionCard(icon: Icons.cell_tower, title: 'أجهزة البث', subtitle: 'VBNT، OpenWrt، D-Link، TP-Link، Netis', color: AppColors.cyan, onTap: () => onOpen(_Dest.broadcast)),
+            SectionCard(icon: Icons.router_outlined, title: 'الأجهزة المنزلية', subtitle: 'مرتبطة بالعميل والنقطة', color: AppColors.blue, onTap: () => onOpen(_Dest.home)),
+            SectionCard(icon: Icons.account_tree_outlined, title: 'النقاط والمناطق', subtitle: 'الأصول والمنافذ والمخزون في كل نقطة', color: AppColors.orange, onTap: () => onOpen(_Dest.points)),
+            SectionCard(icon: Icons.inventory_2_outlined, title: 'المخزون', subtitle: 'الأرصدة وحركات الصرف والتحويل', color: AppColors.yellow, onTap: () => onOpen(_Dest.inventory), badge: stats.lowStock),
+            SectionCard(icon: Icons.shopping_cart_outlined, title: 'المشتريات', subtitle: 'الوارد وسعره بالريال اليمني أو السعودي أو الدولار', color: AppColors.green, onTap: () => onOpen(_Dest.purchases)),
+            SectionCard(icon: Icons.bar_chart, title: 'التقارير', subtitle: 'PDF وExcel وCSV', color: AppColors.purple, onTap: () => onOpen(_Dest.reports)),
+            SectionCard(icon: Icons.notifications_active_outlined, title: 'التنبيهات', subtitle: 'كل تنبيه يفتح سجله للتعامل معه', color: AppColors.red, onTap: () => onOpen(_Dest.alerts), badge: alerts),
+            SectionCard(icon: Icons.search, title: 'البحث الشامل', subtitle: 'الأجهزة والعملاء والنقاط والمشتريات', color: AppColors.blue, onTap: onSearch),
+          ]),
+        ],
+      ),
+    );
+  }
+}

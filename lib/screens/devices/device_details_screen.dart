@@ -1,0 +1,293 @@
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/audit.dart';
+import '../../core/db.dart';
+import '../../models/entities.dart';
+import '../../services/client_service.dart';
+import '../../services/device_service.dart';
+import '../../services/distribution_service.dart';
+import '../../utils/app_utils.dart';
+import '../../widgets/common.dart';
+import '../clients/client_details_screen.dart';
+import '../distribution/point_detail_screen.dart';
+import '../qr/qr_screen.dart';
+import 'device_form_screen.dart';
+
+class DeviceDetailsScreen extends StatefulWidget {
+  final int deviceId;
+  const DeviceDetailsScreen({super.key, required this.deviceId});
+
+  @override
+  State<DeviceDetailsScreen> createState() => _DeviceDetailsScreenState();
+}
+
+class _DeviceDetailsScreenState extends State<DeviceDetailsScreen> {
+  Device? _device;
+  Client? _client;
+  Point? _point;
+  SwitchPort? _port;
+  bool _reveal = false;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    AppEvents.changed.addListener(_load);
+  }
+
+  @override
+  void dispose() {
+    AppEvents.changed.removeListener(_load);
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final device = await DeviceService.instance.get(widget.deviceId);
+      Client? client;
+      Point? point;
+      SwitchPort? port;
+      if (device != null) {
+        if (device.clientId != null) client = await ClientService.instance.get(device.clientId!);
+        if (device.pointId != null) point = await DistributionService.instance.getPoint(device.pointId!);
+        final db = await MakariDb.instance.database;
+        final ports = await db.query('switch_ports',
+            where: 'deviceId = ?', whereArgs: [device.id], limit: 1);
+        if (ports.isNotEmpty) port = SwitchPort.fromMap(ports.first);
+      }
+      if (!mounted) return;
+      setState(() {
+        _device = device;
+        _client = client;
+        _point = point;
+        _port = port;
+        _error = null;
+      });
+    } catch (error) {
+      if (mounted) setState(() => _error = error);
+    }
+  }
+
+  Future<void> _setStatus(DeviceStatus status) async {
+    final device = _device;
+    if (device == null) return;
+    await runAction(context, () => DeviceService.instance.changeStatus(device, status),
+        success: 'تم تغيير الحالة إلى ${status.label}');
+  }
+
+  Future<void> _delete() async {
+    final device = _device;
+    if (device == null) return;
+    final ok = await confirmDialog(context,
+        title: 'حذف الجهاز',
+        message: 'سيُحذف ${DeviceService.displayName(device)} مع صوره، ويُحرَّر منفذه.',
+        confirmText: 'حذف',
+        destructive: true);
+    if (!ok || !mounted) return;
+    await runAction(context, () => DeviceService.instance.delete(device));
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final device = _device;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(device == null ? 'تفاصيل الجهاز' : device.kind.label),
+        actions: [
+          if (device != null) ...[
+            IconButton(
+              tooltip: 'ملصق QR',
+              icon: const Icon(Icons.qr_code_2),
+              onPressed: () => openQrLabel(context,
+                  networkId: device.networkId,
+                  entityType: 'device',
+                  entityId: device.id!,
+                  title: DeviceService.displayName(device),
+                  subtitle: device.kind.label),
+            ),
+            PopupMenuButton<String>(
+              icon: const Icon(Icons.more_vert),
+              onSelected: (v) async {
+                if (v == 'edit') {
+                  await Navigator.of(context).push(MaterialPageRoute(
+                      builder: (_) => DeviceFormScreen(
+                          networkId: device.networkId, kind: device.kind, device: device)));
+                } else if (v == 'delete') {
+                  await _delete();
+                } else {
+                  await _setStatus(DeviceStatus.values.firstWhere((s) => s.name == v));
+                }
+              },
+              itemBuilder: (context) => [
+                const PopupMenuItem(value: 'edit', child: ListTile(leading: Icon(Icons.edit_outlined), title: Text('تعديل'))),
+                for (final s in DeviceStatus.values)
+                  PopupMenuItem(value: s.name, child: ListTile(leading: Icon(Icons.flag_outlined), title: Text('الحالة: ${s.label}'))),
+                const PopupMenuItem(value: 'delete', child: ListTile(leading: Icon(Icons.delete_outline), title: Text('حذف'))),
+              ],
+            ),
+          ],
+        ],
+      ),
+      body: _error != null
+          ? EmptyState(icon: Icons.error_outline, title: 'تعذر تحميل الجهاز', subtitle: friendlyError(_error!))
+          : device == null
+              ? const Loading()
+              : Centered(
+                  maxWidth: 900,
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
+                    children: [
+                      AppCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(children: [
+                              Expanded(
+                                child: Text(DeviceService.displayName(device),
+                                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                              ),
+                              StatusBadge(text: device.status.label, color: statusColor(device.status)),
+                            ]),
+                            const SizedBox(height: 4),
+                            Text(device.status.description, style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                            const SizedBox(height: 12),
+                            Wrap(spacing: 8, runSpacing: 8, children: [
+                              FilledButton.tonalIcon(
+                                onPressed: () async {
+                                  final note = await _askNote('ملاحظة الفحص (اختياري)');
+                                  if (!context.mounted) return;
+                                  await runAction(context,
+                                      () => DeviceService.instance.markChecked(device, note: note),
+                                      success: 'تم تسجيل الفحص');
+                                },
+                                icon: const Icon(Icons.fact_check_outlined),
+                                label: const Text('تسجيل فحص'),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: () => _setStatus(DeviceStatus.followUp),
+                                icon: const Icon(Icons.assignment_late_outlined),
+                                label: const Text('يحتاج متابعة'),
+                              ),
+                            ]),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      AppCard(
+                        child: Column(children: [
+                          if (device.kind == DeviceKind.home)
+                            _InfoRow(
+                              icon: Icons.person_outline,
+                              label: 'العميل',
+                              value: _client?.fullName ?? 'غير محدد',
+                              onTap: _client == null
+                                  ? null
+                                  : () => Navigator.of(context).push(MaterialPageRoute(
+                                      builder: (_) => ClientDetailsScreen(clientId: _client!.id!))),
+                            ),
+                          _InfoRow(
+                            icon: Icons.location_on_outlined,
+                            label: 'النقطة',
+                            value: _point?.name ?? 'بدون نقطة',
+                            onTap: _point == null
+                                ? null
+                                : () => Navigator.of(context).push(MaterialPageRoute(
+                                    builder: (_) => PointDetailScreen(pointId: _point!.id!))),
+                          ),
+                          if (device.manufacturer.isNotEmpty) _InfoRow(icon: Icons.memory, label: 'الشركة / النوع', value: device.manufacturer),
+                          if (device.deviceType.isNotEmpty) _InfoRow(icon: Icons.category_outlined, label: 'نوع الجهاز', value: device.deviceType),
+                          if (device.model.isNotEmpty) _InfoRow(icon: Icons.memory_outlined, label: 'الموديل', value: device.model),
+                          if (device.ipAddress.isNotEmpty) _InfoRow(icon: Icons.numbers, label: 'IP', value: device.ipAddress, copyable: true),
+                          if (device.macAddress.isNotEmpty) _InfoRow(icon: Icons.fingerprint, label: 'MAC', value: device.macAddress, copyable: true),
+                          if (device.vlanId.isNotEmpty) _InfoRow(icon: Icons.lan_outlined, label: 'VLAN', value: device.vlanId),
+                          if (device.kind == DeviceKind.broadcast)
+                            _InfoRow(icon: Icons.wifi_tethering, label: 'طبيعة البث', value: device.broadcastType.label),
+                          if (_port != null) _InfoRow(icon: Icons.cable, label: 'المنفذ', value: 'منفذ ${_port!.portNumber} في النقطة'),
+                          if (device.username.isNotEmpty) _InfoRow(icon: Icons.person_pin_outlined, label: 'اسم المستخدم', value: device.username, copyable: true),
+                          if (device.password.isNotEmpty)
+                            _InfoRow(
+                              icon: Icons.key_outlined,
+                              label: 'كلمة المرور',
+                              value: _reveal ? device.password : '••••••••',
+                              copyable: _reveal,
+                              trailing: IconButton(
+                                icon: Icon(_reveal ? Icons.visibility_off : Icons.visibility, size: 20),
+                                onPressed: () => setState(() => _reveal = !_reveal),
+                              ),
+                            ),
+                          if (device.location.isNotEmpty) _InfoRow(icon: Icons.place_outlined, label: 'الموقع', value: device.location),
+                          if (device.installDate.isNotEmpty) _InfoRow(icon: Icons.event_outlined, label: 'تاريخ التركيب', value: device.installDate),
+                          _InfoRow(icon: Icons.fact_check_outlined, label: 'آخر فحص', value: formatIsoDateTime(device.lastCheckDate).isEmpty ? 'لم يُسجَّل' : formatIsoDateTime(device.lastCheckDate)),
+                          if (device.notes.isNotEmpty) _InfoRow(icon: Icons.notes, label: 'ملاحظات', value: device.notes),
+                        ]),
+                      ),
+                      const SizedBox(height: 12),
+                      AttachmentsSection(entityType: 'device', entityId: device.id!, networkId: device.networkId),
+                    ],
+                  ),
+                ),
+    );
+  }
+
+  Future<String> _askNote(String title) async {
+    final controller = TextEditingController();
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: TextField(controller: controller, maxLines: 3, decoration: const InputDecoration(hintText: 'اكتب هنا')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(context, controller.text), child: const Text('تسجيل')),
+        ],
+      ),
+    );
+    controller.dispose();
+    return result ?? '';
+  }
+}
+
+class _InfoRow extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String value;
+  final bool copyable;
+  final VoidCallback? onTap;
+  final Widget? trailing;
+  const _InfoRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+    this.copyable = false,
+    this.onTap,
+    this.trailing,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      onTap: onTap,
+      leading: Icon(icon, size: 20, color: AppColors.muted),
+      title: Text(label, style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+      subtitle: Text(value, style: const TextStyle(fontSize: 15)),
+      trailing: trailing ??
+          (copyable
+              ? IconButton(
+                  tooltip: 'نسخ',
+                  icon: const Icon(Icons.copy, size: 18),
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: value));
+                    showSnack(context, 'تم النسخ');
+                  },
+                )
+              : onTap == null
+                  ? null
+                  : const Icon(Icons.arrow_back_ios_new, size: 14)),
+    );
+  }
+}

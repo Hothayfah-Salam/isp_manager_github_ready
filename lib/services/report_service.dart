@@ -1,0 +1,243 @@
+import '../core/db.dart';
+import '../models/entities.dart';
+import 'alert_service.dart';
+import 'client_service.dart';
+import 'device_service.dart';
+import 'distribution_service.dart';
+import 'inventory_service.dart';
+import 'network_service.dart';
+
+class PointBreakdown {
+  final PointRow point;
+  final int homeDevices;
+  final int clients;
+  final int stockLines;
+  final double stockQty;
+  const PointBreakdown(this.point, this.homeDevices, this.clients, this.stockLines, this.stockQty);
+}
+
+class ReportTable {
+  final String title;
+  final String subtitle;
+  final List<String> columns;
+  final List<List<String>> rows;
+  const ReportTable({
+    required this.title,
+    required this.subtitle,
+    required this.columns,
+    required this.rows,
+  });
+
+  bool get isEmpty => rows.isEmpty;
+
+  Map<String, Object?> toJson() => {
+        'title': title,
+        'subtitle': subtitle,
+        'columns': columns,
+        'rows': rows,
+      };
+}
+
+class ReportService {
+  ReportService._();
+  static final instance = ReportService._();
+
+  Future<Network?> network(int id) => NetworkService.instance.get(id);
+
+  String _money(Currency c, double v) =>
+      '${formatNum(v, c.decimals)} ${c.code}';
+
+  String formatNum(double v, int decimals) =>
+      v.toStringAsFixed(decimals).replaceAll(RegExp(r'\.0+$'), '');
+
+  Future<ReportTable> devices(int networkId,
+      {DeviceKind? kind, DeviceStatus? status}) async {
+    final rows = await DeviceService.instance.list(networkId,
+        DeviceFilter(kind: kind, status: status));
+    return ReportTable(
+      title: kind == null ? 'الأجهزة' : kind.plural,
+      subtitle: status == null ? 'كل الحالات' : status.label,
+      columns: const ['الاسم', 'النوع', 'الشركة/الموديل', 'العميل', 'الهاتف', 'النقطة', 'IP', 'MAC', 'VLAN', 'الحالة', 'آخر فحص'],
+      rows: rows.map((r) => [
+            DeviceService.displayName(r.device),
+            r.device.kind.label,
+            [r.device.manufacturer, r.device.model].where((e) => e.isNotEmpty).join(' / '),
+            r.clientName,
+            r.clientPhone,
+            r.pointName,
+            r.device.ipAddress,
+            r.device.macAddress,
+            r.device.vlanId,
+            r.device.status.label,
+            r.device.lastCheckDate.isEmpty ? '' : r.device.lastCheckDate.substring(0, 10),
+          ]).toList(),
+    );
+  }
+
+  Future<ReportTable> clients(int networkId) async {
+    final list = await ClientService.instance.list(networkId);
+    return ReportTable(
+      title: 'العملاء',
+      subtitle: '${list.length} عميل',
+      columns: const ['الاسم', 'الهاتف', 'الهاتف البديل', 'المنطقة', 'العنوان', 'نوع الربط', 'عدد الأجهزة'],
+      rows: list.map((c) => [
+            c.client.fullName,
+            c.client.phone,
+            c.client.altPhone,
+            c.areaName,
+            c.client.address,
+            c.client.connectionType.label,
+            c.deviceCount.toString(),
+          ]).toList(),
+    );
+  }
+
+  Future<List<PointBreakdown>> points(int networkId) async {
+    final db = await MakariDb.instance.database;
+    final points = await DistributionService.instance.points(networkId);
+    final result = <PointBreakdown>[];
+    for (final point in points) {
+      final id = point.point.id!;
+      final home = SqfliteCount.from(await db.rawQuery(
+          "SELECT COUNT(*) AS c, COUNT(DISTINCT d.clientId) AS clients FROM devices d WHERE d.pointId = ? AND d.kind='home' AND d.deletedAt IS NULL",
+          [id]));
+      final stock = await db.rawQuery('''
+        SELECT COUNT(DISTINCT m.purchaseId) AS lines, COALESCE(-SUM(CASE WHEN m.type IN ('transfer_out', 'transfer_in') THEN -m.quantity ELSE m.quantity END),0) AS qty
+        FROM stock_movements m JOIN purchases p ON p.id = m.purchaseId
+        WHERE m.pointId = ? AND p.deletedAt IS NULL
+      ''', [id]);
+      result.add(PointBreakdown(
+        point,
+        asIntOr(home['c'], 0),
+        asIntOr(home['clients'], 0),
+        asIntOr(stock.first['lines'], 0),
+        asDouble(stock.first['qty']),
+      ));
+    }
+    return result;
+  }
+
+  Future<ReportTable> pointsReport(int networkId) async {
+    final list = await points(networkId);
+    return ReportTable(
+      title: 'النقاط والمناطق',
+      subtitle: '${list.length} نقطة',
+      columns: const ['النقطة', 'النوع', 'المنطقة', 'الموقع', 'الأجهزة المثبتة', 'أجهزة منزلية', 'عملاء', 'أصناف بالمخزون', 'كمية بالمخزون'],
+      rows: list.map((p) => [
+            p.point.point.name,
+            p.point.point.placeType.label,
+            p.point.areaPath,
+            p.point.point.location,
+            p.point.assetCount.toString(),
+            p.homeDevices.toString(),
+            p.clients.toString(),
+            p.stockLines.toString(),
+            formatNum(p.stockQty, 2),
+          ]).toList(),
+    );
+  }
+
+  Future<ReportTable> inventory(int networkId) async {
+    final items = await InventoryService.instance.stock(networkId);
+    return ReportTable(
+      title: 'رصيد المخزون',
+      subtitle: '${items.length} صنف — الرصيد محسوب من الحركات',
+      columns: const ['الفئة', 'الصنف', 'الموديل', 'الوحدة', 'المستلم', 'المصروف للنقاط', 'المصروف للعملاء', 'الرصيد', 'الحد الأدنى', 'سعر الوحدة', 'قيمة الرصيد'],
+      rows: items.map((i) {
+        final p = i.purchase;
+        return [
+          p.category,
+          p.itemName,
+          p.model,
+          p.unit,
+          formatNum(p.quantity, 2),
+          formatNum(i.issuedToPoints, 2),
+          formatNum(i.issuedToClients, 2),
+          formatNum(i.balance, 2),
+          formatNum(p.minQuantity, 2),
+          _money(p.currency, p.unitPrice),
+          _money(p.currency, i.stockValue),
+        ];
+      }).toList(),
+    );
+  }
+
+  Future<ReportTable> movements(int networkId, {String? from, String? to}) async {
+    final rows = await InventoryService.instance
+        .history(networkId, from: from, to: to, limit: 5000);
+    return ReportTable(
+      title: 'حركات المخزون',
+      subtitle: '${from ?? 'البداية'} — ${to ?? 'اليوم'} (${rows.length} حركة)',
+      columns: const ['التاريخ', 'النوع', 'الصنف', 'الكمية', 'الوحدة', 'النقطة', 'العميل', 'الجهاز', 'ملاحظة'],
+      rows: rows.map((r) => [
+            r.movement.createdAt.length >= 16
+                ? '${r.movement.createdAt.substring(0, 10)} ${r.movement.createdAt.substring(11, 16)}'
+                : r.movement.createdAt,
+            r.movement.type.label,
+            r.itemName,
+            (r.movement.quantity > 0 ? '+' : '') + formatNum(r.movement.quantity, 2),
+            r.unit,
+            r.pointName,
+            r.clientName,
+            r.deviceName,
+            r.movement.note,
+          ]).toList(),
+    );
+  }
+
+  Future<ReportTable> purchases(int networkId, {String? from, String? to}) async {
+    final items = await InventoryService.instance
+        .purchases(networkId, from: from, to: to);
+    final totals = await InventoryService.instance.purchaseTotals(items);
+    return ReportTable(
+      title: 'المشتريات',
+      subtitle: '${from ?? 'البداية'} — ${to ?? 'اليوم'} • '
+          '${Currency.values.where((c) => totals[c]! > 0).map((c) => _money(c, totals[c]!)).join('  ')}',
+      columns: const ['التاريخ', 'الفئة', 'الصنف', 'المورد', 'الفاتورة', 'الكمية', 'الوحدة', 'سعر الوحدة', 'الإجمالي', 'الرصيد الحالي'],
+      rows: items.map((i) {
+        final p = i.purchase;
+        return [
+          p.purchaseDate,
+          p.category,
+          p.itemName,
+          p.supplier,
+          p.invoiceNumber,
+          formatNum(p.quantity, 2),
+          p.unit,
+          _money(p.currency, p.unitPrice),
+          _money(p.currency, p.quantity * p.unitPrice),
+          formatNum(i.balance, 2),
+        ];
+      }).toList(),
+    );
+  }
+
+  Future<ReportTable> alerts(int networkId, {int followUpDays = 7}) async {
+    final alerts = await AlertService.instance.active(networkId, followUpDays: followUpDays);
+    return ReportTable(
+      title: 'التنبيهات',
+      subtitle: '${alerts.length} تنبيه نشط',
+      columns: const ['النوع', 'العنوان', 'التفاصيل', 'مؤجل حتى'],
+      rows: alerts.map((a) => [
+            a.type.label,
+            a.title,
+            a.detail,
+            a.isSnoozed ? a.snoozedUntil!.substring(0, 10) : '',
+          ]).toList(),
+    );
+  }
+
+  Future<Map<Currency, double>> stockValue(int networkId) =>
+      InventoryService.instance.stockValue(networkId);
+
+  Future<NetworkStats> stats(int networkId) => NetworkService.instance.stats(networkId);
+}
+
+class SqfliteCount {
+  static Map<String, int> from(List<Map<String, Object?>> rows) {
+    final row = rows.isEmpty ? const <String, Object?>{} : rows.first;
+    return {
+      for (final entry in row.entries) entry.key: asIntOr(entry.value, 0),
+    };
+  }
+}
