@@ -121,7 +121,7 @@ class MakariDb {
   /// indexes and sync triggers), so
   /// existing rows, the stock ledger and encrypted columns stay untouched.
   static Future<void> _upgrade(Database db, int from, int to) async {
-    if ((from != 1 && from != 2) || to != schemaVersion) {
+    if ((from != 1 && from != 2 && from != 3) || to != schemaVersion) {
       throw StateError(
           'إصدار قاعدة البيانات $from غير معروف لهذا الإصدار من التطبيق.');
     }
@@ -143,12 +143,13 @@ class MakariDb {
       await db.execute(createSchemaV2TablesSql);
       await addColumns(schemaV2AddedColumns);
     }
-    await addColumns(schemaV3AddedColumns);
+    if (from <= 2) await addColumns(schemaV3AddedColumns);
+    await addColumns(schemaV4AddedColumns);
     await db.execute(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_areas_code "
         "ON areas(networkId, code) WHERE code <> '' AND deletedAt IS NULL");
     if (from != 1) {
-      // v2 -> v3 needs nothing else: only the areas.code column above.
+      // v2 -> v3/v4 needs nothing else: only the added columns above.
       for (final table in syncedTables.keys) {
         for (final op in const ['insert', 'update', 'delete']) {
           await db.execute('DROP TRIGGER IF EXISTS trg_${table}_$op');
@@ -241,7 +242,8 @@ class MakariDb {
       return;
     }
     if ((version == 1 && isSchemaV1(tables)) ||
-        (version == 2 && isApplicationSchema(tables))) {
+        (version == 2 && isApplicationSchema(tables)) ||
+        (version == 3 && isApplicationSchema(tables))) {
       await _upgrade(db, version, schemaVersion);
       await db.execute('PRAGMA user_version = $schemaVersion');
       await verifyCurrentSchema(db);
@@ -394,7 +396,8 @@ class MakariDb {
       final version = (await db.rawQuery('PRAGMA user_version'))
           .first.values.first as int;
       if ((version == 1 && isSchemaV1(tables)) ||
-          (version == 2 && isApplicationSchema(tables))) {
+          (version == 2 && isApplicationSchema(tables)) ||
+          (version == 3 && isApplicationSchema(tables))) {
         return;
       }
       rethrow;

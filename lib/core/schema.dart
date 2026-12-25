@@ -1,10 +1,15 @@
-/// Schema v3 for the 2.1.0 line: adds the field-work features merged from the
-/// reference build (network identity, point site details with GPS, ready
-/// devices and switch/broadcast links) on top of the v1 SQLCipher schema,
-/// plus the free-text area code entered when an area is created.
+/// Schema v4 (2.1.0 line): adds the owner-requested fields on top of v3 —
+/// linked broadcast device + copied customer name/phone on home devices,
+/// free-text place type and power-source point on points, client link on
+/// switch ports, and a free-text broadcast type on ready devices. The v3
+/// schema itself added the field-work features merged from the reference
+/// build (network identity, point site details with GPS, ready devices and
+/// switch/broadcast links) plus the free-text area code.
 /// Databases from the 1.x line are intentionally not reused: the owner asked
 /// to start with a clean database.
-const int schemaVersion = 3;
+const int schemaVersion = 4;
+// The file name deliberately stays on the v3 name: an existing v3 database is
+// upgraded in place (columns only) instead of the app starting over empty.
 const String databaseFileName = 'makari_networks_v3.db';
 const List<String> legacyDatabaseFileNames = ['isp_devices.db'];
 
@@ -12,17 +17,204 @@ const List<String> legacyDatabaseFileNames = ['isp_devices.db'];
 /// Values are stored as returned by the SQLite query, so encrypted columns
 /// remain encrypted and are only useful on a device holding the same key.
 const Map<String, List<String>> syncedTables = {
-  'networks': ['id', 'uuid', 'name', 'code', 'colorHex', 'isActive', 'owner', 'phone', 'area', 'location', 'notes', 'updatedAt', 'deletedAt'],
-  'areas': ['id', 'uuid', 'networkId', 'name', 'code', 'parentId', 'areaType', 'notes', 'updatedAt', 'deletedAt'],
-  'points': ['id', 'uuid', 'networkId', 'areaId', 'pointNumber', 'name', 'placeType', 'location', 'status', 'ownerName', 'ownerPhone', 'powerSourceType', 'powerSourceNote', 'netSourceType', 'netSourceNote', 'netSourcePointId', 'powerSourceAreaId', 'netSourceAreaId', 'latitude', 'longitude', 'notes', 'updatedAt', 'deletedAt'],
-  'clients': ['id', 'uuid', 'networkId', 'fullName', 'phone', 'altPhone', 'areaId', 'address', 'connectionType', 'notes', 'updatedAt', 'deletedAt'],
-  'devices': ['id', 'uuid', 'networkId', 'kind', 'clientId', 'pointId', 'name', 'manufacturer', 'deviceType', 'model', 'macAddress', 'ipAddress', 'vlanId', 'broadcastType', 'username', 'password', 'location', 'installDate', 'status', 'lastCheckDate', 'notes', 'updatedAt', 'deletedAt'],
-  'purchases': ['id', 'uuid', 'networkId', 'category', 'itemName', 'type', 'model', 'quantity', 'unit', 'unitPrice', 'currency', 'minQuantity', 'invoiceNumber', 'supplier', 'purchaseDate', 'notes', 'isDemo', 'updatedAt', 'deletedAt'],
-  'stock_movements': ['id', 'uuid', 'networkId', 'purchaseId', 'type', 'quantity', 'unitCost', 'currency', 'pointId', 'clientId', 'deviceId', 'transferRef', 'note', 'createdAt', 'updatedAt', 'deletedAt'],
-  'point_assets': ['id', 'uuid', 'networkId', 'pointId', 'purchaseId', 'name', 'assetType', 'model', 'quantity', 'isManual', 'conditionStatus', 'notes', 'updatedAt', 'deletedAt'],
-  'switch_ports': ['id', 'uuid', 'networkId', 'pointId', 'switchAssetId', 'portNumber', 'isUplink', 'deviceId', 'customerName', 'modemReference', 'notes', 'updatedAt', 'deletedAt'],
-  'switch_broadcast_links': ['id', 'uuid', 'networkId', 'pointId', 'switchAssetId', 'deviceId', 'notes', 'updatedAt', 'deletedAt'],
-  'ready_devices': ['id', 'uuid', 'networkId', 'purchaseId', 'ipAddress', 'macAddress', 'vlanId', 'broadcastType', 'location', 'status', 'pointId', 'assetId', 'deviceId', 'createdAt', 'notes', 'updatedAt', 'deletedAt'],
+  'networks': [
+    'id',
+    'uuid',
+    'name',
+    'code',
+    'colorHex',
+    'isActive',
+    'owner',
+    'phone',
+    'area',
+    'location',
+    'notes',
+    'updatedAt',
+    'deletedAt',
+  ],
+  'areas': [
+    'id',
+    'uuid',
+    'networkId',
+    'name',
+    'code',
+    'parentId',
+    'areaType',
+    'notes',
+    'updatedAt',
+    'deletedAt',
+  ],
+  'points': [
+    'id',
+    'uuid',
+    'networkId',
+    'areaId',
+    'pointNumber',
+    'name',
+    'placeType',
+    'placeTypeLabel',
+    'location',
+    'status',
+    'ownerName',
+    'ownerPhone',
+    'powerSourceType',
+    'powerSourceNote',
+    'netSourceType',
+    'netSourceNote',
+    'netSourcePointId',
+    'powerSourcePointId',
+    'powerSourceAreaId',
+    'netSourceAreaId',
+    'latitude',
+    'longitude',
+    'notes',
+    'updatedAt',
+    'deletedAt',
+  ],
+  'clients': [
+    'id',
+    'uuid',
+    'networkId',
+    'fullName',
+    'phone',
+    'altPhone',
+    'areaId',
+    'address',
+    'connectionType',
+    'notes',
+    'updatedAt',
+    'deletedAt',
+  ],
+  'devices': [
+    'id',
+    'uuid',
+    'networkId',
+    'kind',
+    'clientId',
+    'pointId',
+    'broadcastDeviceId',
+    'clientName',
+    'clientPhone',
+    'name',
+    'manufacturer',
+    'deviceType',
+    'model',
+    'macAddress',
+    'ipAddress',
+    'vlanId',
+    'broadcastType',
+    'username',
+    'password',
+    'location',
+    'installDate',
+    'status',
+    'lastCheckDate',
+    'notes',
+    'updatedAt',
+    'deletedAt',
+  ],
+  'purchases': [
+    'id',
+    'uuid',
+    'networkId',
+    'category',
+    'itemName',
+    'type',
+    'model',
+    'quantity',
+    'unit',
+    'unitPrice',
+    'currency',
+    'minQuantity',
+    'invoiceNumber',
+    'supplier',
+    'purchaseDate',
+    'notes',
+    'isDemo',
+    'updatedAt',
+    'deletedAt',
+  ],
+  'stock_movements': [
+    'id',
+    'uuid',
+    'networkId',
+    'purchaseId',
+    'type',
+    'quantity',
+    'unitCost',
+    'currency',
+    'pointId',
+    'clientId',
+    'deviceId',
+    'transferRef',
+    'note',
+    'createdAt',
+    'updatedAt',
+    'deletedAt',
+  ],
+  'point_assets': [
+    'id',
+    'uuid',
+    'networkId',
+    'pointId',
+    'purchaseId',
+    'name',
+    'assetType',
+    'model',
+    'quantity',
+    'isManual',
+    'conditionStatus',
+    'notes',
+    'updatedAt',
+    'deletedAt',
+  ],
+  'switch_ports': [
+    'id',
+    'uuid',
+    'networkId',
+    'pointId',
+    'switchAssetId',
+    'portNumber',
+    'isUplink',
+    'deviceId',
+    'clientId',
+    'customerName',
+    'modemReference',
+    'notes',
+    'updatedAt',
+    'deletedAt',
+  ],
+  'switch_broadcast_links': [
+    'id',
+    'uuid',
+    'networkId',
+    'pointId',
+    'switchAssetId',
+    'deviceId',
+    'notes',
+    'updatedAt',
+    'deletedAt',
+  ],
+  'ready_devices': [
+    'id',
+    'uuid',
+    'networkId',
+    'purchaseId',
+    'ipAddress',
+    'macAddress',
+    'vlanId',
+    'broadcastType',
+    'broadcastTypeLabel',
+    'location',
+    'status',
+    'pointId',
+    'assetId',
+    'deviceId',
+    'createdAt',
+    'notes',
+    'updatedAt',
+    'deletedAt',
+  ],
 };
 
 const List<String> _baseTables = [
@@ -44,7 +236,8 @@ const List<String> _baseTables = [
   'sync_changes',
 ];
 
-bool isApplicationSchema(Set<String> tables) => _baseTables.every(tables.contains);
+bool isApplicationSchema(Set<String> tables) =>
+    _baseTables.every(tables.contains);
 
 /// Tables expected by a v1 database, used to recognise a database that still
 /// needs the v1 -> v2 upgrade before it can be verified as current.
@@ -91,9 +284,7 @@ const Map<String, List<(String, String)>> schemaV2AddedColumns = {
     ('latitude', "TEXT NOT NULL DEFAULT ''"),
     ('longitude', "TEXT NOT NULL DEFAULT ''"),
   ],
-  'point_assets': [
-    ('conditionStatus', "TEXT NOT NULL DEFAULT 'good'"),
-  ],
+  'point_assets': [('conditionStatus', "TEXT NOT NULL DEFAULT 'good'")],
   'switch_ports': [
     ('customerName', "TEXT NOT NULL DEFAULT ''"),
     ('modemReference', "TEXT NOT NULL DEFAULT ''"),
@@ -102,9 +293,22 @@ const Map<String, List<(String, String)>> schemaV2AddedColumns = {
 
 /// Columns added by the v2 -> v3 upgrade: table -> (column, SQL definition).
 const Map<String, List<(String, String)>> schemaV3AddedColumns = {
-  'areas': [
-    ('code', "TEXT NOT NULL DEFAULT ''"),
+  'areas': [('code', "TEXT NOT NULL DEFAULT ''")],
+};
+
+/// Columns added by the v3 -> v4 upgrade: table -> (column, SQL definition).
+const Map<String, List<(String, String)>> schemaV4AddedColumns = {
+  'points': [
+    ('placeTypeLabel', "TEXT NOT NULL DEFAULT ''"),
+    ('powerSourcePointId', 'INTEGER'),
   ],
+  'devices': [
+    ('broadcastDeviceId', 'INTEGER'),
+    ('clientName', "TEXT NOT NULL DEFAULT ''"),
+    ('clientPhone', "TEXT NOT NULL DEFAULT ''"),
+  ],
+  'switch_ports': [('clientId', 'INTEGER')],
+  'ready_devices': [('broadcastTypeLabel', "TEXT NOT NULL DEFAULT ''")],
 };
 
 /// Tables created by the v1 -> v2 upgrade (also part of [createSchemaSql]).
@@ -131,6 +335,7 @@ CREATE TABLE IF NOT EXISTS ready_devices (
   macAddress TEXT NOT NULL DEFAULT '',
   vlanId TEXT NOT NULL DEFAULT '',
   broadcastType TEXT NOT NULL DEFAULT 'home',
+  broadcastTypeLabel TEXT NOT NULL DEFAULT '',
   location TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'ready',
   pointId INTEGER REFERENCES points(id) ON DELETE SET NULL,
@@ -198,6 +403,7 @@ CREATE TABLE IF NOT EXISTS points (
   pointNumber TEXT NOT NULL DEFAULT '',
   name TEXT NOT NULL COLLATE NOCASE,
   placeType TEXT NOT NULL DEFAULT 'other',
+  placeTypeLabel TEXT NOT NULL DEFAULT '',
   location TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'active',
   ownerName TEXT NOT NULL DEFAULT '',
@@ -207,6 +413,7 @@ CREATE TABLE IF NOT EXISTS points (
   netSourceType TEXT NOT NULL DEFAULT '',
   netSourceNote TEXT NOT NULL DEFAULT '',
   netSourcePointId INTEGER REFERENCES points(id) ON DELETE SET NULL,
+  powerSourcePointId INTEGER REFERENCES points(id) ON DELETE SET NULL,
   powerSourceAreaId INTEGER REFERENCES areas(id) ON DELETE SET NULL,
   netSourceAreaId INTEGER REFERENCES areas(id) ON DELETE SET NULL,
   latitude TEXT NOT NULL DEFAULT '',
@@ -240,6 +447,9 @@ CREATE TABLE IF NOT EXISTS devices (
   kind TEXT NOT NULL DEFAULT 'home',
   clientId INTEGER REFERENCES clients(id) ON DELETE SET NULL,
   pointId INTEGER REFERENCES points(id) ON DELETE SET NULL,
+  broadcastDeviceId INTEGER REFERENCES devices(id) ON DELETE SET NULL,
+  clientName TEXT NOT NULL DEFAULT '',
+  clientPhone TEXT NOT NULL DEFAULT '',
   name TEXT NOT NULL DEFAULT '',
   manufacturer TEXT NOT NULL DEFAULT '',
   deviceType TEXT NOT NULL DEFAULT '',
@@ -328,6 +538,7 @@ CREATE TABLE IF NOT EXISTS switch_ports (
   portNumber INTEGER NOT NULL CHECK(portNumber > 0),
   isUplink INTEGER NOT NULL DEFAULT 0,
   deviceId INTEGER REFERENCES devices(id) ON DELETE SET NULL,
+  clientId INTEGER REFERENCES clients(id) ON DELETE SET NULL,
   customerName TEXT NOT NULL DEFAULT '',
   modemReference TEXT NOT NULL DEFAULT '',
   notes TEXT NOT NULL DEFAULT '',
@@ -358,6 +569,7 @@ CREATE TABLE IF NOT EXISTS ready_devices (
   macAddress TEXT NOT NULL DEFAULT '',
   vlanId TEXT NOT NULL DEFAULT '',
   broadcastType TEXT NOT NULL DEFAULT 'home',
+  broadcastTypeLabel TEXT NOT NULL DEFAULT '',
   location TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'ready',
   pointId INTEGER REFERENCES points(id) ON DELETE SET NULL,

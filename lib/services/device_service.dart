@@ -13,7 +13,12 @@ class DeviceRow {
   final String clientName;
   final String clientPhone;
   final String pointName;
-  const DeviceRow(this.device, this.clientName, this.clientPhone, this.pointName);
+  const DeviceRow(
+    this.device,
+    this.clientName,
+    this.clientPhone,
+    this.pointName,
+  );
 }
 
 class DeviceFilter {
@@ -39,7 +44,13 @@ class Attachment {
   final String entityType;
   final String note;
   final String createdAt;
-  const Attachment(this.id, this.entityId, this.entityType, this.note, this.createdAt);
+  const Attachment(
+    this.id,
+    this.entityId,
+    this.entityType,
+    this.note,
+    this.createdAt,
+  );
 }
 
 class DeviceService {
@@ -75,10 +86,14 @@ class DeviceService {
     }
     final q = filter.search.trim();
     if (q.isNotEmpty) {
-      where.add('(d.name LIKE ? OR d.model LIKE ? OR d.ipAddress LIKE ? '
-          'OR d.macAddress LIKE ? OR d.vlanId LIKE ? OR c.fullName LIKE ? '
-          'OR c.phone LIKE ? OR p.name LIKE ? OR d.location LIKE ?)');
-      args.addAll(List.filled(9, '%$q%'));
+      where.add(
+        '(d.name LIKE ? OR d.model LIKE ? OR d.ipAddress LIKE ? '
+        'OR d.macAddress LIKE ? OR d.vlanId LIKE ? OR c.fullName LIKE ? '
+        'OR c.phone LIKE ? OR p.name LIKE ? OR d.location LIKE ? '
+        'OR d.manufacturer LIKE ? OR d.deviceType LIKE ? '
+        'OR d.clientName LIKE ? OR d.clientPhone LIKE ?)',
+      );
+      args.addAll(List.filled(13, '%$q%'));
     }
     final rows = await db.rawQuery('''
       SELECT d.*, c.fullName AS clientName, c.phone AS clientPhone,
@@ -90,18 +105,25 @@ class DeviceService {
       ORDER BY d.kind DESC, d.name COLLATE NOCASE, d.ipAddress
     ''', args);
     return rows
-        .map((r) => DeviceRow(
-              Device.fromMap(r),
-              (r['clientName'] ?? '').toString(),
-              (r['clientPhone'] ?? '').toString(),
-              (r['pointName'] ?? '').toString(),
-            ))
+        .map(
+          (r) => DeviceRow(
+            Device.fromMap(r),
+            (r['clientName'] ?? '').toString(),
+            (r['clientPhone'] ?? '').toString(),
+            (r['pointName'] ?? '').toString(),
+          ),
+        )
         .toList();
   }
 
   Future<Device?> get(int id) async {
     final db = await _db;
-    final rows = await db.query('devices', where: 'id = ?', whereArgs: [id], limit: 1);
+    final rows = await db.query(
+      'devices',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
     return rows.isEmpty ? null : _decrypt(Device.fromMap(rows.first));
   }
 
@@ -116,7 +138,9 @@ class DeviceService {
   }
 
   Future<String> revealPassword(Device device) async {
-    final fresh = device.id == null ? device : (await get(device.id!)) ?? device;
+    final fresh = device.id == null
+        ? device
+        : (await get(device.id!)) ?? device;
     return fresh.password;
   }
 
@@ -128,11 +152,15 @@ class DeviceService {
   Future<Device> prepare(Device device) async {
     final mac = v.normalizeMac(device.macAddress);
     if (mac == null) {
-      throw ArgumentError(v.validateMac(device.macAddress) ?? 'عنوان MAC غير صالح.');
+      throw ArgumentError(
+        v.validateMac(device.macAddress) ?? 'عنوان MAC غير صالح.',
+      );
     }
     final ip = v.normalizeIp(device.ipAddress);
     if (ip == null) {
-      throw ArgumentError(v.validateIp(device.ipAddress) ?? 'عنوان IP غير صالح.');
+      throw ArgumentError(
+        v.validateIp(device.ipAddress) ?? 'عنوان IP غير صالح.',
+      );
     }
     if (v.validateVlan(device.vlanId) != null) {
       throw ArgumentError(v.validateVlan(device.vlanId)!);
@@ -140,17 +168,43 @@ class DeviceService {
     if (device.kind == DeviceKind.broadcast && device.clientId != null) {
       throw ArgumentError('جهاز البث لا يُنسب إلى عميل.');
     }
+    if (device.broadcastDeviceId != null) {
+      if (device.kind != DeviceKind.home) {
+        throw ArgumentError('ربط جهاز البث متاح للأجهزة المنزلية فقط.');
+      }
+      if (device.broadcastDeviceId == device.id) {
+        throw ArgumentError('لا يمكن ربط الجهاز بنفسه.');
+      }
+    }
     final db = await _db;
     if (device.clientId != null) {
-      final owner = await db.query('clients',
-          where: 'id = ? AND networkId = ? AND deletedAt IS NULL',
-          whereArgs: [device.clientId, device.networkId], limit: 1);
+      final owner = await db.query(
+        'clients',
+        where: 'id = ? AND networkId = ? AND deletedAt IS NULL',
+        whereArgs: [device.clientId, device.networkId],
+        limit: 1,
+      );
       if (owner.isEmpty) throw ArgumentError('العميل المحدد غير موجود.');
     }
+    if (device.broadcastDeviceId != null) {
+      final linked = await db.query(
+        'devices',
+        where:
+            "id = ? AND networkId = ? AND kind = 'broadcast' AND deletedAt IS NULL",
+        whereArgs: [device.broadcastDeviceId, device.networkId],
+        limit: 1,
+      );
+      if (linked.isEmpty) {
+        throw ArgumentError('جهاز البث المرتبط غير موجود في هذه الشبكة.');
+      }
+    }
     if (device.pointId != null) {
-      final point = await db.query('points',
-          where: 'id = ? AND networkId = ? AND deletedAt IS NULL',
-          whereArgs: [device.pointId, device.networkId], limit: 1);
+      final point = await db.query(
+        'points',
+        where: 'id = ? AND networkId = ? AND deletedAt IS NULL',
+        whereArgs: [device.pointId, device.networkId],
+        limit: 1,
+      );
       if (point.isEmpty) throw ArgumentError('النقطة المحددة غير موجودة.');
     }
     return Device.fromMap({
@@ -179,13 +233,16 @@ class DeviceService {
         id = prepared.id!;
         await txn.update('devices', map, where: 'id = ?', whereArgs: [id]);
       }
-      await Audit.log(txn,
-          networkId: prepared.networkId,
-          action: prepared.id == null ? 'create' : 'update',
-          entity: 'device',
-          entityId: id,
-          summary: '${prepared.id == null ? 'إضافة' : 'تعديل'} '
-              '${prepared.kind.label} ${displayName(prepared)}');
+      await Audit.log(
+        txn,
+        networkId: prepared.networkId,
+        action: prepared.id == null ? 'create' : 'update',
+        entity: 'device',
+        entityId: id,
+        summary:
+            '${prepared.id == null ? 'إضافة' : 'تعديل'} '
+            '${prepared.kind.label} ${displayName(prepared)}',
+      );
       return id;
     });
     AppEvents.notify();
@@ -200,27 +257,35 @@ class DeviceService {
     return 'بدون اسم';
   }
 
-  Future<void> changeStatus(Device device, DeviceStatus status, {String note = ''}) async {
+  Future<void> changeStatus(
+    Device device,
+    DeviceStatus status, {
+    String note = '',
+  }) async {
     final id = device.id;
     if (id == null) return;
     final db = await _db;
     await db.transaction((txn) async {
       await txn.update(
-          'devices',
-          {
-            'status': status.name,
-            'lastCheckDate': nowIso(),
-            'updatedAt': nowIso(),
-          },
-          where: 'id = ?',
-          whereArgs: [id]);
-      await Audit.log(txn,
-          networkId: device.networkId,
-          action: 'status',
-          entity: 'device',
-          entityId: id,
-          summary: 'تغيير حالة ${displayName(device)} إلى ${status.label}'
-              '${note.trim().isEmpty ? '' : ' — $note'}');
+        'devices',
+        {
+          'status': status.name,
+          'lastCheckDate': nowIso(),
+          'updatedAt': nowIso(),
+        },
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      await Audit.log(
+        txn,
+        networkId: device.networkId,
+        action: 'status',
+        entity: 'device',
+        entityId: id,
+        summary:
+            'تغيير حالة ${displayName(device)} إلى ${status.label}'
+            '${note.trim().isEmpty ? '' : ' — $note'}',
+      );
     });
     AppEvents.notify();
   }
@@ -230,15 +295,22 @@ class DeviceService {
     if (id == null) return;
     final db = await _db;
     await db.transaction((txn) async {
-      await txn.update('devices', {'lastCheckDate': nowIso(), 'updatedAt': nowIso()},
-          where: 'id = ?', whereArgs: [id]);
-      await Audit.log(txn,
-          networkId: device.networkId,
-          action: 'check',
-          entity: 'device',
-          entityId: id,
-          summary: 'تسجيل فحص ${displayName(device)}'
-              '${note.trim().isEmpty ? '' : ' — $note'}');
+      await txn.update(
+        'devices',
+        {'lastCheckDate': nowIso(), 'updatedAt': nowIso()},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      await Audit.log(
+        txn,
+        networkId: device.networkId,
+        action: 'check',
+        entity: 'device',
+        entityId: id,
+        summary:
+            'تسجيل فحص ${displayName(device)}'
+            '${note.trim().isEmpty ? '' : ' — $note'}',
+      );
     });
     AppEvents.notify();
   }
@@ -250,17 +322,26 @@ class DeviceService {
     if (id == null) return;
     final db = await _db;
     await db.transaction((txn) async {
-      await txn.update('switch_ports', {'deviceId': null, 'updatedAt': nowIso()},
-          where: 'deviceId = ?', whereArgs: [id]);
-      await txn.delete('attachments',
-          where: "entityType = 'device' AND entityId = ?", whereArgs: [id]);
+      await txn.update(
+        'switch_ports',
+        {'deviceId': null, 'updatedAt': nowIso()},
+        where: 'deviceId = ?',
+        whereArgs: [id],
+      );
+      await txn.delete(
+        'attachments',
+        where: "entityType = 'device' AND entityId = ?",
+        whereArgs: [id],
+      );
       await txn.delete('devices', where: 'id = ?', whereArgs: [id]);
-      await Audit.log(txn,
-          networkId: device.networkId,
-          action: 'delete',
-          entity: 'device',
-          entityId: id,
-          summary: 'حذف ${device.kind.label} ${displayName(device)}');
+      await Audit.log(
+        txn,
+        networkId: device.networkId,
+        action: 'delete',
+        entity: 'device',
+        entityId: id,
+        summary: 'حذف ${device.kind.label} ${displayName(device)}',
+      );
     });
     AppEvents.notify();
   }
@@ -281,7 +362,8 @@ class DeviceService {
       final existing = await attachments(entityType, entityId);
       if (existing.length >= 12) {
         throw StateError(
-            'وصلت صور هذا الجهاز إلى الحد الأقصى (12 صورة). احذف صورة أولًا.');
+          'وصلت صور هذا الجهاز إلى الحد الأقصى (12 صورة). احذف صورة أولًا.',
+        );
       }
     }
     final encrypted = await _vault.encryptBytes(bytes);
@@ -294,46 +376,62 @@ class DeviceService {
       'data': encrypted,
       'createdAt': nowIso(),
     });
-    await Audit.log(db,
-        networkId: networkId,
-        action: 'attach',
-        entity: entityType,
-        entityId: entityId,
-        summary: 'إضافة صورة مرفقة');
+    await Audit.log(
+      db,
+      networkId: networkId,
+      action: 'attach',
+      entity: entityType,
+      entityId: entityId,
+      summary: 'إضافة صورة مرفقة',
+    );
     AppEvents.notify();
     return id;
   }
 
   Future<List<Attachment>> attachments(String entityType, int entityId) async {
     final db = await _db;
-    final rows = await db.query('attachments',
-        where: 'entityType = ? AND entityId = ?',
-        whereArgs: [entityType, entityId],
-        orderBy: 'id DESC');
+    final rows = await db.query(
+      'attachments',
+      where: 'entityType = ? AND entityId = ?',
+      whereArgs: [entityType, entityId],
+      orderBy: 'id DESC',
+    );
     return rows
-        .map((r) => Attachment(
-              asIntOr(r['id'], 0),
-              asIntOr(r['entityId'], 0),
-              (r['entityType'] ?? '').toString(),
-              (r['note'] ?? '').toString(),
-              (r['createdAt'] ?? '').toString(),
-            ))
+        .map(
+          (r) => Attachment(
+            asIntOr(r['id'], 0),
+            asIntOr(r['entityId'], 0),
+            (r['entityType'] ?? '').toString(),
+            (r['note'] ?? '').toString(),
+            (r['createdAt'] ?? '').toString(),
+          ),
+        )
         .toList();
   }
 
   Future<Uint8List> attachmentBytes(int id) async {
     final db = await _db;
-    final rows =
-        await db.query('attachments', columns: ['data'], where: 'id = ?', whereArgs: [id], limit: 1);
+    final rows = await db.query(
+      'attachments',
+      columns: ['data'],
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
     return _vault.decryptBytes(rows.first['data'] as List<int>);
   }
 
   Future<void> deleteAttachment(int id, {required int networkId}) async {
     final db = await _db;
     await db.delete('attachments', where: 'id = ?', whereArgs: [id]);
-    await Audit.log(db,
-        networkId: networkId, action: 'attach_delete', entity: 'attachment', entityId: id,
-        summary: 'حذف صورة مرفقة');
+    await Audit.log(
+      db,
+      networkId: networkId,
+      action: 'attach_delete',
+      entity: 'attachment',
+      entityId: id,
+      summary: 'حذف صورة مرفقة',
+    );
     AppEvents.notify();
   }
 }

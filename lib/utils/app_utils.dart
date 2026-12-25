@@ -222,6 +222,8 @@ IconData deviceKindIcon(DeviceKind kind) =>
 
 IconData placeIcon(PlaceType type) {
   switch (type) {
+    case PlaceType.roof:
+      return Icons.roofing;
     case PlaceType.tower:
       return Icons.cell_tower;
     case PlaceType.house:
@@ -269,15 +271,26 @@ IconData categoryIcon(String category) {
   return Icons.inventory_2_outlined;
 }
 
+/// Purchase categories offered in the purchase form (fixed list, per owner).
 const List<String> purchaseCategories = [
+  'أجهزة البث',
+  'أسلاك',
   'سويتشات',
-  'راوترات',
-  'أجهزة بث',
-  'مودمات / ONU',
-  'فايبر',
-  'أسلاك / كابلات',
-  'أدوات وملحقات',
+  'الصناديق',
   'أخرى',
+];
+
+/// Wire types offered for the «أسلاك» purchase category.
+const List<String> wireTypes = [
+  'كهرباء',
+  'بيانات FTP',
+  'بيانات SFTP',
+];
+
+/// Switch speed classes offered for the «سويتشات» purchase category.
+const List<String> switchSpeeds = [
+  'على 100',
+  'على 1000',
 ];
 
 String deviceSubtitle(Device device) {

@@ -54,6 +54,7 @@ class _PointFormScreenState extends State<PointFormScreen> {
   String _powerType = '';
   String _netType = '';
   int? _netSourcePoint;
+  int? _powerSourcePoint;
   int? _powerAreaId;
   int? _netAreaId;
   final List<(TextEditingController, int)> _custom = [];
@@ -76,6 +77,7 @@ class _PointFormScreenState extends State<PointFormScreen> {
       'notes': TextEditingController(text: p?.notes ?? ''),
       'ownerName': TextEditingController(text: p?.ownerName ?? ''),
       'ownerPhone': TextEditingController(text: p?.ownerPhone ?? ''),
+      'placeTypeLabel': TextEditingController(text: p?.placeTypeLabel ?? ''),
       'powerSourceNote': TextEditingController(text: p?.powerSourceNote ?? ''),
       'netSourceNote': TextEditingController(text: p?.netSourceNote ?? ''),
       'latitude': TextEditingController(text: p?.latitude ?? ''),
@@ -86,6 +88,7 @@ class _PointFormScreenState extends State<PointFormScreen> {
     _powerType = p?.powerSourceType ?? '';
     _netType = p?.netSourceType ?? '';
     _netSourcePoint = p?.netSourcePointId;
+    _powerSourcePoint = p?.powerSourcePointId;
     _powerAreaId = p?.powerSourceAreaId;
     _netAreaId = p?.netSourceAreaId;
     _status = p?.status ?? PointStatus.active;
@@ -165,6 +168,9 @@ class _PointFormScreenState extends State<PointFormScreen> {
           pointNumber: t('pointNumber'),
           name: t('name'),
           placeType: _placeType,
+          placeTypeLabel: _placeType == PlaceType.other
+              ? t('placeTypeLabel')
+              : '',
           location: t('location'),
           status: _status,
           ownerName: t('ownerName'),
@@ -172,6 +178,9 @@ class _PointFormScreenState extends State<PointFormScreen> {
           powerSourceType: _powerType,
           powerSourceNote: t('powerSourceNote'),
           netSourceType: _netType,
+          powerSourcePointId: _powerType == previousAreaType
+              ? _powerSourcePoint
+              : null,
           netSourcePointId: _netType == previousAreaType
               ? null
               : _netSourcePoint,
@@ -322,15 +331,27 @@ class _PointFormScreenState extends State<PointFormScreen> {
                   ),
                   const SizedBox(height: 10),
                   DropdownButtonFormField<PlaceType>(
-                    initialValue: _placeType,
+                    initialValue: placeTypeOptions.contains(_placeType)
+                        ? _placeType
+                        : PlaceType.other,
                     decoration: fieldDecoration('نوع الموقع'),
                     items: [
-                      for (final t in PlaceType.values)
+                      for (final t in placeTypeOptions)
                         DropdownMenuItem(value: t, child: Text(t.label)),
                     ],
                     onChanged: (v) =>
                         setState(() => _placeType = v ?? PlaceType.other),
                   ),
+                  if (_placeType == PlaceType.other) ...[
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: _c['placeTypeLabel'],
+                      decoration: fieldDecoration(
+                        'اكتب نوع الموقع',
+                        icon: Icons.edit_outlined,
+                      ),
+                    ),
+                  ],
                   if (_editing) ...[
                     const SizedBox(height: 10),
                     DropdownButtonFormField<PointStatus>(
@@ -418,8 +439,37 @@ class _PointFormScreenState extends State<PointFormScreen> {
                     (v) => setState(() => _powerType = v),
                   ),
                   const SizedBox(height: 10),
-                  if (_powerType == previousAreaType)
+                  if (_powerType == previousAreaType) ...[
                     _previousArea(_powerAreaId, (v) => _powerAreaId = v),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<int?>(
+                      initialValue:
+                          _otherPoints.any(
+                            (p) => p.point.id == _powerSourcePoint,
+                          )
+                          ? _powerSourcePoint
+                          : null,
+                      isExpanded: true,
+                      decoration: fieldDecoration(
+                        'النقطة المتصل بها للكهرباء (اختياري)',
+                      ),
+                      items: [
+                        const DropdownMenuItem<int?>(
+                          value: null,
+                          child: Text('بدون — بالمنطقة فقط'),
+                        ),
+                        for (final p in _otherPoints)
+                          DropdownMenuItem<int?>(
+                            value: p.point.id,
+                            child: Text(
+                              '${p.point.pointNumber.isEmpty ? '' : '${p.point.pointNumber} — '}${p.point.name}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (v) => setState(() => _powerSourcePoint = v),
+                    ),
+                  ],
                   const SizedBox(height: 10),
                   TextFormField(
                     controller: _c['powerSourceNote'],

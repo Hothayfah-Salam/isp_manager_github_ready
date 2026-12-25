@@ -16,12 +16,22 @@ import '../distribution/distribution_screen.dart';
 import '../home_screen.dart';
 import '../inventory/inventory_screen.dart';
 import '../inventory/purchases_screen.dart';
-import '../inventory/ready_devices_screen.dart';
+import '../inventory/ready_stock_screen.dart';
 import '../reports/reports_screen.dart';
 import '../search/search_screen.dart';
 import '../settings/settings_screen.dart';
 
-enum _Dest { dashboard, broadcast, home, points, readyDevices, inventory, purchases, reports, alerts }
+enum _Dest {
+  dashboard,
+  broadcast,
+  home,
+  points,
+  readyDevices,
+  inventory,
+  purchases,
+  reports,
+  alerts,
+}
 
 class NetworkHomeScreen extends StatefulWidget {
   final int networkId;
@@ -58,7 +68,10 @@ class _NetworkHomeScreenState extends State<NetworkHomeScreen> {
       final stats = await ReportService.instance.stats(widget.networkId);
       final values = await ReportService.instance.stockValue(widget.networkId);
       final days = await SettingsService.instance.followUpDays();
-      final alerts = await AlertService.instance.active(widget.networkId, followUpDays: days);
+      final alerts = await AlertService.instance.active(
+        widget.networkId,
+        followUpDays: days,
+      );
       if (await SettingsService.instance.notificationsEnabled()) {
         await NotificationService.instance.notifyNew(widget.networkId, alerts);
       }
@@ -67,7 +80,9 @@ class _NetworkHomeScreenState extends State<NetworkHomeScreen> {
         _network = network;
         _stats = stats;
         _values = values;
-        _currencies = Currency.values.where((c) => (values[c] ?? 0) > 0).toList();
+        _currencies = Currency.values
+            .where((c) => (values[c] ?? 0) > 0)
+            .toList();
         _alerts = alerts.where((a) => !a.isSnoozed).length;
       });
     } catch (_) {
@@ -78,10 +93,16 @@ class _NetworkHomeScreenState extends State<NetworkHomeScreen> {
   void _open(_Dest dest) {
     final Widget screen = switch (dest) {
       _Dest.dashboard => const SizedBox.shrink(),
-      _Dest.broadcast => DevicesScreen(networkId: widget.networkId, initialKind: DeviceKind.broadcast),
-      _Dest.home => DevicesScreen(networkId: widget.networkId, initialKind: DeviceKind.home),
+      _Dest.broadcast => DevicesScreen(
+        networkId: widget.networkId,
+        initialKind: DeviceKind.broadcast,
+      ),
+      _Dest.home => DevicesScreen(
+        networkId: widget.networkId,
+        initialKind: DeviceKind.home,
+      ),
       _Dest.points => DistributionScreen(networkId: widget.networkId),
-      _Dest.readyDevices => ReadyDevicesScreen(networkId: widget.networkId),
+      _Dest.readyDevices => ReadyStockScreen(networkId: widget.networkId),
       _Dest.inventory => InventoryScreen(networkId: widget.networkId),
       _Dest.purchases => PurchasesScreen(networkId: widget.networkId),
       _Dest.reports => ReportsScreen(networkId: widget.networkId),
@@ -100,8 +121,11 @@ class _NetworkHomeScreenState extends State<NetworkHomeScreen> {
         IconButton(
           tooltip: 'البحث الشامل',
           icon: const Icon(Icons.search),
-          onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-              builder: (_) => SearchScreen(networkId: widget.networkId))),
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => SearchScreen(networkId: widget.networkId),
+            ),
+          ),
         ),
         IconButton(
           tooltip: 'التنبيهات',
@@ -117,20 +141,35 @@ class _NetworkHomeScreenState extends State<NetworkHomeScreen> {
           tooltip: 'خيارات',
           onSelected: (value) async {
             if (value == 'edit') {
-              final network = await ReportService.instance.network(widget.networkId);
+              final network = await ReportService.instance.network(
+                widget.networkId,
+              );
               if (network != null && context.mounted) {
                 await showNetworkForm(context, network: network);
               }
             } else if (value == 'settings') {
               if (context.mounted) {
                 Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const SettingsScreen()));
+                  MaterialPageRoute(builder: (_) => const SettingsScreen()),
+                );
               }
             }
           },
           itemBuilder: (context) => const [
-            PopupMenuItem(value: 'edit', child: ListTile(leading: Icon(Icons.edit_outlined), title: Text('تعديل الشبكة'))),
-            PopupMenuItem(value: 'settings', child: ListTile(leading: Icon(Icons.settings_outlined), title: Text('الإعدادات والنسخ'))),
+            PopupMenuItem(
+              value: 'edit',
+              child: ListTile(
+                leading: Icon(Icons.edit_outlined),
+                title: Text('تعديل الشبكة'),
+              ),
+            ),
+            PopupMenuItem(
+              value: 'settings',
+              child: ListTile(
+                leading: Icon(Icons.settings_outlined),
+                title: Text('الإعدادات والنسخ'),
+              ),
+            ),
           ],
         ),
       ],
@@ -142,37 +181,113 @@ class _NetworkHomeScreenState extends State<NetworkHomeScreen> {
       currencies: _currencies,
       alerts: _alerts,
       onOpen: _open,
-      onSearch: () => Navigator.of(context).push(MaterialPageRoute(
-          builder: (_) => SearchScreen(networkId: widget.networkId))),
+      onSearch: () => Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => SearchScreen(networkId: widget.networkId),
+        ),
+      ),
     );
     return Scaffold(
       appBar: appBar,
+      bottomNavigationBar: wide
+          ? null
+          : NavigationBar(
+              selectedIndex: 0,
+              onDestinationSelected: (i) => _open(_Dest.values[i]),
+              destinations: const [
+                NavigationDestination(
+                  icon: Icon(Icons.dashboard_outlined),
+                  label: 'الرئيسية',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.cell_tower),
+                  label: 'أجهزة البث',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.router_outlined),
+                  label: 'المنزلية',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.location_on_outlined),
+                  label: 'النقاط',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.tune),
+                  label: 'المخزون الجاهز',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.inventory_2_outlined),
+                  label: 'المخزون',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.shopping_cart_outlined),
+                  label: 'المشتريات',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.bar_chart),
+                  label: 'التقارير',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.notifications_none),
+                  label: 'التنبيهات',
+                ),
+              ],
+            ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => showAddChooser(context, networkId: widget.networkId),
         icon: const Icon(Icons.add),
         label: const Text('إضافة'),
       ),
       body: wide
-          ? Row(children: [
-              NavigationRail(
-                selectedIndex: 0,
-                labelType: NavigationRailLabelType.all,
-                onDestinationSelected: (i) => _open(_Dest.values[i]),
-                destinations: const [
-                  NavigationRailDestination(icon: Icon(Icons.dashboard_outlined), label: Text('الرئيسية')),
-                  NavigationRailDestination(icon: Icon(Icons.cell_tower), label: Text('أجهزة البث')),
-                  NavigationRailDestination(icon: Icon(Icons.router_outlined), label: Text('المنزلية')),
-                  NavigationRailDestination(icon: Icon(Icons.location_on_outlined), label: Text('النقاط')),
-                  NavigationRailDestination(icon: Icon(Icons.tune), label: Text('أجهزة جاهزة')),
-                  NavigationRailDestination(icon: Icon(Icons.inventory_2_outlined), label: Text('المخزون')),
-                  NavigationRailDestination(icon: Icon(Icons.shopping_cart_outlined), label: Text('المشتريات')),
-                  NavigationRailDestination(icon: Icon(Icons.bar_chart), label: Text('التقارير')),
-                  NavigationRailDestination(icon: Icon(Icons.notifications_none), label: Text('التنبيهات')),
-                ],
-              ),
-              const VerticalDivider(width: 1),
-              Expanded(child: body),
-            ])
+          ? Row(
+              children: [
+                NavigationRail(
+                  selectedIndex: 0,
+                  labelType: NavigationRailLabelType.all,
+                  onDestinationSelected: (i) => _open(_Dest.values[i]),
+                  destinations: const [
+                    NavigationRailDestination(
+                      icon: Icon(Icons.dashboard_outlined),
+                      label: Text('الرئيسية'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.cell_tower),
+                      label: Text('أجهزة البث'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.router_outlined),
+                      label: Text('المنزلية'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.location_on_outlined),
+                      label: Text('نقاط البث والتوزيع'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.tune),
+                      label: Text('المخزون الجاهز'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.inventory_2_outlined),
+                      label: Text('المخزون'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.shopping_cart_outlined),
+                      label: Text('المشتريات'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.bar_chart),
+                      label: Text('التقارير'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.notifications_none),
+                      label: Text('التنبيهات'),
+                    ),
+                  ],
+                ),
+                const VerticalDivider(width: 1),
+                Expanded(child: body),
+              ],
+            )
           : body,
     );
   }
@@ -205,16 +320,11 @@ class _Dashboard extends StatelessWidget {
           if (network != null && network!.owner.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
-              child: Text('صاحب الشبكة: ${network!.owner}',
-                  style: const TextStyle(color: AppColors.muted)),
+              child: Text(
+                'صاحب الشبكة: ${network!.owner}',
+                style: const TextStyle(color: AppColors.muted),
+              ),
             ),
-          MetricsGrid(children: [
-            MetricCard(icon: Icons.cell_tower, label: 'أجهزة البث', value: '${stats.broadcastDevices}', color: AppColors.cyan, onTap: () => onOpen(_Dest.broadcast)),
-            MetricCard(icon: Icons.router_outlined, label: 'الأجهزة المنزلية', value: '${stats.homeDevices}', color: AppColors.blue, onTap: () => onOpen(_Dest.home)),
-            MetricCard(icon: Icons.location_on_outlined, label: 'النقاط', value: '${stats.points}', color: AppColors.orange, onTap: () => onOpen(_Dest.points)),
-            MetricCard(icon: Icons.warning_amber_outlined, label: 'مخزون منخفض', value: '${stats.lowStock}', color: AppColors.red, onTap: () => onOpen(_Dest.inventory)),
-            MetricCard(icon: Icons.build_outlined, label: 'أجهزة تحتاج متابعة', value: '${stats.followUp}', color: AppColors.purple, onTap: () => onOpen(_Dest.home)),
-          ]),
           if (currencies.isNotEmpty) ...[
             const SizedBox(height: 12),
             AppCard(
@@ -224,32 +334,102 @@ class _Dashboard extends StatelessWidget {
                 runSpacing: 6,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  const Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(Icons.inventory_2_outlined, size: 18, color: AppColors.muted),
-                    SizedBox(width: 6),
-                    Text('قيمة المخزون:'),
-                  ]),
+                  const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.inventory_2_outlined,
+                        size: 18,
+                        color: AppColors.muted,
+                      ),
+                      SizedBox(width: 6),
+                      Text('قيمة المخزون:'),
+                    ],
+                  ),
                   for (final c in currencies)
-                    Text('${formatMoney(values[c]!, c, withSymbol: false)} ${c.label}',
-                        style: const TextStyle(fontWeight: FontWeight.bold)),
+                    Text(
+                      '${formatMoney(values[c]!, c, withSymbol: false)} ${c.label}',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
                 ],
               ),
             ),
           ],
           const SizedBox(height: 20),
-          const Text('الأقسام', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          const Text(
+            'الأقسام',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          ),
           const SizedBox(height: 10),
-          ResponsiveGrid(children: [
-            SectionCard(icon: Icons.cell_tower, title: 'أجهزة البث', subtitle: 'VBNT، OpenWrt، D-Link، TP-Link، Netis', color: AppColors.cyan, onTap: () => onOpen(_Dest.broadcast)),
-            SectionCard(icon: Icons.router_outlined, title: 'الأجهزة المنزلية', subtitle: 'مرتبطة بالعميل والنقطة', color: AppColors.blue, onTap: () => onOpen(_Dest.home)),
-            SectionCard(icon: Icons.account_tree_outlined, title: 'النقاط والمناطق', subtitle: 'الأصول والمنافذ والمخزون في كل نقطة', color: AppColors.orange, onTap: () => onOpen(_Dest.points)),
-            SectionCard(icon: Icons.tune, title: 'الأجهزة الجاهزة', subtitle: 'وحدات مهيأة بالمخزون تُركّب في النقاط', color: AppColors.cyan, onTap: () => onOpen(_Dest.readyDevices)),
-            SectionCard(icon: Icons.inventory_2_outlined, title: 'المخزون', subtitle: 'الأرصدة وحركات الصرف والتحويل', color: AppColors.yellow, onTap: () => onOpen(_Dest.inventory), badge: stats.lowStock),
-            SectionCard(icon: Icons.shopping_cart_outlined, title: 'المشتريات', subtitle: 'الوارد وسعره بالريال اليمني أو السعودي أو الدولار', color: AppColors.green, onTap: () => onOpen(_Dest.purchases)),
-            SectionCard(icon: Icons.bar_chart, title: 'التقارير', subtitle: 'PDF وExcel وCSV', color: AppColors.purple, onTap: () => onOpen(_Dest.reports)),
-            SectionCard(icon: Icons.notifications_active_outlined, title: 'التنبيهات', subtitle: 'كل تنبيه يفتح سجله للتعامل معه', color: AppColors.red, onTap: () => onOpen(_Dest.alerts), badge: alerts),
-            SectionCard(icon: Icons.search, title: 'البحث الشامل', subtitle: 'الأجهزة والعملاء والنقاط والمشتريات', color: AppColors.blue, onTap: onSearch),
-          ]),
+          ResponsiveGrid(
+            children: [
+              SectionCard(
+                icon: Icons.cell_tower,
+                title: 'أجهزة البث',
+                subtitle: 'VBNT، OpenWrt، D-Link، TP-Link، Netis',
+                color: AppColors.cyan,
+                onTap: () => onOpen(_Dest.broadcast),
+              ),
+              SectionCard(
+                icon: Icons.router_outlined,
+                title: 'الأجهزة المنزلية',
+                subtitle: 'مرتبطة بالعميل والنقطة',
+                color: AppColors.blue,
+                onTap: () => onOpen(_Dest.home),
+              ),
+              SectionCard(
+                icon: Icons.account_tree_outlined,
+                title: 'نقاط البث والتوزيع',
+                subtitle: 'الأصول والمنافذ والمخزون في كل نقطة',
+                color: AppColors.orange,
+                onTap: () => onOpen(_Dest.points),
+              ),
+              SectionCard(
+                icon: Icons.tune,
+                title: 'المخزون الجاهز',
+                subtitle: 'الأجهزة المبرمجة الجاهزة والمركّبة',
+                color: AppColors.cyan,
+                onTap: () => onOpen(_Dest.readyDevices),
+              ),
+              SectionCard(
+                icon: Icons.inventory_2_outlined,
+                title: 'المخزون',
+                subtitle: 'الأرصدة وحركات الصرف والتحويل',
+                color: AppColors.yellow,
+                onTap: () => onOpen(_Dest.inventory),
+                badge: stats.lowStock,
+              ),
+              SectionCard(
+                icon: Icons.shopping_cart_outlined,
+                title: 'المشتريات',
+                subtitle: 'الوارد وسعره بالريال اليمني أو السعودي أو الدولار',
+                color: AppColors.green,
+                onTap: () => onOpen(_Dest.purchases),
+              ),
+              SectionCard(
+                icon: Icons.bar_chart,
+                title: 'التقارير',
+                subtitle: 'PDF وExcel وCSV',
+                color: AppColors.purple,
+                onTap: () => onOpen(_Dest.reports),
+              ),
+              SectionCard(
+                icon: Icons.notifications_active_outlined,
+                title: 'التنبيهات',
+                subtitle: 'كل تنبيه يفتح سجله للتعامل معه',
+                color: AppColors.red,
+                onTap: () => onOpen(_Dest.alerts),
+                badge: alerts,
+              ),
+              SectionCard(
+                icon: Icons.search,
+                title: 'البحث الشامل',
+                subtitle: 'الأجهزة والعملاء والنقاط والمشتريات',
+                color: AppColors.blue,
+                onTap: onSearch,
+              ),
+            ],
+          ),
         ],
       ),
     );

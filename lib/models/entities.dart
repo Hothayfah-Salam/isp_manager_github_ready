@@ -192,6 +192,7 @@ class Area {
 }
 
 enum PlaceType {
+  roof('roof', 'سطح'),
   tower('tower', 'برج'),
   house('house', 'منزل'),
   shop('shop', 'محل'),
@@ -205,6 +206,14 @@ enum PlaceType {
   static PlaceType parse(String? value) =>
       values.firstWhere((e) => e.db == value, orElse: () => PlaceType.other);
 }
+
+/// Place types offered in the point form: سطح / منزل / عمود / أخرى (free text).
+const List<PlaceType> placeTypeOptions = [
+  PlaceType.roof,
+  PlaceType.house,
+  PlaceType.pole,
+  PlaceType.other,
+];
 
 enum PointStatus {
   active('active', 'تعمل'),
@@ -249,6 +258,8 @@ class Point {
   final String pointNumber;
   final String name;
   final PlaceType placeType;
+  /// Free-text place type written when [placeType] is [PlaceType.other].
+  final String placeTypeLabel;
   final String location;
   final PointStatus status;
   final String ownerName;
@@ -258,6 +269,7 @@ class Point {
   final String netSourceType;
   final String netSourceNote;
   final int? netSourcePointId;
+  final int? powerSourcePointId;
   final int? powerSourceAreaId;
   final int? netSourceAreaId;
   final String latitude;
@@ -272,6 +284,7 @@ class Point {
     this.pointNumber = '',
     required this.name,
     this.placeType = PlaceType.other,
+    this.placeTypeLabel = '',
     this.location = '',
     this.status = PointStatus.active,
     this.ownerName = '',
@@ -281,6 +294,7 @@ class Point {
     this.netSourceType = '',
     this.netSourceNote = '',
     this.netSourcePointId,
+    this.powerSourcePointId,
     this.powerSourceAreaId,
     this.netSourceAreaId,
     this.latitude = '',
@@ -289,6 +303,12 @@ class Point {
   });
 
   bool get hasGps => latitude.trim().isNotEmpty && longitude.trim().isNotEmpty;
+
+  /// Human-readable place type: the free text when "أخرى" was chosen.
+  String get placeTypeText => placeType == PlaceType.other &&
+          placeTypeLabel.trim().isNotEmpty
+      ? placeTypeLabel.trim()
+      : placeType.label;
 
   String get displayNumber =>
       pointNumber.trim().isNotEmpty ? pointNumber.trim() : name;
@@ -301,6 +321,7 @@ class Point {
         pointNumber: (m['pointNumber'] ?? '').toString(),
         name: (m['name'] ?? '').toString(),
         placeType: PlaceType.parse(m['placeType']?.toString()),
+        placeTypeLabel: (m['placeTypeLabel'] ?? '').toString(),
         location: (m['location'] ?? '').toString(),
         status: PointStatus.parse(m['status']?.toString()),
         ownerName: (m['ownerName'] ?? '').toString(),
@@ -310,6 +331,7 @@ class Point {
         netSourceType: (m['netSourceType'] ?? '').toString(),
         netSourceNote: (m['netSourceNote'] ?? '').toString(),
         netSourcePointId: asInt(m['netSourcePointId']),
+        powerSourcePointId: asInt(m['powerSourcePointId']),
         powerSourceAreaId: asInt(m['powerSourceAreaId']),
         netSourceAreaId: asInt(m['netSourceAreaId']),
         latitude: (m['latitude'] ?? '').toString(),
@@ -324,6 +346,7 @@ class Point {
         'pointNumber': pointNumber.trim(),
         'name': name.trim(),
         'placeType': placeType.db,
+        'placeTypeLabel': placeTypeLabel.trim(),
         'location': location.trim(),
         'status': status.db,
         'ownerName': ownerName.trim(),
@@ -333,6 +356,7 @@ class Point {
         'netSourceType': netSourceType.trim(),
         'netSourceNote': netSourceNote.trim(),
         'netSourcePointId': netSourcePointId,
+        'powerSourcePointId': powerSourcePointId,
         'powerSourceAreaId': powerSourceAreaId,
         'netSourceAreaId': netSourceAreaId,
         'latitude': latitude.trim(),
@@ -443,6 +467,7 @@ class SwitchPort {
   final int portNumber;
   final bool isUplink;
   final int? deviceId;
+  final int? clientId;
   final String customerName;
   final String modemReference;
   final String notes;
@@ -456,6 +481,7 @@ class SwitchPort {
     required this.portNumber,
     this.isUplink = false,
     this.deviceId,
+    this.clientId,
     this.customerName = '',
     this.modemReference = '',
     this.notes = '',
@@ -463,7 +489,8 @@ class SwitchPort {
 
   /// A port counts as occupied when it carries a device, a customer name or
   /// a modem reference (uplinks are infrastructure, not customer ports).
-  bool get isOccupied => deviceId != null || customerName.trim().isNotEmpty;
+  bool get isOccupied =>
+      deviceId != null || clientId != null || customerName.trim().isNotEmpty;
 
   factory SwitchPort.fromMap(Map<String, Object?> m) => SwitchPort(
         id: asInt(m['id']),
@@ -474,6 +501,7 @@ class SwitchPort {
         portNumber: asIntOr(m['portNumber'], 0),
         isUplink: asBool(m['isUplink']),
         deviceId: asInt(m['deviceId']),
+        clientId: asInt(m['clientId']),
         customerName: (m['customerName'] ?? '').toString(),
         modemReference: (m['modemReference'] ?? '').toString(),
         notes: (m['notes'] ?? '').toString(),
@@ -487,6 +515,7 @@ class SwitchPort {
         'portNumber': portNumber,
         'isUplink': isUplink ? 1 : 0,
         'deviceId': deviceId,
+        'clientId': clientId,
         'customerName': customerName.trim(),
         'modemReference': modemReference.trim(),
         'notes': notes.trim(),
@@ -561,6 +590,9 @@ class ReadyDevice {
   final String macAddress;
   final String vlanId;
   final BroadcastType broadcastType;
+  /// Free-text broadcast type used on the ready-stock screen; when empty the
+  /// [broadcastType] enum label is displayed instead.
+  final String broadcastTypeLabel;
   final String location;
   final ReadyStatus status;
   final int? pointId;
@@ -578,6 +610,7 @@ class ReadyDevice {
     this.macAddress = '',
     this.vlanId = '',
     this.broadcastType = BroadcastType.home,
+    this.broadcastTypeLabel = '',
     this.location = '',
     this.status = ReadyStatus.ready,
     this.pointId,
@@ -589,6 +622,11 @@ class ReadyDevice {
 
   bool get isReady => status == ReadyStatus.ready;
 
+  /// Display text for the broadcast type (free text wins over the enum).
+  String get broadcastTypeText => broadcastTypeLabel.trim().isNotEmpty
+      ? broadcastTypeLabel.trim()
+      : broadcastType.label;
+
   factory ReadyDevice.fromMap(Map<String, Object?> m) => ReadyDevice(
         id: asInt(m['id']),
         uuid: (m['uuid'] ?? newUuid()).toString(),
@@ -598,6 +636,7 @@ class ReadyDevice {
         macAddress: (m['macAddress'] ?? '').toString(),
         vlanId: (m['vlanId'] ?? '').toString(),
         broadcastType: BroadcastType.parse(m['broadcastType']?.toString()),
+        broadcastTypeLabel: (m['broadcastTypeLabel'] ?? '').toString(),
         location: (m['location'] ?? '').toString(),
         status: ReadyStatus.parse(m['status']?.toString()),
         pointId: asInt(m['pointId']),
@@ -615,6 +654,7 @@ class ReadyDevice {
         'macAddress': macAddress.trim(),
         'vlanId': vlanId.trim(),
         'broadcastType': broadcastType.db,
+        'broadcastTypeLabel': broadcastTypeLabel.trim(),
         'location': location.trim(),
         'status': status.db,
         'pointId': pointId,
@@ -752,6 +792,12 @@ class Device {
   final DeviceKind kind;
   final int? clientId;
   final int? pointId;
+  /// Broadcast device this home device is linked to (home devices only).
+  final int? broadcastDeviceId;
+  /// Customer name copied onto the linked device (home devices only).
+  final String clientName;
+  /// Customer phone copied onto the linked device (home devices only).
+  final String clientPhone;
   final String name;
   final String manufacturer;
   final String deviceType;
@@ -775,6 +821,9 @@ class Device {
     required this.kind,
     this.clientId,
     this.pointId,
+    this.broadcastDeviceId,
+    this.clientName = '',
+    this.clientPhone = '',
     this.name = '',
     this.manufacturer = '',
     this.deviceType = '',
@@ -801,6 +850,9 @@ class Device {
         kind: DeviceKind.parse(m['kind']?.toString()),
         clientId: asInt(m['clientId']),
         pointId: asInt(m['pointId']),
+        broadcastDeviceId: asInt(m['broadcastDeviceId']),
+        clientName: (m['clientName'] ?? '').toString(),
+        clientPhone: (m['clientPhone'] ?? '').toString(),
         name: (m['name'] ?? '').toString(),
         manufacturer: (m['manufacturer'] ?? '').toString(),
         deviceType: (m['deviceType'] ?? '').toString(),
@@ -824,6 +876,9 @@ class Device {
         'kind': kind.db,
         'clientId': clientId,
         'pointId': pointId,
+        'broadcastDeviceId': broadcastDeviceId,
+        'clientName': clientName.trim(),
+        'clientPhone': clientPhone.trim(),
         'name': name.trim(),
         'manufacturer': manufacturer.trim(),
         'deviceType': deviceType.trim(),
@@ -842,13 +897,26 @@ class Device {
         'updatedAt': nowIso(),
       };
 
-  Device copyWith({int? id, int? clientId, bool clearClient = false}) => Device(
+  Device copyWith({
+    int? id,
+    int? clientId,
+    bool clearClient = false,
+    int? broadcastDeviceId,
+    bool clearBroadcast = false,
+    String? clientName,
+    String? clientPhone,
+  }) =>
+      Device(
         id: id ?? this.id,
         uuid: uuid,
         networkId: networkId,
         kind: kind,
         clientId: clearClient ? null : (clientId ?? this.clientId),
         pointId: pointId,
+        broadcastDeviceId:
+            clearBroadcast ? null : (broadcastDeviceId ?? this.broadcastDeviceId),
+        clientName: clientName ?? this.clientName,
+        clientPhone: clientPhone ?? this.clientPhone,
         name: name,
         manufacturer: manufacturer,
         deviceType: deviceType,

@@ -29,8 +29,9 @@ class ReadyDeviceService {
 
   Future<int> _readyCount(DatabaseExecutor txn, int purchaseId) async {
     final rows = await txn.rawQuery(
-        "SELECT COUNT(*) FROM ready_devices WHERE purchaseId = ? AND status = 'ready' AND deletedAt IS NULL",
-        [purchaseId]);
+      "SELECT COUNT(*) FROM ready_devices WHERE purchaseId = ? AND status = 'ready' AND deletedAt IS NULL",
+      [purchaseId],
+    );
     return Sqflite.firstIntValue(rows) ?? 0;
   }
 
@@ -43,16 +44,21 @@ class ReadyDeviceService {
     return item.balance - ready;
   }
 
-  Future<List<ReadyDeviceRow>> list(int networkId,
-      {bool readyOnly = false, String search = ''}) async {
+  Future<List<ReadyDeviceRow>> list(
+    int networkId, {
+    bool readyOnly = false,
+    String search = '',
+  }) async {
     final db = await _db;
     final where = <String>['r.networkId = ?', 'r.deletedAt IS NULL'];
     final args = <Object?>[networkId];
     if (readyOnly) where.add("r.status = 'ready'");
     final q = search.trim();
     if (q.isNotEmpty) {
-      where.add('(r.ipAddress LIKE ? OR r.macAddress LIKE ? OR r.location LIKE ? '
-          'OR p.itemName LIKE ? OR p.category LIKE ? OR r.notes LIKE ?)');
+      where.add(
+        '(r.ipAddress LIKE ? OR r.macAddress LIKE ? OR r.location LIKE ? '
+        'OR p.itemName LIKE ? OR p.category LIKE ? OR r.notes LIKE ?)',
+      );
       args.addAll(List.filled(6, '%$q%'));
     }
     final rows = await db.rawQuery('''
@@ -62,40 +68,75 @@ class ReadyDeviceService {
       ORDER BY r.status, r.id DESC
     ''', args);
     return rows
-        .map((r) => ReadyDeviceRow(ReadyDevice.fromMap(r),
-            (r['itemName'] ?? '').toString(), (r['category'] ?? '').toString()))
+        .map(
+          (r) => ReadyDeviceRow(
+            ReadyDevice.fromMap(r),
+            (r['itemName'] ?? '').toString(),
+            (r['category'] ?? '').toString(),
+          ),
+        )
         .toList();
   }
 
   Future<ReadyDevice?> get(int id) async {
     final db = await _db;
-    final rows =
-        await db.query('ready_devices', where: 'id = ?', whereArgs: [id], limit: 1);
+    final rows = await db.query(
+      'ready_devices',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
     return rows.isEmpty ? null : ReadyDevice.fromMap(rows.first);
   }
 
   /// Reserves one unit of the purchase as a configured, ready device.
-  Future<int> create(ReadyDevice ready) async {
-    final purchase = await InventoryService.instance.getPurchase(ready.purchaseId);
-    if (purchase == null) throw StateError('الصنف المرتبط غير موجود في المشتريات.');
+  /// Purchase categories ready devices are prepared from. «أجهزة بث» is the
+  /// pre-v2 category name kept so older purchases stay usable here.
+  static const String broadcastCategory = 'أجهزة البث';
+  static const Set<String> broadcastCategories = {
+    broadcastCategory,
+    'أجهزة بث',
+  };
+
+  static bool isBroadcastCategory(String category) =>
+      broadcastCategories.contains(category.trim());
+
+  /// Validates the optional technical fields of a ready device: IP/MAC must
+  /// be well-formed when given, VLAN is free text on this screen.
+  static (String, String) _normalizeTechnical(ReadyDevice ready) {
     final ip = v.normalizeIp(ready.ipAddress);
     if (ip == null) throw ArgumentError(v.validateIp(ready.ipAddress)!);
     final mac = v.normalizeMac(ready.macAddress);
     if (mac == null) throw ArgumentError(v.validateMac(ready.macAddress)!);
-    if (v.validateVlan(ready.vlanId) != null) {
-      throw ArgumentError(v.validateVlan(ready.vlanId)!);
+    return (ip, mac);
+  }
+
+  Future<int> create(ReadyDevice ready) async {
+    final purchase = await InventoryService.instance.getPurchase(
+      ready.purchaseId,
+    );
+    if (purchase == null) {
+      throw StateError('الصنف المرتبط غير موجود في المشتريات.');
     }
+    if (!isBroadcastCategory(purchase.category)) {
+      throw StateError(
+        'الأجهزة المبرمجة الجاهزة تُجهَّز من بنود شراء «أجهزة البث» فقط.',
+      );
+    }
+    final (ip, mac) = _normalizeTechnical(ready);
     final db = await _db;
     final id = await db.transaction((txn) async {
       final balanceRows = await txn.rawQuery(
-          'SELECT COALESCE(SUM(quantity),0) AS b FROM stock_movements WHERE purchaseId = ?',
-          [ready.purchaseId]);
+        'SELECT COALESCE(SUM(quantity),0) AS b FROM stock_movements WHERE purchaseId = ?',
+        [ready.purchaseId],
+      );
       final balance = asDouble(balanceRows.first['b']);
       final reserved = await _readyCount(txn, ready.purchaseId);
       if (balance - reserved < 1 - 0.0001) {
         throw StateError(
-            'الرصيد المتاح من «${purchase.itemName}» لا يكفي لتجهيز جهاز آخر. '
-            'المتاح فعليًا: ${balance - reserved}.');
+          'الرصيد المتاح من «${purchase.itemName}» لا يكفي لتجهيز جهاز آخر. '
+          'المتاح فعليًا: ${balance - reserved}.',
+        );
       }
       final map = ReadyDevice.fromMap({
         ...ready.toMap(),
@@ -109,13 +150,16 @@ class ReadyDeviceService {
         'deviceId': null,
       }).toMap();
       final id = await txn.insert('ready_devices', map);
-      await Audit.log(txn,
-          networkId: purchase.networkId,
-          action: 'create',
-          entity: 'ready_device',
-          entityId: id,
-          summary: 'تجهيز جهاز جاهز من ${purchase.itemName}'
-              '${ip.isEmpty ? '' : ' ($ip)'}');
+      await Audit.log(
+        txn,
+        networkId: purchase.networkId,
+        action: 'create',
+        entity: 'ready_device',
+        entityId: id,
+        summary:
+            'تجهيز جهاز جاهز من ${purchase.itemName}'
+            '${ip.isEmpty ? '' : ' ($ip)'}',
+      );
       return id;
     });
     AppEvents.notify();
@@ -126,37 +170,43 @@ class ReadyDeviceService {
   Future<void> update(ReadyDevice ready) async {
     final id = ready.id;
     if (id == null) throw ArgumentError('الجهاز الجاهز غير محفوظ.');
-    final ip = v.normalizeIp(ready.ipAddress);
-    if (ip == null) throw ArgumentError(v.validateIp(ready.ipAddress)!);
-    final mac = v.normalizeMac(ready.macAddress);
-    if (mac == null) throw ArgumentError(v.validateMac(ready.macAddress)!);
-    if (v.validateVlan(ready.vlanId) != null) {
-      throw ArgumentError(v.validateVlan(ready.vlanId)!);
-    }
+    final (ip, mac) = _normalizeTechnical(ready);
     final db = await _db;
     await db.transaction((txn) async {
-      final rows = await txn.query('ready_devices',
-          where: 'id = ?', whereArgs: [id], limit: 1);
+      final rows = await txn.query(
+        'ready_devices',
+        where: 'id = ?',
+        whereArgs: [id],
+        limit: 1,
+      );
       if (rows.isEmpty) throw StateError('الجهاز الجاهز غير موجود.');
       final current = ReadyDevice.fromMap(rows.first);
       if (current.status != ReadyStatus.ready) {
         throw StateError('لا يمكن تعديل جهاز جاهز سبق تركيبه.');
       }
-      await txn.update('ready_devices', {
-        'ipAddress': ip,
-        'macAddress': mac,
-        'vlanId': ready.vlanId.trim(),
-        'broadcastType': ready.broadcastType.db,
-        'location': ready.location.trim(),
-        'notes': ready.notes.trim(),
-        'updatedAt': nowIso(),
-      }, where: 'id = ?', whereArgs: [id]);
-      await Audit.log(txn,
-          networkId: current.networkId,
-          action: 'update',
-          entity: 'ready_device',
-          entityId: id,
-          summary: 'تعديل جهاز جاهز');
+      await txn.update(
+        'ready_devices',
+        {
+          'ipAddress': ip,
+          'macAddress': mac,
+          'vlanId': ready.vlanId.trim(),
+          'broadcastType': ready.broadcastType.db,
+          'broadcastTypeLabel': ready.broadcastTypeLabel.trim(),
+          'location': ready.location.trim(),
+          'notes': ready.notes.trim(),
+          'updatedAt': nowIso(),
+        },
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      await Audit.log(
+        txn,
+        networkId: current.networkId,
+        action: 'update',
+        entity: 'ready_device',
+        entityId: id,
+        summary: 'تعديل جهاز جاهز',
+      );
     });
     AppEvents.notify();
   }
@@ -174,22 +224,32 @@ class ReadyDeviceService {
     final db = await _db;
     late int deviceId;
     await db.transaction((txn) async {
-      final rows = await txn.query('ready_devices',
-          where: 'id = ? AND deletedAt IS NULL', whereArgs: [readyId], limit: 1);
+      final rows = await txn.query(
+        'ready_devices',
+        where: 'id = ? AND deletedAt IS NULL',
+        whereArgs: [readyId],
+        limit: 1,
+      );
       if (rows.isEmpty) throw StateError('الجهاز الجاهز غير موجود.');
       final ready = ReadyDevice.fromMap(rows.first);
       if (ready.status != ReadyStatus.ready) {
         throw StateError('هذا الجهاز الجاهز مركّب بالفعل.');
       }
-      final purchaseRows = await txn.query('purchases',
-          where: 'id = ? AND deletedAt IS NULL',
-          whereArgs: [ready.purchaseId],
-          limit: 1);
+      final purchaseRows = await txn.query(
+        'purchases',
+        where: 'id = ? AND deletedAt IS NULL',
+        whereArgs: [ready.purchaseId],
+        limit: 1,
+      );
       if (purchaseRows.isEmpty) throw StateError('الصنف المرتبط غير موجود.');
       final purchase = Purchase.fromMap(purchaseRows.first);
 
-      final pointRows = await txn.query('points',
-          where: 'id = ? AND deletedAt IS NULL', whereArgs: [pointId], limit: 1);
+      final pointRows = await txn.query(
+        'points',
+        where: 'id = ? AND deletedAt IS NULL',
+        whereArgs: [pointId],
+        limit: 1,
+      );
       if (pointRows.isEmpty) throw StateError('النقطة غير موجودة.');
       if (asIntOr(pointRows.first['networkId'], 0) != ready.networkId) {
         throw StateError('النقطة لا تنتمي إلى شبكة هذا الجهاز.');
@@ -215,25 +275,31 @@ class ReadyDeviceService {
       final assetId = await txn.insert('point_assets', asset.toMap());
       // recordInTransaction throws StateError on insufficient balance, which
       // rolls the whole deployment back.
-      await InventoryService.instance.recordInTransaction(txn,
-          purchase: purchase,
-          type: MovementType.issue,
-          quantity: 1,
-          pointId: pointId,
-          note: 'تركيب ${asset.name} في النقطة (من الأجهزة الجاهزة)');
+      await InventoryService.instance.recordInTransaction(
+        txn,
+        purchase: purchase,
+        type: MovementType.issue,
+        quantity: 1,
+        pointId: pointId,
+        note: 'تركيب ${asset.name} في النقطة (من الأجهزة الجاهزة)',
+      );
 
       // Device record, validated against this transaction's reads.
       if (kind == DeviceKind.home && clientId == null) {
         throw StateError('اختر العميل لتركيب جهاز منزلي جاهز.');
       }
       if (clientId != null) {
-        final owner = await txn.query('clients',
-            columns: ['id'],
-            where: 'id = ? AND networkId = ? AND deletedAt IS NULL',
-            whereArgs: [clientId, ready.networkId],
-            limit: 1);
+        final owner = await txn.query(
+          'clients',
+          columns: ['id'],
+          where: 'id = ? AND networkId = ? AND deletedAt IS NULL',
+          whereArgs: [clientId, ready.networkId],
+          limit: 1,
+        );
         if (owner.isEmpty) throw StateError('العميل المحدد غير موجود.');
       }
+      // IP/MAC are optional on ready stock; a non-empty malformed value
+      // cannot be installed (create/update already reject those).
       final mac = v.normalizeMac(ready.macAddress);
       if (mac == null) throw StateError('عنوان MAC للجهاز الجاهز غير صالح.');
       final ip = v.normalizeIp(ready.ipAddress);
@@ -257,26 +323,35 @@ class ReadyDeviceService {
         notes: 'رُكّب من جهاز جاهز بالمخزون',
       );
       deviceId = await txn.insert('devices', device.toMap());
-      await Audit.log(txn,
-          networkId: ready.networkId,
-          action: 'create',
-          entity: 'device',
-          entityId: deviceId,
-          summary: 'إضافة ${device.kind.label} ${u.deviceSubtitle(device)}');
+      await Audit.log(
+        txn,
+        networkId: ready.networkId,
+        action: 'create',
+        entity: 'device',
+        entityId: deviceId,
+        summary: 'إضافة ${device.kind.label} ${u.deviceSubtitle(device)}',
+      );
 
-      await txn.update('ready_devices', {
-        'status': 'installed',
-        'pointId': pointId,
-        'assetId': assetId,
-        'deviceId': deviceId,
-        'updatedAt': nowIso(),
-      }, where: 'id = ?', whereArgs: [readyId]);
-      await Audit.log(txn,
-          networkId: ready.networkId,
-          action: 'deploy',
-          entity: 'ready_device',
-          entityId: readyId,
-          summary: 'تركيب جهاز جاهز (${purchase.itemName}) في النقطة');
+      await txn.update(
+        'ready_devices',
+        {
+          'status': 'installed',
+          'pointId': pointId,
+          'assetId': assetId,
+          'deviceId': deviceId,
+          'updatedAt': nowIso(),
+        },
+        where: 'id = ?',
+        whereArgs: [readyId],
+      );
+      await Audit.log(
+        txn,
+        networkId: ready.networkId,
+        action: 'deploy',
+        entity: 'ready_device',
+        entityId: readyId,
+        summary: 'تركيب جهاز جاهز (${purchase.itemName}) في النقطة',
+      );
     });
     AppEvents.notify();
     return deviceId;
@@ -287,21 +362,28 @@ class ReadyDeviceService {
   Future<void> delete(int id) async {
     final db = await _db;
     await db.transaction((txn) async {
-      final rows = await txn.query('ready_devices',
-          where: 'id = ?', whereArgs: [id], limit: 1);
+      final rows = await txn.query(
+        'ready_devices',
+        where: 'id = ?',
+        whereArgs: [id],
+        limit: 1,
+      );
       if (rows.isEmpty) return;
       final ready = ReadyDevice.fromMap(rows.first);
       if (ready.status == ReadyStatus.installed) {
         throw StateError(
-            'هذا الجهاز مركّب في نقطة. احذف الأصل من النقطة ليعود إلى المخزون.');
+          'هذا الجهاز مركّب في نقطة. احذف الأصل من النقطة ليعود إلى المخزون.',
+        );
       }
       await txn.delete('ready_devices', where: 'id = ?', whereArgs: [id]);
-      await Audit.log(txn,
-          networkId: ready.networkId,
-          action: 'delete',
-          entity: 'ready_device',
-          entityId: id,
-          summary: 'حذف جهاز جاهز وإرجاع وحدته للمخزون المتاح');
+      await Audit.log(
+        txn,
+        networkId: ready.networkId,
+        action: 'delete',
+        entity: 'ready_device',
+        entityId: id,
+        summary: 'حذف جهاز جاهز وإرجاع وحدته للمخزون المتاح',
+      );
     });
     AppEvents.notify();
   }

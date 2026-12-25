@@ -61,17 +61,17 @@ class _ClientFormScreenState extends State<ClientFormScreen> {
   }
 
   Client _build() => Client(
-        id: _client?.id,
-        uuid: _client?.uuid ?? newUuid(),
-        networkId: widget.networkId,
-        fullName: _name.text,
-        phone: _phone.text,
-        altPhone: _altPhone.text,
-        areaId: _areaId,
-        address: _address.text,
-        connectionType: _type,
-        notes: _notes.text,
-      );
+    id: _client?.id,
+    uuid: _client?.uuid ?? newUuid(),
+    networkId: widget.networkId,
+    fullName: _name.text,
+    phone: _phone.text,
+    altPhone: _altPhone.text,
+    areaId: _areaId,
+    address: _address.text,
+    connectionType: _type,
+    notes: _notes.text,
+  );
 
   Future<void> _save({bool close = true}) async {
     if (!_formKey.currentState!.validate()) return;
@@ -88,10 +88,12 @@ class _ClientFormScreenState extends State<ClientFormScreen> {
       if (close) {
         Navigator.of(context).pop(_client?.id);
       } else {
-        final add = await confirmDialog(context,
-            title: 'جهاز منزلي',
-            message: 'هل تريد إضافة جهاز منزلي لهذا العميل الآن؟',
-            confirmText: 'إضافة جهاز');
+        final add = await confirmDialog(
+          context,
+          title: 'جهاز منزلي',
+          message: 'هل تريد إضافة جهاز منزلي لهذا العميل الآن؟',
+          confirmText: 'إضافة جهاز',
+        );
         if (add && mounted) await _addDevice();
       }
     } catch (error) {
@@ -104,17 +106,28 @@ class _ClientFormScreenState extends State<ClientFormScreen> {
   Future<void> _addDevice() async {
     final id = _client?.id;
     if (id == null) return;
-    await Navigator.of(context).push(MaterialPageRoute(
+    await Navigator.of(context).push(
+      MaterialPageRoute(
         builder: (_) => DeviceFormScreen(
-            networkId: widget.networkId, kind: DeviceKind.home, clientId: id)));
+          networkId: widget.networkId,
+          kind: DeviceKind.home,
+          clientId: id,
+          clientName: _client?.fullName ?? _name.text,
+          clientPhone: _client?.phone ?? _phone.text,
+        ),
+      ),
+    );
   }
 
   Future<void> _deleteDevice(Device device) async {
-    final ok = await confirmDialog(context,
-        title: 'حذف الجهاز',
-        message: 'سيُحذف جهاز «${DeviceService.displayName(device)}» من هذا العميل.',
-        confirmText: 'حذف',
-        destructive: true);
+    final ok = await confirmDialog(
+      context,
+      title: 'حذف الجهاز',
+      message:
+          'سيُحذف جهاز «${DeviceService.displayName(device)}» من هذا العميل.',
+      confirmText: 'حذف',
+      destructive: true,
+    );
     if (!ok) return;
     if (!mounted) return;
     await runAction(context, () => DeviceService.instance.delete(device));
@@ -143,21 +156,32 @@ class _ClientFormScreenState extends State<ClientFormScreen> {
               controller: _name,
               autofocus: widget.client == null,
               textInputAction: TextInputAction.next,
-              decoration: fieldDecoration('اسم العميل', icon: Icons.person_outline),
-              validator: (value) => validateRequired(value, field: 'اسم العميل'),
+              decoration: fieldDecoration(
+                'اسم العميل',
+                icon: Icons.person_outline,
+              ),
+              validator: (value) =>
+                  validateRequired(value, field: 'اسم العميل'),
             ),
             const SizedBox(height: 12),
             TextFormField(
               controller: _phone,
               keyboardType: TextInputType.phone,
-              decoration: fieldDecoration('رقم الهاتف', icon: Icons.phone_outlined, hint: '7XXXXXXXX'),
+              decoration: fieldDecoration(
+                'رقم الهاتف',
+                icon: Icons.phone_outlined,
+                hint: '7XXXXXXXX',
+              ),
               validator: (value) => v.validatePhone(value),
             ),
             const SizedBox(height: 12),
             TextFormField(
               controller: _altPhone,
               keyboardType: TextInputType.phone,
-              decoration: fieldDecoration('هاتف بديل (اختياري)', icon: Icons.phone_iphone),
+              decoration: fieldDecoration(
+                'هاتف بديل (اختياري)',
+                icon: Icons.phone_iphone,
+              ),
               validator: (value) => v.validatePhone(value, required: false),
             ),
             const SizedBox(height: 12),
@@ -169,7 +193,10 @@ class _ClientFormScreenState extends State<ClientFormScreen> {
             const SizedBox(height: 12),
             TextFormField(
               controller: _address,
-              decoration: fieldDecoration('العنوان / وصف المنزل', icon: Icons.place_outlined),
+              decoration: fieldDecoration(
+                'العنوان / وصف المنزل',
+                icon: Icons.place_outlined,
+              ),
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<ConnectionType>(
@@ -179,7 +206,8 @@ class _ClientFormScreenState extends State<ClientFormScreen> {
                 for (final t in ConnectionType.values)
                   DropdownMenuItem(value: t, child: Text(t.label)),
               ],
-              onChanged: (v) => setState(() => _type = v ?? ConnectionType.wireless),
+              onChanged: (v) =>
+                  setState(() => _type = v ?? ConnectionType.wireless),
             ),
             const SizedBox(height: 12),
             TextFormField(
@@ -188,72 +216,120 @@ class _ClientFormScreenState extends State<ClientFormScreen> {
               decoration: fieldDecoration('ملاحظات', icon: Icons.notes),
             ),
             const SizedBox(height: 20),
-            Row(children: [
-              const Text('الأجهزة المنزلية', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-              const Spacer(),
-              if (clientId != null)
-                TextButton.icon(
-                  onPressed: _addDevice,
-                  icon: const Icon(Icons.add),
-                  label: const Text('إضافة جهاز'),
+            Row(
+              children: [
+                const Text(
+                  'الأجهزة المنزلية',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                 ),
-            ]),
+                const Spacer(),
+                if (clientId != null)
+                  TextButton.icon(
+                    onPressed: _addDevice,
+                    icon: const Icon(Icons.add),
+                    label: const Text('إضافة جهاز'),
+                  ),
+              ],
+            ),
             if (clientId == null)
               const AppCard(
-                child: Text('احفظ العميل أولًا، ثم أضف أجهزته المنزلية ويمكن إضافة أكثر من جهاز.',
-                    style: TextStyle(color: AppColors.muted)),
+                child: Text(
+                  'احفظ العميل أولًا، ثم أضف أجهزته المنزلية ويمكن إضافة أكثر من جهاز.',
+                  style: TextStyle(color: AppColors.muted),
+                ),
               )
             else
               FutureBuilder<List<DeviceRow>>(
-                future: DeviceService.instance.list(widget.networkId,
-                    DeviceFilter(kind: DeviceKind.home, clientId: clientId)),
+                future: DeviceService.instance.list(
+                  widget.networkId,
+                  DeviceFilter(kind: DeviceKind.home, clientId: clientId),
+                ),
                 builder: (context, snapshot) {
                   final rows = snapshot.data ?? const <DeviceRow>[];
-                  if (snapshot.connectionState == ConnectionState.waiting) return const Loading();
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return const Loading();
+                  }
                   if (rows.isEmpty) {
                     return const AppCard(
-                      child: Text('لا توجد أجهزة لهذا العميل بعد.', style: TextStyle(color: AppColors.muted)),
+                      child: Text(
+                        'لا توجد أجهزة لهذا العميل بعد.',
+                        style: TextStyle(color: AppColors.muted),
+                      ),
                     );
                   }
-                  return Column(children: [
-                    for (final row in rows)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: AppCard(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                          onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                              builder: (_) => DeviceDetailsScreen(deviceId: row.device.id!))),
-                          child: Row(children: [
-                            const Icon(Icons.router_outlined, color: AppColors.cyan),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                Text(DeviceService.displayName(row.device),
-                                    style: const TextStyle(fontWeight: FontWeight.bold)),
-                                Text(
-                                  [deviceSubtitle(row.device), if (row.pointName.isNotEmpty) row.pointName].join(' • '),
-                                  style: const TextStyle(color: AppColors.muted, fontSize: 12),
+                  return Column(
+                    children: [
+                      for (final row in rows)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: AppCard(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => DeviceDetailsScreen(
+                                  deviceId: row.device.id!,
                                 ),
-                              ]),
+                              ),
                             ),
-                            IconButton(
-                              tooltip: 'تعديل الجهاز',
-                              icon: const Icon(Icons.edit_outlined),
-                              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-                                  builder: (_) => DeviceFormScreen(
-                                      networkId: widget.networkId,
-                                      kind: DeviceKind.home,
-                                      device: row.device))),
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.router_outlined,
+                                  color: AppColors.cyan,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        DeviceService.displayName(row.device),
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                      Text(
+                                        [
+                                          deviceSubtitle(row.device),
+                                          if (row.pointName.isNotEmpty)
+                                            row.pointName,
+                                        ].join(' • '),
+                                        style: const TextStyle(
+                                          color: AppColors.muted,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'تعديل الجهاز',
+                                  icon: const Icon(Icons.edit_outlined),
+                                  onPressed: () => Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => DeviceFormScreen(
+                                        networkId: widget.networkId,
+                                        kind: DeviceKind.home,
+                                        device: row.device,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'حذف الجهاز',
+                                  icon: const Icon(Icons.delete_outline),
+                                  onPressed: () => _deleteDevice(row.device),
+                                ),
+                              ],
                             ),
-                            IconButton(
-                              tooltip: 'حذف الجهاز',
-                              icon: const Icon(Icons.delete_outline),
-                              onPressed: () => _deleteDevice(row.device),
-                            ),
-                          ]),
+                          ),
                         ),
-                      ),
-                  ]);
+                    ],
+                  );
                 },
               ),
             const SizedBox(height: 20),

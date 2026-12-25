@@ -26,7 +26,10 @@ void main() {
 
     dir = await Directory.systemTemp.createTemp('makari_merge_');
     await MakariDb.instance.openForTesting('${dir.path}/test.db');
-    networkId = await NetworkService.instance.create(name: 'شبكة الاختبار', code: 'MKR');
+    networkId = await NetworkService.instance.create(
+      name: 'شبكة الاختبار',
+      code: 'MKR',
+    );
   });
 
   tearDown(() async {
@@ -36,153 +39,203 @@ void main() {
   });
 
   Future<int> newPurchase(String item, double qty) =>
-      InventoryService.instance.createPurchase(Purchase(
-        uuid: newUuid(),
-        networkId: networkId,
-        category: 'مودمات / ONU',
-        itemName: item,
-        quantity: qty,
-        unit: 'قطعة',
-        unitPrice: 100,
-        currency: Currency.yer,
-      ));
+      InventoryService.instance.createPurchase(
+        Purchase(
+          uuid: newUuid(),
+          networkId: networkId,
+          category: 'أجهزة البث',
+          itemName: item,
+          quantity: qty,
+          unit: 'قطعة',
+          unitPrice: 100,
+          currency: Currency.yer,
+        ),
+      );
 
   test('point numbers are generated from the network code', () async {
     final first = await DistributionService.instance.getPoint(
-        await DistributionService.instance.savePoint(
-            Point(uuid: newUuid(), networkId: networkId, name: 'نقطة أولى')));
+      await DistributionService.instance.savePoint(
+        Point(uuid: newUuid(), networkId: networkId, name: 'نقطة أولى'),
+      ),
+    );
     final second = await DistributionService.instance.getPoint(
-        await DistributionService.instance.savePoint(
-            Point(uuid: newUuid(), networkId: networkId, name: 'نقطة ثانية')));
+      await DistributionService.instance.savePoint(
+        Point(uuid: newUuid(), networkId: networkId, name: 'نقطة ثانية'),
+      ),
+    );
     expect(first?.pointNumber, 'MKR-01');
     expect(second?.pointNumber, 'MKR-02');
-    expect(DistributionService.nextPointNumber('MKR', ['MKR-09', 'X-3']), 'MKR-10');
-  });
-
-  test('a point can record GPS, sources and owner, and rejects bad GPS', () async {
-    final id = await DistributionService.instance.savePoint(Point(
-      uuid: newUuid(),
-      networkId: networkId,
-      name: 'برج ميداني',
-      status: PointStatus.maintenance,
-      ownerName: 'مالك الأرض',
-      ownerPhone: '0771234567',
-      powerSourceType: 'طاقة شمسية',
-      powerSourceNote: 'ألواح 550W',
-      netSourceType: 'لاسلكي',
-      latitude: '15.3694',
-      longitude: '44.1910',
-    ));
-    final point = await DistributionService.instance.getPoint(id);
-    expect(point?.hasGps, isTrue);
-    expect(point?.status, PointStatus.maintenance);
-    expect(point?.ownerName, 'مالك الأرض');
-
-    await expectLater(
-      DistributionService.instance.savePoint(Point(
-        uuid: newUuid(),
-        networkId: networkId,
-        name: 'إحداثيات خاطئة',
-        latitude: '999',
-        longitude: '44',
-      )),
-      throwsA(isA<ArgumentError>()),
+    expect(
+      DistributionService.nextPointNumber('MKR', ['MKR-09', 'X-3']),
+      'MKR-10',
     );
   });
 
-  test('ready devices reserve stock and deploy into a point asset + device', () async {
-    final purchaseId = await newPurchase('مودم ONU جاهز', 3);
-    final pointId = await DistributionService.instance.savePoint(
-        Point(uuid: newUuid(), networkId: networkId, name: 'نقطة تركيب'));
+  test(
+    'a point can record GPS, sources and owner, and rejects bad GPS',
+    () async {
+      final id = await DistributionService.instance.savePoint(
+        Point(
+          uuid: newUuid(),
+          networkId: networkId,
+          name: 'برج ميداني',
+          status: PointStatus.maintenance,
+          ownerName: 'مالك الأرض',
+          ownerPhone: '0771234567',
+          powerSourceType: 'طاقة شمسية',
+          powerSourceNote: 'ألواح 550W',
+          netSourceType: 'لاسلكي',
+          latitude: '15.3694',
+          longitude: '44.1910',
+        ),
+      );
+      final point = await DistributionService.instance.getPoint(id);
+      expect(point?.hasGps, isTrue);
+      expect(point?.status, PointStatus.maintenance);
+      expect(point?.ownerName, 'مالك الأرض');
 
-    final readyId = await ReadyDeviceService.instance.create(ReadyDevice(
-      uuid: newUuid(),
-      networkId: networkId,
-      purchaseId: purchaseId,
-      ipAddress: '192.168.10.5',
-      macAddress: 'AA:BB:CC:DD:EE:01',
-      vlanId: '10',
-      location: 'صندوق النقطة',
-    ));
-    // One unit is reserved, but the ledger balance is still 3.
-    expect(await ReadyDeviceService.instance.availableForReady(purchaseId), 2);
-    expect((await InventoryService.instance.stockItem(purchaseId))?.balance, 3);
+      await expectLater(
+        DistributionService.instance.savePoint(
+          Point(
+            uuid: newUuid(),
+            networkId: networkId,
+            name: 'إحداثيات خاطئة',
+            latitude: '999',
+            longitude: '44',
+          ),
+        ),
+        throwsA(isA<ArgumentError>()),
+      );
+    },
+  );
 
-    final deviceId = await ReadyDeviceService.instance.deploy(
-      readyId: readyId,
-      pointId: pointId,
-      kind: DeviceKind.broadcast,
-    );
-    expect((await InventoryService.instance.stockItem(purchaseId))?.balance, 2);
-    final assets = await DistributionService.instance.assets(pointId);
-    expect(assets.single.purchaseId, purchaseId);
-    final device = await DeviceService.instance.get(deviceId);
-    expect(device?.pointId, pointId);
-    expect(device?.ipAddress, '192.168.10.5');
-    final ready = await ReadyDeviceService.instance.get(readyId);
-    expect(ready?.status, ReadyStatus.installed);
-    expect(ready?.deviceId, deviceId);
-  });
+  test(
+    'ready devices reserve stock and deploy into a point asset + device',
+    () async {
+      final purchaseId = await newPurchase('مودم ONU جاهز', 3);
+      final pointId = await DistributionService.instance.savePoint(
+        Point(uuid: newUuid(), networkId: networkId, name: 'نقطة تركيب'),
+      );
+
+      final readyId = await ReadyDeviceService.instance.create(
+        ReadyDevice(
+          uuid: newUuid(),
+          networkId: networkId,
+          purchaseId: purchaseId,
+          ipAddress: '192.168.10.5',
+          macAddress: 'AA:BB:CC:DD:EE:01',
+          vlanId: '10',
+          location: 'صندوق النقطة',
+        ),
+      );
+      // One unit is reserved, but the ledger balance is still 3.
+      expect(
+        await ReadyDeviceService.instance.availableForReady(purchaseId),
+        2,
+      );
+      expect(
+        (await InventoryService.instance.stockItem(purchaseId))?.balance,
+        3,
+      );
+
+      final deviceId = await ReadyDeviceService.instance.deploy(
+        readyId: readyId,
+        pointId: pointId,
+        kind: DeviceKind.broadcast,
+      );
+      expect(
+        (await InventoryService.instance.stockItem(purchaseId))?.balance,
+        2,
+      );
+      final assets = await DistributionService.instance.assets(pointId);
+      expect(assets.single.purchaseId, purchaseId);
+      final device = await DeviceService.instance.get(deviceId);
+      expect(device?.pointId, pointId);
+      expect(device?.ipAddress, '192.168.10.5');
+      final ready = await ReadyDeviceService.instance.get(readyId);
+      expect(ready?.status, ReadyStatus.installed);
+      expect(ready?.deviceId, deviceId);
+    },
+  );
 
   test('ready reservation cannot exceed the available balance', () async {
     final purchaseId = await newPurchase('صنف واحد', 1);
-    await ReadyDeviceService.instance.create(ReadyDevice(
-      uuid: newUuid(),
-      networkId: networkId,
-      purchaseId: purchaseId,
-      macAddress: 'AA:BB:CC:DD:EE:02',
-    ));
-    await expectLater(
-      ReadyDeviceService.instance.create(ReadyDevice(
+    await ReadyDeviceService.instance.create(
+      ReadyDevice(
         uuid: newUuid(),
         networkId: networkId,
         purchaseId: purchaseId,
-        macAddress: 'AA:BB:CC:DD:EE:03',
-      )),
+        macAddress: 'AA:BB:CC:DD:EE:02',
+      ),
+    );
+    await expectLater(
+      ReadyDeviceService.instance.create(
+        ReadyDevice(
+          uuid: newUuid(),
+          networkId: networkId,
+          purchaseId: purchaseId,
+          macAddress: 'AA:BB:CC:DD:EE:03',
+        ),
+      ),
       throwsA(isA<StateError>()),
     );
   });
 
   test('a broadcast device links to a switch at its point', () async {
     final pointId = await DistributionService.instance.savePoint(
-        Point(uuid: newUuid(), networkId: networkId, name: 'نقطة سويتش'));
-    final switchId = await DistributionService.instance.saveAsset(PointAsset(
-      uuid: newUuid(),
-      networkId: networkId,
-      pointId: pointId,
-      name: 'D-Link 8 Port',
-      assetType: AssetType.switch_,
-      isManual: true,
-    ));
-    final deviceId = await DeviceService.instance.save(Device(
-      uuid: newUuid(),
-      networkId: networkId,
-      kind: DeviceKind.broadcast,
-      pointId: pointId,
-      name: 'لاقط البث',
-    ));
-    await DistributionService.instance.saveBroadcastLink(SwitchBroadcastLink(
-      uuid: newUuid(),
-      networkId: networkId,
-      pointId: pointId,
-      switchAssetId: switchId,
-      deviceId: deviceId,
-    ));
+      Point(uuid: newUuid(), networkId: networkId, name: 'نقطة سويتش'),
+    );
+    final switchId = await DistributionService.instance.saveAsset(
+      PointAsset(
+        uuid: newUuid(),
+        networkId: networkId,
+        pointId: pointId,
+        name: 'D-Link 8 Port',
+        assetType: AssetType.switch_,
+        isManual: true,
+      ),
+    );
+    final deviceId = await DeviceService.instance.save(
+      Device(
+        uuid: newUuid(),
+        networkId: networkId,
+        kind: DeviceKind.broadcast,
+        pointId: pointId,
+        name: 'لاقط البث',
+      ),
+    );
+    await DistributionService.instance.saveBroadcastLink(
+      SwitchBroadcastLink(
+        uuid: newUuid(),
+        networkId: networkId,
+        pointId: pointId,
+        switchAssetId: switchId,
+        deviceId: deviceId,
+      ),
+    );
     final links = await DistributionService.instance.broadcastLinks(pointId);
     expect(links.single.deviceId, deviceId);
     expect(links.single.switchAssetId, switchId);
   });
 
   test('device attachments are capped at 4MB and 12 photos', () async {
-    final clientId = await ClientService.instance.create(Client(
-        uuid: newUuid(), networkId: networkId, fullName: 'عميل', phone: '0771234567'));
-    final deviceId = await DeviceService.instance.save(Device(
-      uuid: newUuid(),
-      networkId: networkId,
-      kind: DeviceKind.home,
-      clientId: clientId,
-      name: 'جهاز',
-    ));
+    final clientId = await ClientService.instance.create(
+      Client(
+        uuid: newUuid(),
+        networkId: networkId,
+        fullName: 'عميل',
+        phone: '0771234567',
+      ),
+    );
+    final deviceId = await DeviceService.instance.save(
+      Device(
+        uuid: newUuid(),
+        networkId: networkId,
+        kind: DeviceKind.home,
+        clientId: clientId,
+        name: 'جهاز',
+      ),
+    );
     await expectLater(
       DeviceService.instance.addAttachment(
         entityType: 'device',
@@ -211,130 +264,180 @@ void main() {
     );
   });
 
-  test('device Excel round-trip: export rows re-import as validated rows', () async {
-    final clientId = await ClientService.instance.create(Client(
-        uuid: newUuid(), networkId: networkId, fullName: 'عميل Excel', phone: '0779998887'));
-    final pointId = await DistributionService.instance.savePoint(
-        Point(uuid: newUuid(), networkId: networkId, name: 'نقطة Excel'));
-    await DeviceService.instance.save(Device(
-      uuid: newUuid(),
-      networkId: networkId,
-      kind: DeviceKind.home,
-      clientId: clientId,
-      pointId: pointId,
-      model: 'ONU X1',
-      ipAddress: '10.0.0.7',
-      macAddress: 'AA:BB:CC:DD:EE:09',
-      vlanId: '7',
-    ));
+  test(
+    'device Excel round-trip: export rows re-import as validated rows',
+    () async {
+      final clientId = await ClientService.instance.create(
+        Client(
+          uuid: newUuid(),
+          networkId: networkId,
+          fullName: 'عميل Excel',
+          phone: '0779998887',
+        ),
+      );
+      final pointId = await DistributionService.instance.savePoint(
+        Point(uuid: newUuid(), networkId: networkId, name: 'نقطة Excel'),
+      );
+      await DeviceService.instance.save(
+        Device(
+          uuid: newUuid(),
+          networkId: networkId,
+          kind: DeviceKind.home,
+          clientId: clientId,
+          pointId: pointId,
+          model: 'ONU X1',
+          ipAddress: '10.0.0.7',
+          macAddress: 'AA:BB:CC:DD:EE:09',
+          vlanId: '7',
+        ),
+      );
 
-    final rows = await DeviceService.instance.list(networkId, const DeviceFilter());
-    final bytes = DeviceExcelService.instance.createBytes(rows);
-    expect(bytes.length, greaterThan(100));
+      final rows = await DeviceService.instance.list(
+        networkId,
+        const DeviceFilter(),
+      );
+      final bytes = DeviceExcelService.instance.createBytes(rows);
+      expect(bytes.length, greaterThan(100));
 
-    final parsed = DeviceExcelService.instance.readBytes(bytes);
-    expect(parsed.length, 1);
-    expect(parsed.single.isValid, isTrue, reason: '${parsed.single.errors}');
-    expect(parsed.single.values['ipAddress'], '10.0.0.7');
-    expect(parsed.single.values['macAddress'], 'aa:bb:cc:dd:ee:09');
+      final parsed = DeviceExcelService.instance.readBytes(bytes);
+      expect(parsed.length, 1);
+      expect(parsed.single.isValid, isTrue, reason: '${parsed.single.errors}');
+      expect(parsed.single.values['ipAddress'], '10.0.0.7');
+      expect(parsed.single.values['macAddress'], 'aa:bb:cc:dd:ee:09');
 
-    // Importing the same row again is skipped as a duplicate.
-    final summary = await DeviceExcelService.instance.importRows(networkId, parsed,
-        kind: DeviceKind.home);
-    expect(summary.inserted, 0);
-    expect(summary.skipped, 1);
-  });
+      // Importing the same row again is skipped as a duplicate.
+      final summary = await DeviceExcelService.instance.importRows(
+        networkId,
+        parsed,
+        kind: DeviceKind.home,
+      );
+      expect(summary.inserted, 0);
+      expect(summary.skipped, 1);
+    },
+  );
 
-  test('Excel import lands in the kind of the screen it started from', () async {
-    DeviceImportRow row(int n, String ip, String mac, String model) =>
-        DeviceImportRow(rowNumber: n, values: {
-          'ipAddress': ip,
-          'macAddress': mac,
-          'model': model,
-          'customerName': '',
-          'phone': '',
-          'location': '',
-          'vlanId': '',
-          'broadcastLabel': '',
-          'statusLabel': '',
-          'installDate': '',
-          'notes': '',
-        });
+  test(
+    'Excel import lands in the kind of the screen it started from',
+    () async {
+      DeviceImportRow row(int n, String ip, String mac, String model) =>
+          DeviceImportRow(
+            rowNumber: n,
+            values: {
+              'ipAddress': ip,
+              'macAddress': mac,
+              'model': model,
+              'customerName': '',
+              'phone': '',
+              'location': '',
+              'vlanId': '',
+              'broadcastLabel': '',
+              'statusLabel': '',
+              'installDate': '',
+              'notes': '',
+            },
+          );
 
-    final broadcastSummary = await DeviceExcelService.instance.importRows(
-      networkId,
-      [row(2, '10.10.0.1', 'aa:bb:cc:dd:ee:21', 'AP Broadcast')],
-      kind: DeviceKind.broadcast,
-    );
-    expect(broadcastSummary.inserted, 1);
-    final broadcast = await DeviceService.instance
-        .list(networkId, const DeviceFilter(kind: DeviceKind.broadcast));
-    expect(broadcast.map((r) => r.device.model), contains('AP Broadcast'));
-    final homeAfterBroadcast = await DeviceService.instance
-        .list(networkId, const DeviceFilter(kind: DeviceKind.home));
-    expect(homeAfterBroadcast, isEmpty);
+      final broadcastSummary = await DeviceExcelService.instance.importRows(
+        networkId,
+        [row(2, '10.10.0.1', 'aa:bb:cc:dd:ee:21', 'AP Broadcast')],
+        kind: DeviceKind.broadcast,
+      );
+      expect(broadcastSummary.inserted, 1);
+      final broadcast = await DeviceService.instance.list(
+        networkId,
+        const DeviceFilter(kind: DeviceKind.broadcast),
+      );
+      expect(broadcast.map((r) => r.device.model), contains('AP Broadcast'));
+      final homeAfterBroadcast = await DeviceService.instance.list(
+        networkId,
+        const DeviceFilter(kind: DeviceKind.home),
+      );
+      expect(homeAfterBroadcast, isEmpty);
 
-    final homeSummary = await DeviceExcelService.instance.importRows(
-      networkId,
-      [row(2, '10.10.0.2', 'aa:bb:cc:dd:ee:22', 'ONU Home')],
-      kind: DeviceKind.home,
-    );
-    expect(homeSummary.inserted, 1);
-    final home = await DeviceService.instance
-        .list(networkId, const DeviceFilter(kind: DeviceKind.home));
-    expect(home.map((r) => r.device.model), contains('ONU Home'));
-    final broadcastAfterHome = await DeviceService.instance
-        .list(networkId, const DeviceFilter(kind: DeviceKind.broadcast));
-    expect(broadcastAfterHome.map((r) => r.device.model),
-        isNot(contains('ONU Home')));
-  });
+      final homeSummary = await DeviceExcelService.instance.importRows(
+        networkId,
+        [row(2, '10.10.0.2', 'aa:bb:cc:dd:ee:22', 'ONU Home')],
+        kind: DeviceKind.home,
+      );
+      expect(homeSummary.inserted, 1);
+      final home = await DeviceService.instance.list(
+        networkId,
+        const DeviceFilter(kind: DeviceKind.home),
+      );
+      expect(home.map((r) => r.device.model), contains('ONU Home'));
+      final broadcastAfterHome = await DeviceService.instance.list(
+        networkId,
+        const DeviceFilter(kind: DeviceKind.broadcast),
+      );
+      expect(
+        broadcastAfterHome.map((r) => r.device.model),
+        isNot(contains('ONU Home')),
+      );
+    },
+  );
 
-  test('Excel import accepts incomplete rows and stores empty fields empty', () async {
-    final summary = await DeviceExcelService.instance.importRows(
-      networkId,
-      const [
-        DeviceImportRow(rowNumber: 2, values: {
-          'ipAddress': '',
-          'macAddress': '',
-          'model': 'جهاز ناقص البيانات',
-          'customerName': '',
-          'phone': '',
-          'location': '',
-          'vlanId': '',
-          'broadcastLabel': '',
-          'statusLabel': '',
-          'installDate': '',
-          'notes': '',
-        }),
-      ],
-      kind: DeviceKind.broadcast,
-    );
-    expect(summary.inserted, 1);
-    final rows = await DeviceService.instance
-        .list(networkId, const DeviceFilter(kind: DeviceKind.broadcast));
-    final device = rows.singleWhere((r) => r.device.model == 'جهاز ناقص البيانات');
-    expect(device.device.ipAddress, '');
-    expect(device.device.macAddress, '');
-    expect(device.device.clientId, isNull);
+  test(
+    'Excel import accepts incomplete rows and stores empty fields empty',
+    () async {
+      final summary = await DeviceExcelService.instance.importRows(
+        networkId,
+        const [
+          DeviceImportRow(
+            rowNumber: 2,
+            values: {
+              'ipAddress': '',
+              'macAddress': '',
+              'model': 'جهاز ناقص البيانات',
+              'customerName': '',
+              'phone': '',
+              'location': '',
+              'vlanId': '',
+              'broadcastLabel': '',
+              'statusLabel': '',
+              'installDate': '',
+              'notes': '',
+            },
+          ),
+        ],
+        kind: DeviceKind.broadcast,
+      );
+      expect(summary.inserted, 1);
+      final rows = await DeviceService.instance.list(
+        networkId,
+        const DeviceFilter(kind: DeviceKind.broadcast),
+      );
+      final device = rows.singleWhere(
+        (r) => r.device.model == 'جهاز ناقص البيانات',
+      );
+      expect(device.device.ipAddress, '');
+      expect(device.device.macAddress, '');
+      expect(device.device.clientId, isNull);
 
-    // A malformed non-empty value is still rejected by the parser.
-    final bad = DeviceImportRow(rowNumber: 3, errors: const ['IP'], values: const {
-      'ipAddress': '999.1.1.1',
-      'model': 'سيئ',
-    });
-    final badSummary = await DeviceExcelService.instance.importRows(
-        networkId, [bad], kind: DeviceKind.broadcast);
-    expect(badSummary.inserted, 0);
-    expect(badSummary.skipped, 1);
-  });
+      // A malformed non-empty value is still rejected by the parser.
+      final bad = DeviceImportRow(
+        rowNumber: 3,
+        errors: const ['IP'],
+        values: const {'ipAddress': '999.1.1.1', 'model': 'سيئ'},
+      );
+      final badSummary = await DeviceExcelService.instance.importRows(
+        networkId,
+        [bad],
+        kind: DeviceKind.broadcast,
+      );
+      expect(badSummary.inserted, 0);
+      expect(badSummary.skipped, 1);
+    },
+  );
 
   test('area code is saved, normalised and shown back', () async {
-    final id = await DistributionService.instance.saveArea(Area(
-      uuid: newUuid(),
-      networkId: networkId,
-      name: 'المنطقة الرئيسية الأولى',
-      code: ' a-01 ',
-    ));
+    final id = await DistributionService.instance.saveArea(
+      Area(
+        uuid: newUuid(),
+        networkId: networkId,
+        name: 'المنطقة الرئيسية الأولى',
+        code: ' a-01 ',
+      ),
+    );
     final rows = await DistributionService.instance.areas(networkId);
     final saved = rows.singleWhere((r) => r.area.id == id);
     expect(saved.area.code, 'A-01');
@@ -342,16 +445,17 @@ void main() {
 
   test('plaintext v1 database upgrades to v2 keeping its rows', () async {
     final path = '${dir.path}/legacy-v1.db';
-    final plaintext = await databaseFactoryFfi.openDatabase(path,
-        options: OpenDatabaseOptions(
-          version: 1,
-          onCreate: (db, version) async {
-            await db.execute(_schemaV1Sql);
-            await db.execute(_syncTriggersV1Sql);
-            await db.insert(
-                'meta', {'key': 'schema_version', 'value': '1'});
-          },
-        ));
+    final plaintext = await databaseFactoryFfi.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        version: 1,
+        onCreate: (db, version) async {
+          await db.execute(_schemaV1Sql);
+          await db.execute(_syncTriggersV1Sql);
+          await db.insert('meta', {'key': 'schema_version', 'value': '1'});
+        },
+      ),
+    );
     await plaintext.insert('networks', {
       'uuid': 'v1-network',
       'name': 'شبكة قديمة',
@@ -375,10 +479,265 @@ void main() {
     expect(points.single['name'], 'نقطة قديمة');
     expect(points.single['status'], 'active');
     final tables = (await db.rawQuery(
-            "SELECT name FROM sqlite_master WHERE type='table'"))
-        .map((r) => r['name'].toString())
-        .toSet();
+      "SELECT name FROM sqlite_master WHERE type='table'",
+    )).map((r) => r['name'].toString()).toSet();
     expect(tables, containsAll(['ready_devices', 'switch_broadcast_links']));
+  });
+
+  test(
+    'home device links to a broadcast device and copies client fields',
+    () async {
+      final clientId = await ClientService.instance.create(
+        Client(
+          uuid: newUuid(),
+          networkId: networkId,
+          fullName: 'عميل مرتبط',
+          phone: '0775556667',
+        ),
+      );
+      final broadcastId = await DeviceService.instance.save(
+        Device(
+          uuid: newUuid(),
+          networkId: networkId,
+          kind: DeviceKind.broadcast,
+          name: 'لاقط البرج',
+          model: 'PowerBeam M5',
+          ipAddress: '10.0.0.1',
+        ),
+      );
+      final homeId = await DeviceService.instance.save(
+        Device(
+          uuid: newUuid(),
+          networkId: networkId,
+          kind: DeviceKind.home,
+          clientId: clientId,
+          broadcastDeviceId: broadcastId,
+          clientName: 'عميل مرتبط',
+          clientPhone: '0775556667',
+          name: 'مودم المنزل',
+        ),
+      );
+      final home = await DeviceService.instance.get(homeId);
+      expect(home?.broadcastDeviceId, broadcastId);
+      expect(home?.clientName, 'عميل مرتبط');
+      expect(home?.clientPhone, '0775556667');
+
+      // A home device cannot link to another home device.
+      await expectLater(
+        DeviceService.instance.save(
+          Device(
+            uuid: newUuid(),
+            networkId: networkId,
+            kind: DeviceKind.home,
+            broadcastDeviceId: homeId,
+          ),
+        ),
+        throwsA(isA<ArgumentError>()),
+      );
+    },
+  );
+
+  test(
+    'ready devices require a broadcast purchase and accept empty technical fields',
+    () async {
+      final wiresId = await InventoryService.instance.createPurchase(
+        Purchase(
+          uuid: newUuid(),
+          networkId: networkId,
+          category: 'أسلاك',
+          itemName: 'سلك بيانات FTP',
+          quantity: 10,
+          unit: 'متر',
+          unitPrice: 100,
+          currency: Currency.yer,
+        ),
+      );
+      await expectLater(
+        ReadyDeviceService.instance.create(
+          ReadyDevice(
+            uuid: newUuid(),
+            networkId: networkId,
+            purchaseId: wiresId,
+            macAddress: 'AA:BB:CC:DD:EE:11',
+          ),
+        ),
+        throwsA(isA<StateError>()),
+      );
+
+      final broadcastId = await InventoryService.instance.createPurchase(
+        Purchase(
+          uuid: newUuid(),
+          networkId: networkId,
+          category: 'أجهزة البث',
+          itemName: 'لاقط جاهز',
+          quantity: 2,
+          unit: 'قطعة',
+          unitPrice: 5000,
+          currency: Currency.yer,
+        ),
+      );
+      final readyId = await ReadyDeviceService.instance.create(
+        ReadyDevice(
+          uuid: newUuid(),
+          networkId: networkId,
+          purchaseId: broadcastId,
+          vlanId: 'VLAN-105 حر',
+          broadcastTypeLabel: 'بث حر مخصص',
+        ),
+      );
+      final ready = await ReadyDeviceService.instance.get(readyId);
+      expect(ready?.ipAddress, '');
+      expect(ready?.macAddress, '');
+      expect(ready?.vlanId, 'VLAN-105 حر');
+      expect(ready?.broadcastTypeText, 'بث حر مخصص');
+    },
+  );
+
+  test('switch port links a client inside the point area scope', () async {
+    final mainAreaId = await DistributionService.instance.saveArea(
+      Area(
+        uuid: newUuid(),
+        networkId: networkId,
+        name: 'المنطقة الرئيسية',
+        areaType: AreaType.main,
+      ),
+    );
+    final subAreaId = await DistributionService.instance.saveArea(
+      Area(
+        uuid: newUuid(),
+        networkId: networkId,
+        name: 'منطقة فرعية',
+        parentId: mainAreaId,
+        areaType: AreaType.sub,
+      ),
+    );
+    final pointId = await DistributionService.instance.savePoint(
+      Point(
+        uuid: newUuid(),
+        networkId: networkId,
+        name: 'نقطة المنفذ',
+        areaId: subAreaId,
+        placeType: PlaceType.other,
+        placeTypeLabel: 'سطح منزل خاص',
+      ),
+    );
+    final point = await DistributionService.instance.getPoint(pointId);
+    expect(point?.placeTypeText, 'سطح منزل خاص');
+    final switchId = await DistributionService.instance.saveAsset(
+      PointAsset(
+        uuid: newUuid(),
+        networkId: networkId,
+        pointId: pointId,
+        name: 'سويتش المنفذ',
+        assetType: AssetType.switch_,
+        isManual: true,
+      ),
+    );
+    final clientId = await ClientService.instance.create(
+      Client(
+        uuid: newUuid(),
+        networkId: networkId,
+        fullName: 'عميل المنفذ',
+        phone: '0771112223',
+        areaId: subAreaId,
+      ),
+    );
+    await DistributionService.instance.assignPort(
+      SwitchPort(
+        uuid: newUuid(),
+        networkId: networkId,
+        pointId: pointId,
+        switchAssetId: switchId,
+        portNumber: 3,
+        clientId: clientId,
+      ),
+    );
+    final ports = await DistributionService.instance.ports(pointId);
+    expect(ports.single.clientId, clientId);
+    expect(ports.single.isOccupied, isTrue);
+  });
+
+  test('power source can be a previous point and is stored', () async {
+    final sourceId = await DistributionService.instance.savePoint(
+      Point(uuid: newUuid(), networkId: networkId, name: 'نقطة المصدر'),
+    );
+    final pointId = await DistributionService.instance.savePoint(
+      Point(
+        uuid: newUuid(),
+        networkId: networkId,
+        name: 'نقطة مغذاة',
+        powerSourceType: previousAreaType,
+        powerSourcePointId: sourceId,
+      ),
+    );
+    final point = await DistributionService.instance.getPoint(pointId);
+    expect(point?.powerSourcePointId, sourceId);
+  });
+
+  test('plaintext v3 database upgrades to v4 keeping its rows', () async {
+    final path = '${dir.path}/legacy-v3.db';
+    final plaintext = await databaseFactoryFfi.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        version: 3,
+        onCreate: (db, version) async {
+          await db.execute(_schemaV3Sql);
+          await db.insert('meta', {'key': 'schema_version', 'value': '3'});
+        },
+      ),
+    );
+    await plaintext.insert('networks', {
+      'uuid': 'v3-network',
+      'name': 'شبكة v3',
+      'createdAt': DateTime.utc(2025).toIso8601String(),
+      'updatedAt': DateTime.utc(2025).toIso8601String(),
+    });
+    await plaintext.insert('points', {
+      'uuid': 'v3-point',
+      'networkId': 1,
+      'name': 'نقطة v3',
+      'placeType': 'tower',
+      'updatedAt': DateTime.utc(2025).toIso8601String(),
+    });
+    await plaintext.close();
+
+    final db = await MakariDb.instance.openForTesting(path);
+    await MakariDb.verifyCurrentSchema(db);
+    final points = await db.query('points');
+    expect(points.single['name'], 'نقطة v3');
+    expect(points.single['placeTypeLabel'], '');
+    expect(points.single['powerSourcePointId'], isNull);
+    final pointCols = (await db.rawQuery(
+      'PRAGMA table_info(points)',
+    )).map((r) => r['name'].toString()).toSet();
+    expect(pointCols, containsAll(['placeTypeLabel', 'powerSourcePointId']));
+    final deviceCols = (await db.rawQuery(
+      'PRAGMA table_info(devices)',
+    )).map((r) => r['name'].toString()).toSet();
+    expect(
+      deviceCols,
+      containsAll(['broadcastDeviceId', 'clientName', 'clientPhone']),
+    );
+  });
+
+  test('ready devices accept the legacy broadcast purchase category', () async {
+    final legacyId = await InventoryService.instance.createPurchase(
+      Purchase(
+        uuid: newUuid(),
+        networkId: networkId,
+        category: 'أجهزة بث',
+        itemName: 'لاقط قديم',
+        quantity: 1,
+        unit: 'قطعة',
+        unitPrice: 3000,
+        currency: Currency.yer,
+      ),
+    );
+    final readyId = await ReadyDeviceService.instance.create(
+      ReadyDevice(uuid: newUuid(), networkId: networkId, purchaseId: legacyId),
+    );
+    final ready = await ReadyDeviceService.instance.get(readyId);
+    expect(ready?.purchaseId, legacyId);
   });
 }
 
@@ -484,4 +843,143 @@ CREATE TRIGGER trg_points_insert AFTER INSERT ON points BEGIN
   INSERT INTO sync_changes(networkId, entity, entityUuid, operation, payload, changedAt)
   VALUES (NEW.networkId, 'points', NEW.uuid, 'upsert', json_object('id', NEW.id, 'uuid', NEW.uuid), strftime('%Y-%m-%dT%H:%M:%fZ','now'));
 END;
+''';
+
+/// Minimal v3 schema (all application tables, without the v4 columns), used
+/// to build a plaintext v3 database for the v3 -> v4 upgrade test.
+const _schemaV3Sql = '''
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE networks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE, code TEXT NOT NULL DEFAULT '',
+  colorHex TEXT NOT NULL DEFAULT '#0d9488', isActive INTEGER NOT NULL DEFAULT 1,
+  owner TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '',
+  area TEXT NOT NULL DEFAULT '', location TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '', createdAt TEXT NOT NULL,
+  updatedAt TEXT NOT NULL, deletedAt TEXT);
+CREATE TABLE areas (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL UNIQUE,
+  networkId INTEGER NOT NULL REFERENCES networks(id) ON DELETE CASCADE,
+  name TEXT NOT NULL COLLATE NOCASE, code TEXT NOT NULL DEFAULT '',
+  parentId INTEGER NOT NULL DEFAULT 0, areaType TEXT NOT NULL DEFAULT 'main',
+  notes TEXT NOT NULL DEFAULT '', updatedAt TEXT NOT NULL, deletedAt TEXT,
+  UNIQUE(networkId, parentId, name));
+CREATE TABLE points (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL UNIQUE,
+  networkId INTEGER NOT NULL REFERENCES networks(id) ON DELETE CASCADE,
+  areaId INTEGER REFERENCES areas(id) ON DELETE SET NULL,
+  pointNumber TEXT NOT NULL DEFAULT '', name TEXT NOT NULL COLLATE NOCASE,
+  placeType TEXT NOT NULL DEFAULT 'other', location TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'active', ownerName TEXT NOT NULL DEFAULT '',
+  ownerPhone TEXT NOT NULL DEFAULT '', powerSourceType TEXT NOT NULL DEFAULT '',
+  powerSourceNote TEXT NOT NULL DEFAULT '', netSourceType TEXT NOT NULL DEFAULT '',
+  netSourceNote TEXT NOT NULL DEFAULT '',
+  netSourcePointId INTEGER REFERENCES points(id) ON DELETE SET NULL,
+  powerSourceAreaId INTEGER REFERENCES areas(id) ON DELETE SET NULL,
+  netSourceAreaId INTEGER REFERENCES areas(id) ON DELETE SET NULL,
+  latitude TEXT NOT NULL DEFAULT '', longitude TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '', updatedAt TEXT NOT NULL, deletedAt TEXT,
+  UNIQUE(networkId, name));
+CREATE TABLE clients (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL UNIQUE,
+  networkId INTEGER NOT NULL REFERENCES networks(id) ON DELETE CASCADE,
+  fullName TEXT NOT NULL COLLATE NOCASE, phone TEXT NOT NULL DEFAULT '',
+  phoneHash TEXT NOT NULL DEFAULT '', altPhone TEXT NOT NULL DEFAULT '',
+  areaId INTEGER REFERENCES areas(id) ON DELETE SET NULL,
+  address TEXT NOT NULL DEFAULT '', connectionType TEXT NOT NULL DEFAULT 'wireless',
+  notes TEXT NOT NULL DEFAULT '', updatedAt TEXT NOT NULL, deletedAt TEXT);
+CREATE TABLE devices (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL UNIQUE,
+  networkId INTEGER NOT NULL REFERENCES networks(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL DEFAULT 'home',
+  clientId INTEGER REFERENCES clients(id) ON DELETE SET NULL,
+  pointId INTEGER REFERENCES points(id) ON DELETE SET NULL,
+  name TEXT NOT NULL DEFAULT '', manufacturer TEXT NOT NULL DEFAULT '',
+  deviceType TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '',
+  macAddress TEXT NOT NULL DEFAULT '', ipAddress TEXT NOT NULL DEFAULT '',
+  vlanId TEXT NOT NULL DEFAULT '', broadcastType TEXT NOT NULL DEFAULT 'home',
+  username TEXT NOT NULL DEFAULT '', password TEXT NOT NULL DEFAULT '',
+  location TEXT NOT NULL DEFAULT '', installDate TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'monitoring', lastCheckDate TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '', updatedAt TEXT NOT NULL, deletedAt TEXT);
+CREATE TABLE purchases (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL UNIQUE,
+  networkId INTEGER NOT NULL REFERENCES networks(id) ON DELETE CASCADE,
+  category TEXT NOT NULL COLLATE NOCASE, itemName TEXT NOT NULL COLLATE NOCASE,
+  type TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '',
+  quantity REAL NOT NULL DEFAULT 0 CHECK(quantity >= 0),
+  unit TEXT NOT NULL DEFAULT 'قطعة', unitPrice REAL NOT NULL DEFAULT 0 CHECK(unitPrice >= 0),
+  currency TEXT NOT NULL DEFAULT 'YER' CHECK(currency IN ('YER','SAR','USD')),
+  minQuantity REAL NOT NULL DEFAULT 0 CHECK(minQuantity >= 0),
+  invoiceNumber TEXT NOT NULL DEFAULT '', supplier TEXT NOT NULL DEFAULT '',
+  purchaseDate TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+  isDemo INTEGER NOT NULL DEFAULT 0, updatedAt TEXT NOT NULL, deletedAt TEXT);
+CREATE TABLE stock_movements (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL UNIQUE,
+  networkId INTEGER NOT NULL REFERENCES networks(id) ON DELETE CASCADE,
+  purchaseId INTEGER NOT NULL REFERENCES purchases(id) ON DELETE RESTRICT,
+  type TEXT NOT NULL, quantity REAL NOT NULL CHECK(quantity <> 0),
+  unitCost REAL NOT NULL DEFAULT 0, currency TEXT NOT NULL DEFAULT 'YER',
+  pointId INTEGER REFERENCES points(id) ON DELETE SET NULL,
+  clientId INTEGER REFERENCES clients(id) ON DELETE SET NULL,
+  deviceId INTEGER REFERENCES devices(id) ON DELETE SET NULL,
+  transferRef TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+  createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL, deletedAt TEXT);
+CREATE TABLE point_assets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL UNIQUE,
+  networkId INTEGER NOT NULL REFERENCES networks(id) ON DELETE CASCADE,
+  pointId INTEGER NOT NULL REFERENCES points(id) ON DELETE CASCADE,
+  purchaseId INTEGER REFERENCES purchases(id) ON DELETE SET NULL,
+  name TEXT NOT NULL COLLATE NOCASE, assetType TEXT NOT NULL DEFAULT 'other',
+  model TEXT NOT NULL DEFAULT '', quantity REAL NOT NULL DEFAULT 1 CHECK(quantity >= 0),
+  isManual INTEGER NOT NULL DEFAULT 0, conditionStatus TEXT NOT NULL DEFAULT 'good',
+  notes TEXT NOT NULL DEFAULT '', updatedAt TEXT NOT NULL, deletedAt TEXT);
+CREATE TABLE switch_ports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL UNIQUE,
+  networkId INTEGER NOT NULL REFERENCES networks(id) ON DELETE CASCADE,
+  pointId INTEGER NOT NULL REFERENCES points(id) ON DELETE CASCADE,
+  switchAssetId INTEGER NOT NULL REFERENCES point_assets(id) ON DELETE CASCADE,
+  portNumber INTEGER NOT NULL CHECK(portNumber > 0),
+  isUplink INTEGER NOT NULL DEFAULT 0,
+  deviceId INTEGER REFERENCES devices(id) ON DELETE SET NULL,
+  customerName TEXT NOT NULL DEFAULT '', modemReference TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '', updatedAt TEXT NOT NULL, deletedAt TEXT,
+  UNIQUE(switchAssetId, portNumber));
+CREATE TABLE switch_broadcast_links (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL UNIQUE,
+  networkId INTEGER NOT NULL REFERENCES networks(id) ON DELETE CASCADE,
+  pointId INTEGER NOT NULL REFERENCES points(id) ON DELETE CASCADE,
+  switchAssetId INTEGER NOT NULL REFERENCES point_assets(id) ON DELETE CASCADE,
+  deviceId INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+  notes TEXT NOT NULL DEFAULT '', updatedAt TEXT NOT NULL, deletedAt TEXT,
+  UNIQUE(switchAssetId, deviceId));
+CREATE TABLE ready_devices (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL UNIQUE,
+  networkId INTEGER NOT NULL REFERENCES networks(id) ON DELETE CASCADE,
+  purchaseId INTEGER NOT NULL REFERENCES purchases(id) ON DELETE RESTRICT,
+  ipAddress TEXT NOT NULL DEFAULT '', macAddress TEXT NOT NULL DEFAULT '',
+  vlanId TEXT NOT NULL DEFAULT '', broadcastType TEXT NOT NULL DEFAULT 'home',
+  location TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'ready',
+  pointId INTEGER REFERENCES points(id) ON DELETE SET NULL,
+  assetId INTEGER REFERENCES point_assets(id) ON DELETE SET NULL,
+  deviceId INTEGER REFERENCES devices(id) ON DELETE SET NULL,
+  createdAt TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+  updatedAt TEXT NOT NULL, deletedAt TEXT);
+CREATE TABLE alerts_state (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, networkId INTEGER NOT NULL,
+  alertKey TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'snoozed',
+  snoozedUntil TEXT, note TEXT NOT NULL DEFAULT '', updatedAt TEXT NOT NULL,
+  UNIQUE(networkId, alertKey));
+CREATE TABLE attachments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, networkId INTEGER NOT NULL,
+  entityType TEXT NOT NULL, entityId INTEGER NOT NULL,
+  note TEXT NOT NULL DEFAULT '', data BLOB NOT NULL, createdAt TEXT NOT NULL);
+CREATE TABLE audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, networkId INTEGER NOT NULL DEFAULT 0,
+  at TEXT NOT NULL, action TEXT NOT NULL, entity TEXT NOT NULL,
+  entityId INTEGER, summary TEXT NOT NULL DEFAULT '');
+CREATE TABLE sync_changes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, networkId INTEGER NOT NULL DEFAULT 0,
+  entity TEXT NOT NULL, entityUuid TEXT NOT NULL, operation TEXT NOT NULL,
+  payload TEXT NOT NULL, changedAt TEXT NOT NULL);
 ''';
