@@ -41,6 +41,17 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
+      - name: ضبط موارد Gradle لمضيف المحاكي
+        run: |
+          mkdir -p "$HOME/.gradle"
+          {
+            echo "org.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=1g -XX:ReservedCodeCacheSize=512m -XX:+HeapDumpOnOutOfMemoryError"
+            echo "kotlin.daemon.jvmargs=-Xmx1024m -XX:MaxMetaspaceSize=512m"
+            echo "org.gradle.parallel=false"
+            echo "org.gradle.workers.max=2"
+            echo "org.gradle.caching=false"
+          } >> "$HOME/.gradle/gradle.properties"
+          cat "$HOME/.gradle/gradle.properties"
       - name: توفير مساحة لمحاكي Android
         run: |
           echo "Disk space before cleanup:"
@@ -60,6 +71,8 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disk-size: 4096M
+          ram-size: 2048M
+          cores: 2
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
