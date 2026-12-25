@@ -102,7 +102,11 @@ jobs:
           cache: true
       - run: flutter pub get
       - name: تثبيت حزمة Android SDK 37
-        run: sdkmanager --install 'platforms;android-37.0'
+        run: |
+          SDKMANAGER="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          echo "Using sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null
+          "$SDKMANAGER" --install 'platforms;android-37.0'
       - run: flutter build apk --release
       - run: flutter build appbundle --release
       - uses: actions/upload-artifact@v4
