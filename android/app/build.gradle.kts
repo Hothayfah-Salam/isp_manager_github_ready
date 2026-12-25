@@ -6,7 +6,8 @@ plugins {
 
 android {
     namespace = "com.makarisoft.makari_networks"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications 23.2.0 requires Android SDK 37.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
