@@ -538,6 +538,62 @@ void main() {
   );
 
   test(
+    'home device created from name, phone, area and broadcast link only',
+    () async {
+      final areaId = await DistributionService.instance.saveArea(
+        Area(
+          uuid: newUuid(),
+          networkId: networkId,
+          name: 'منطقة العميل الجديد',
+          areaType: AreaType.main,
+        ),
+      );
+      final broadcastId = await DeviceService.instance.save(
+        Device(
+          uuid: newUuid(),
+          networkId: networkId,
+          kind: DeviceKind.broadcast,
+          name: 'لاقط الحي',
+        ),
+      );
+      // Mirrors the simplified home form: the client is created from the
+      // entered name/phone/area, then linked to the home device.
+      final clientId = await ClientService.instance.create(
+        Client(
+          uuid: newUuid(),
+          networkId: networkId,
+          fullName: 'عميل النموذج المبسط',
+          phone: '0779998887',
+          areaId: areaId,
+        ),
+      );
+      final homeId = await DeviceService.instance.save(
+        Device(
+          uuid: newUuid(),
+          networkId: networkId,
+          kind: DeviceKind.home,
+          clientId: clientId,
+          broadcastDeviceId: broadcastId,
+          clientName: 'عميل النموذج المبسط',
+          clientPhone: '0779998887',
+        ),
+      );
+      final home = await DeviceService.instance.get(homeId);
+      expect(home?.clientId, clientId);
+      expect(home?.broadcastDeviceId, broadcastId);
+      expect(home?.clientName, 'عميل النموذج المبسط');
+      final client = await ClientService.instance.get(clientId);
+      expect(client?.areaId, areaId);
+      // Saving again with the same phone reuses the same client record.
+      final existing = await ClientService.instance.findByPhone(
+        networkId,
+        '0779998887',
+      );
+      expect(existing?.id, clientId);
+    },
+  );
+
+  test(
     'ready devices require a broadcast purchase and accept empty technical fields',
     () async {
       final wiresId = await InventoryService.instance.createPurchase(

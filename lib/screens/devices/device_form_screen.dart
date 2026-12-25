@@ -8,7 +8,6 @@ import '../../utils/validators.dart';
 import '../../utils/validators.dart' as v;
 import '../../widgets/common.dart';
 import '../../widgets/pickers.dart';
-import '../clients/client_form_screen.dart';
 
 class DeviceFormScreen extends StatefulWidget {
   final int networkId;
@@ -35,10 +34,12 @@ class DeviceFormScreen extends StatefulWidget {
 
 class _DeviceFormScreenState extends State<DeviceFormScreen> {
   final _formKey = GlobalKey<FormState>();
+
+  // Broadcast-device fields.
+  String? _manufacturerChoice;
+  late final TextEditingController _customManufacturer;
   late final TextEditingController _name;
-  late final TextEditingController _manufacturer;
   late final TextEditingController _model;
-  late final TextEditingController _deviceType;
   late final TextEditingController _mac;
   late final TextEditingController _ip;
   late final TextEditingController _vlan;
@@ -47,19 +48,21 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
   late final TextEditingController _location;
   late final TextEditingController _installDate;
   late final TextEditingController _notes;
-  late final TextEditingController _clientNameField;
-  late final TextEditingController _clientPhoneField;
-  late final TextEditingController _broadcastSearch;
-
-  String? _manufacturerChoice;
-  late final TextEditingController _customManufacturer;
   BroadcastType _broadcastType = BroadcastType.home;
   DeviceStatus _status = DeviceStatus.monitoring;
   int? _pointId;
+  bool _reveal = false;
+
+  // Home-device fields: customer name, phone, area and the linked
+  // broadcast device — nothing else (owner request).
+  late final TextEditingController _clientNameField;
+  late final TextEditingController _clientPhoneField;
+  late final TextEditingController _broadcastSearch;
   int? _clientId;
+  int? _areaId;
   int? _broadcastDeviceId;
   String _broadcastDeviceLabel = '';
-  bool _reveal = false;
+
   bool _saving = false;
 
   bool get _editing => widget.device != null;
@@ -69,10 +72,9 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
   void initState() {
     super.initState();
     final d = widget.device;
+    _customManufacturer = TextEditingController();
     _name = TextEditingController(text: d?.name ?? '');
-    _manufacturer = TextEditingController(text: d?.manufacturer ?? '');
     _model = TextEditingController(text: d?.model ?? '');
-    _deviceType = TextEditingController(text: d?.deviceType ?? '');
     _mac = TextEditingController(text: d?.macAddress ?? '');
     _ip = TextEditingController(text: d?.ipAddress ?? '');
     _vlan = TextEditingController(text: d?.vlanId ?? '');
@@ -83,7 +85,6 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
       text: d?.installDate ?? formatDate(DateTime.now()),
     );
     _notes = TextEditingController(text: d?.notes ?? '');
-    _customManufacturer = TextEditingController();
     _clientNameField = TextEditingController(
       text: d?.clientName ?? widget.clientName ?? '',
     );
@@ -118,6 +119,7 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
         if (_clientPhoneField.text.trim().isEmpty) {
           _clientPhoneField.text = client.phone;
         }
+        _areaId ??= client.areaId;
       });
     }
   }
@@ -132,10 +134,9 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
   @override
   void dispose() {
     for (final c in [
+      _customManufacturer,
       _name,
-      _manufacturer,
       _model,
-      _deviceType,
       _mac,
       _ip,
       _vlan,
@@ -144,7 +145,6 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
       _location,
       _installDate,
       _notes,
-      _customManufacturer,
       _clientNameField,
       _clientPhoneField,
       _broadcastSearch,
@@ -152,33 +152,6 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
       c.dispose();
     }
     super.dispose();
-  }
-
-  Future<void> _pickClient() async {
-    final chosen = await pickClient(
-      context,
-      networkId: widget.networkId,
-      selectedId: _clientId,
-    );
-    if (chosen != null && mounted) {
-      setState(() {
-        _clientId = chosen.client.id;
-        _clientNameField.text = chosen.client.fullName;
-        _clientPhoneField.text = chosen.client.phone;
-      });
-    }
-  }
-
-  Future<void> _newClient() async {
-    final id = await Navigator.of(context).push<int>(
-      MaterialPageRoute(
-        builder: (_) => ClientFormScreen(networkId: widget.networkId),
-      ),
-    );
-    if (id != null && mounted) {
-      setState(() => _clientId = id);
-      await _loadClient();
-    }
   }
 
   /// Opens the broadcast-device form immediately; on save the new device is
@@ -200,46 +173,134 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
     }
   }
 
+  /// Links the entered customer (creating or updating the client record with
+  /// the name, phone and area typed here) and returns its id, or null when
+  /// the customer fields are empty.
+  Future<int?> _resolveClientId() async {
+    final name = _clientNameField.text.trim();
+    final phone = _clientPhoneField.text.trim();
+    if (name.isEmpty && phone.isEmpty) return _clientId;
+    if (_clientId != null) {
+      final existing = await ClientService.instance.get(_clientId!);
+      if (existing != null) {
+        await ClientService.instance.update(
+          Client(
+            id: existing.id,
+            uuid: existing.uuid,
+            networkId: existing.networkId,
+            fullName: name.isEmpty ? existing.fullName : name,
+            phone: phone.isEmpty ? existing.phone : phone,
+            altPhone: existing.altPhone,
+            areaId: _areaId ?? existing.areaId,
+            address: existing.address,
+            connectionType: existing.connectionType,
+            notes: existing.notes,
+          ),
+        );
+        return existing.id;
+      }
+    }
+    final byPhone = phone.isEmpty
+        ? null
+        : await ClientService.instance.findByPhone(widget.networkId, phone);
+    if (byPhone != null) {
+      if (byPhone.fullName != name || byPhone.areaId != _areaId) {
+        await ClientService.instance.update(
+          Client(
+            id: byPhone.id,
+            uuid: byPhone.uuid,
+            networkId: byPhone.networkId,
+            fullName: name.isEmpty ? byPhone.fullName : name,
+            phone: byPhone.phone,
+            altPhone: byPhone.altPhone,
+            areaId: _areaId ?? byPhone.areaId,
+            address: byPhone.address,
+            connectionType: byPhone.connectionType,
+            notes: byPhone.notes,
+          ),
+        );
+      }
+      return byPhone.id;
+    }
+    return ClientService.instance.create(
+      Client(
+        uuid: newUuid(),
+        networkId: widget.networkId,
+        fullName: name,
+        phone: phone,
+        areaId: _areaId,
+      ),
+    );
+  }
+
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _saving = true);
     try {
-      final manufacturer = _isBroadcast
-          ? (_manufacturerChoice == 'other'
-                ? _customManufacturer.text
-                : (_manufacturerChoice ?? ''))
-          : _manufacturer.text;
-      final device = Device(
-        id: widget.device?.id,
-        uuid: widget.device?.uuid ?? newUuid(),
-        networkId: widget.networkId,
-        kind: widget.kind,
-        clientId: widget.kind == DeviceKind.home ? _clientId : null,
-        pointId: _pointId,
-        broadcastDeviceId: _isBroadcast ? null : _broadcastDeviceId,
-        clientName: _isBroadcast ? '' : _clientNameField.text,
-        clientPhone: _isBroadcast ? '' : _clientPhoneField.text,
-        name: _name.text,
-        manufacturer: manufacturer,
-        deviceType: _deviceType.text,
-        model: _model.text,
-        macAddress: _mac.text,
-        ipAddress: _ip.text,
-        vlanId: _vlan.text,
-        broadcastType: _broadcastType,
-        username: _username.text,
-        password: _password.text,
-        location: _location.text,
-        installDate: _installDate.text,
-        status: _status,
-        lastCheckDate: widget.device?.lastCheckDate ?? '',
-        notes: _notes.text,
-      );
+      final int savedId;
+      if (_isBroadcast) {
+        final manufacturer = _manufacturerChoice == 'other'
+            ? _customManufacturer.text
+            : (_manufacturerChoice ?? '');
+        final device = Device(
+          id: widget.device?.id,
+          uuid: widget.device?.uuid ?? newUuid(),
+          networkId: widget.networkId,
+          kind: DeviceKind.broadcast,
+          pointId: _pointId,
+          name: _name.text,
+          manufacturer: manufacturer,
+          model: _model.text,
+          macAddress: _mac.text,
+          ipAddress: _ip.text,
+          vlanId: _vlan.text,
+          broadcastType: _broadcastType,
+          username: _username.text,
+          password: _password.text,
+          location: _location.text,
+          installDate: _installDate.text,
+          status: _status,
+          lastCheckDate: widget.device?.lastCheckDate ?? '',
+          notes: _notes.text,
+        );
+        savedId = await DeviceService.instance.save(device);
+      } else {
+        // Keep any technical data already stored on the device when editing;
+        // the home form itself only carries the four requested fields.
+        final old = widget.device;
+        final clientId = await _resolveClientId();
+        final device = Device(
+          id: old?.id,
+          uuid: old?.uuid ?? newUuid(),
+          networkId: widget.networkId,
+          kind: DeviceKind.home,
+          clientId: clientId,
+          pointId: old?.pointId,
+          broadcastDeviceId: _broadcastDeviceId,
+          clientName: _clientNameField.text,
+          clientPhone: _clientPhoneField.text,
+          name: old?.name ?? '',
+          manufacturer: old?.manufacturer ?? '',
+          deviceType: old?.deviceType ?? '',
+          model: old?.model ?? '',
+          macAddress: old?.macAddress ?? '',
+          ipAddress: old?.ipAddress ?? '',
+          vlanId: old?.vlanId ?? '',
+          broadcastType: old?.broadcastType ?? BroadcastType.home,
+          username: old?.username ?? '',
+          password: old?.password ?? '',
+          location: old?.location ?? '',
+          installDate: old?.installDate ?? formatDate(DateTime.now()),
+          status: old?.status ?? DeviceStatus.monitoring,
+          lastCheckDate: old?.lastCheckDate ?? '',
+          notes: old?.notes ?? '',
+        );
+        savedId = await DeviceService.instance.save(device);
+      }
       // Pop with the persisted row so callers (a new home device linking to
       // this broadcast device) receive the real database id.
-      final savedId = await DeviceService.instance.save(device);
       final saved = await DeviceService.instance.get(savedId);
-      if (mounted) Navigator.of(context).pop(saved ?? device);
+      if (mounted) Navigator.of(context).pop(saved);
     } catch (error) {
       if (mounted) showError(context, error);
     } finally {
@@ -249,13 +310,12 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isBroadcast = _isBroadcast;
     return Scaffold(
       appBar: AppBar(
         title: Text(
           _editing
               ? 'تعديل ${widget.kind.label}'
-              : (isBroadcast ? 'إضافة جهاز بث' : 'إضافة جهاز منزلي'),
+              : (_isBroadcast ? 'إضافة جهاز بث' : 'إضافة جهاز منزلي'),
         ),
         actions: [
           TextButton.icon(
@@ -269,256 +329,217 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
         key: _formKey,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
-          children: [
-            _section('الربط'),
-            if (!isBroadcast) ...[
-              TextFormField(
-                controller: _clientNameField,
-                textInputAction: TextInputAction.next,
-                decoration: fieldDecoration(
-                  'اسم العميل',
-                  icon: Icons.person_outline,
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _clientPhoneField,
-                keyboardType: TextInputType.phone,
-                textInputAction: TextInputAction.next,
-                decoration: fieldDecoration(
-                  'رقم العميل (الجوال)',
-                  icon: Icons.phone_outlined,
-                  hint: '7XXXXXXXX',
-                ),
-                validator: (value) => v.validatePhone(value, required: false),
-              ),
-              const SizedBox(height: 12),
-              AppCard(
-                onTap: _pickClient,
-                child: Row(
-                  children: [
-                    const Icon(Icons.person_add_alt, color: AppColors.muted),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        _clientId == null
-                            ? 'اختر عميلًا موجودًا (اختياري)'
-                            : 'عميل مرتبط — اضغط للتغيير',
-                        style: TextStyle(
-                          color: _clientId == null ? AppColors.muted : null,
-                          fontSize: 16,
-                        ),
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: _newClient,
-                      child: const Text('عميل جديد'),
-                    ),
-                    const Icon(Icons.search),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              _broadcastLinkSection(),
-              const SizedBox(height: 12),
-            ],
-            PointPicker(
-              networkId: widget.networkId,
-              value: _pointId,
-              onChanged: (v) => setState(() => _pointId = v),
-              label: isBroadcast
-                  ? 'النقطة المثبت عليها (اختياري)'
-                  : 'نقطة التوزيع (اختياري)',
-            ),
-            const SizedBox(height: 20),
-            _section(isBroadcast ? 'نوع جهاز البث' : 'بيانات الجهاز'),
-            if (isBroadcast) ...[
-              DropdownButtonFormField<String>(
-                initialValue: _manufacturerChoice,
-                isExpanded: true,
-                decoration: fieldDecoration('نوع الجهاز', icon: Icons.memory),
-                items: [
-                  for (final m in broadcastManufacturers)
-                    DropdownMenuItem(value: m, child: Text(m)),
-                  const DropdownMenuItem(
-                    value: 'other',
-                    child: Text('نوع آخر'),
-                  ),
-                ],
-                onChanged: (v) => setState(() => _manufacturerChoice = v),
-                validator: (v) => v == null ? 'اختر نوع الجهاز.' : null,
-              ),
-              if (_manufacturerChoice == 'other') ...[
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _customManufacturer,
-                  decoration: fieldDecoration(
-                    'اكتب نوع/شركة الجهاز',
-                    icon: Icons.edit_outlined,
-                  ),
-                  validator: (val) =>
-                      validateRequired(val, field: 'نوع الجهاز'),
-                ),
-              ],
-              const SizedBox(height: 12),
-              DropdownButtonFormField<BroadcastType>(
-                initialValue: _broadcastType,
-                decoration: fieldDecoration('طبيعة البث'),
-                items: [
-                  for (final t in BroadcastType.values)
-                    DropdownMenuItem(value: t, child: Text(t.label)),
-                ],
-                onChanged: (v) =>
-                    setState(() => _broadcastType = v ?? BroadcastType.home),
-              ),
-              const SizedBox(height: 12),
-            ] else ...[
-              TextFormField(
-                controller: _deviceType,
-                decoration: fieldDecoration(
-                  'نوع الجهاز (راوتر، مودم، لاقط…)',
-                  icon: Icons.category_outlined,
-                ),
-              ),
-              const SizedBox(height: 12),
-            ],
-            TextFormField(
-              controller: _name,
-              textInputAction: TextInputAction.next,
-              decoration: fieldDecoration(
-                isBroadcast
-                    ? 'رقم الجهاز (مثال: لاقط البرج ١)'
-                    : 'اسم الجهاز عند العميل',
-                icon: Icons.badge_outlined,
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _model,
-              decoration: fieldDecoration(
-                'الموديل',
-                icon: Icons.memory_outlined,
-              ),
-            ),
-            const SizedBox(height: 20),
-            _section('العنوان والشبكة'),
-            TextFormField(
-              controller: _ip,
-              keyboardType: TextInputType.number,
-              textDirection: TextDirection.ltr,
-              decoration: fieldDecoration(
-                'عنوان IP',
-                icon: Icons.numbers,
-                hint: '192.168.1.10',
-              ),
-              validator: v.validateIp,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _mac,
-              textDirection: TextDirection.ltr,
-              decoration: fieldDecoration(
-                'عنوان MAC',
-                icon: Icons.fingerprint,
-                hint: 'AA:BB:CC:DD:EE:FF',
-              ),
-              validator: v.validateMac,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _vlan,
-              keyboardType: TextInputType.number,
-              decoration: fieldDecoration('VLAN', icon: Icons.lan_outlined),
-              validator: v.validateVlan,
-            ),
-            const SizedBox(height: 20),
-            _section('دخول الجهاز'),
-            TextFormField(
-              controller: _username,
-              decoration: fieldDecoration(
-                'اسم المستخدم',
-                icon: Icons.person_pin_outlined,
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _password,
-              obscureText: !_reveal,
-              decoration:
-                  fieldDecoration(
-                    'كلمة المرور',
-                    icon: Icons.key_outlined,
-                  ).copyWith(
-                    suffixIcon: IconButton(
-                      tooltip: _reveal ? 'إخفاء' : 'إظهار',
-                      icon: Icon(
-                        _reveal ? Icons.visibility_off : Icons.visibility,
-                      ),
-                      onPressed: () => setState(() => _reveal = !_reveal),
-                    ),
-                  ),
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              'اسم المستخدم وكلمة المرور يُحفظان مشفّرين على الجهاز.',
-              style: TextStyle(color: AppColors.muted, fontSize: 12),
-            ),
-            const SizedBox(height: 20),
-            _section('التفاصيل'),
-            TextFormField(
-              controller: _location,
-              decoration: fieldDecoration(
-                'الموقع التفصيلي',
-                icon: Icons.place_outlined,
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _installDate,
-              readOnly: true,
-              onTap: () async {
-                final date = await pickDate(
-                  context,
-                  initial: DateTime.tryParse(_installDate.text),
-                  label: 'تاريخ التركيب',
-                );
-                if (date != null) setState(() => _installDate.text = date);
-              },
-              decoration: fieldDecoration(
-                'تاريخ التركيب',
-                icon: Icons.event_outlined,
-                suffix: const Icon(Icons.calendar_month),
-              ),
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<DeviceStatus>(
-              initialValue: _status,
-              isExpanded: true,
-              decoration: fieldDecoration('الحالة', icon: Icons.flag_outlined),
-              items: [
-                for (final s in DeviceStatus.values)
-                  DropdownMenuItem(value: s, child: Text(s.label)),
-              ],
-              onChanged: (s) =>
-                  setState(() => _status = s ?? DeviceStatus.monitoring),
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _notes,
-              maxLines: 3,
-              decoration: fieldDecoration('ملاحظات', icon: Icons.notes),
-            ),
-            const SizedBox(height: 20),
-            FilledButton.icon(
-              onPressed: _saving ? null : _save,
-              icon: const Icon(Icons.save_outlined),
-              label: Text(_saving ? 'جارٍ الحفظ…' : 'حفظ'),
-            ),
-          ],
+          children: _isBroadcast ? _broadcastFields() : _homeFields(),
         ),
       ),
     );
   }
+
+  /// Home device: only the customer name, phone, area and the linked
+  /// broadcast device (owner request).
+  List<Widget> _homeFields() => [
+    TextFormField(
+      controller: _clientNameField,
+      textInputAction: TextInputAction.next,
+      decoration: fieldDecoration('اسم العميل', icon: Icons.person_outline),
+      validator: (value) => _clientId == null
+          ? validateRequired(value, field: 'اسم العميل')
+          : null,
+    ),
+    const SizedBox(height: 12),
+    TextFormField(
+      controller: _clientPhoneField,
+      keyboardType: TextInputType.phone,
+      textInputAction: TextInputAction.next,
+      decoration: fieldDecoration(
+        'رقم العميل (الجوال)',
+        icon: Icons.phone_outlined,
+        hint: '7XXXXXXXX',
+      ),
+      validator: (value) => v.validatePhone(value, required: _clientId == null),
+    ),
+    const SizedBox(height: 12),
+    AreaPicker(
+      networkId: widget.networkId,
+      value: _areaId,
+      onChanged: (v) => setState(() => _areaId = v),
+    ),
+    const SizedBox(height: 20),
+    _broadcastLinkSection(),
+    const SizedBox(height: 20),
+    FilledButton.icon(
+      onPressed: _saving ? null : _save,
+      icon: const Icon(Icons.save_outlined),
+      label: Text(_saving ? 'جارٍ الحفظ…' : 'حفظ'),
+    ),
+  ];
+
+  List<Widget> _broadcastFields() => [
+    PointPicker(
+      networkId: widget.networkId,
+      value: _pointId,
+      onChanged: (v) => setState(() => _pointId = v),
+      label: 'النقطة المثبت عليها (اختياري)',
+    ),
+    const SizedBox(height: 20),
+    _section('نوع جهاز البث'),
+    DropdownButtonFormField<String>(
+      initialValue: _manufacturerChoice,
+      isExpanded: true,
+      decoration: fieldDecoration('نوع الجهاز', icon: Icons.memory),
+      items: [
+        for (final m in broadcastManufacturers)
+          DropdownMenuItem(value: m, child: Text(m)),
+        const DropdownMenuItem(value: 'other', child: Text('نوع آخر')),
+      ],
+      onChanged: (v) => setState(() => _manufacturerChoice = v),
+      validator: (v) => v == null ? 'اختر نوع الجهاز.' : null,
+    ),
+    if (_manufacturerChoice == 'other') ...[
+      const SizedBox(height: 12),
+      TextFormField(
+        controller: _customManufacturer,
+        decoration: fieldDecoration(
+          'اكتب نوع/شركة الجهاز',
+          icon: Icons.edit_outlined,
+        ),
+        validator: (val) => validateRequired(val, field: 'نوع الجهاز'),
+      ),
+    ],
+    const SizedBox(height: 12),
+    DropdownButtonFormField<BroadcastType>(
+      initialValue: _broadcastType,
+      decoration: fieldDecoration('طبيعة البث'),
+      items: [
+        for (final t in BroadcastType.values)
+          DropdownMenuItem(value: t, child: Text(t.label)),
+      ],
+      onChanged: (v) =>
+          setState(() => _broadcastType = v ?? BroadcastType.home),
+    ),
+    const SizedBox(height: 12),
+    TextFormField(
+      controller: _name,
+      textInputAction: TextInputAction.next,
+      decoration: fieldDecoration(
+        'رقم الجهاز (مثال: لاقط البرج ١)',
+        icon: Icons.badge_outlined,
+      ),
+    ),
+    const SizedBox(height: 12),
+    TextFormField(
+      controller: _model,
+      decoration: fieldDecoration('الموديل', icon: Icons.memory_outlined),
+    ),
+    const SizedBox(height: 20),
+    _section('العنوان والشبكة'),
+    TextFormField(
+      controller: _ip,
+      keyboardType: TextInputType.number,
+      textDirection: TextDirection.ltr,
+      decoration: fieldDecoration(
+        'عنوان IP',
+        icon: Icons.numbers,
+        hint: '192.168.1.10',
+      ),
+      validator: v.validateIp,
+    ),
+    const SizedBox(height: 12),
+    TextFormField(
+      controller: _mac,
+      textDirection: TextDirection.ltr,
+      decoration: fieldDecoration(
+        'عنوان MAC',
+        icon: Icons.fingerprint,
+        hint: 'AA:BB:CC:DD:EE:FF',
+      ),
+      validator: v.validateMac,
+    ),
+    const SizedBox(height: 12),
+    TextFormField(
+      controller: _vlan,
+      keyboardType: TextInputType.number,
+      decoration: fieldDecoration('VLAN', icon: Icons.lan_outlined),
+      validator: v.validateVlan,
+    ),
+    const SizedBox(height: 20),
+    _section('دخول الجهاز'),
+    TextFormField(
+      controller: _username,
+      decoration: fieldDecoration(
+        'اسم المستخدم',
+        icon: Icons.person_pin_outlined,
+      ),
+    ),
+    const SizedBox(height: 12),
+    TextFormField(
+      controller: _password,
+      obscureText: !_reveal,
+      decoration: fieldDecoration('كلمة المرور', icon: Icons.key_outlined)
+          .copyWith(
+            suffixIcon: IconButton(
+              tooltip: _reveal ? 'إخفاء' : 'إظهار',
+              icon: Icon(_reveal ? Icons.visibility_off : Icons.visibility),
+              onPressed: () => setState(() => _reveal = !_reveal),
+            ),
+          ),
+    ),
+    const SizedBox(height: 6),
+    const Text(
+      'اسم المستخدم وكلمة المرور يُحفظان مشفّرين على الجهاز.',
+      style: TextStyle(color: AppColors.muted, fontSize: 12),
+    ),
+    const SizedBox(height: 20),
+    _section('التفاصيل'),
+    TextFormField(
+      controller: _location,
+      decoration: fieldDecoration(
+        'الموقع التفصيلي',
+        icon: Icons.place_outlined,
+      ),
+    ),
+    const SizedBox(height: 12),
+    TextFormField(
+      controller: _installDate,
+      readOnly: true,
+      onTap: () async {
+        final date = await pickDate(
+          context,
+          initial: DateTime.tryParse(_installDate.text),
+          label: 'تاريخ التركيب',
+        );
+        if (date != null) setState(() => _installDate.text = date);
+      },
+      decoration: fieldDecoration(
+        'تاريخ التركيب',
+        icon: Icons.event_outlined,
+        suffix: const Icon(Icons.calendar_month),
+      ),
+    ),
+    const SizedBox(height: 12),
+    DropdownButtonFormField<DeviceStatus>(
+      initialValue: _status,
+      isExpanded: true,
+      decoration: fieldDecoration('الحالة', icon: Icons.flag_outlined),
+      items: [
+        for (final s in DeviceStatus.values)
+          DropdownMenuItem(value: s, child: Text(s.label)),
+      ],
+      onChanged: (s) => setState(() => _status = s ?? DeviceStatus.monitoring),
+    ),
+    const SizedBox(height: 12),
+    TextFormField(
+      controller: _notes,
+      maxLines: 3,
+      decoration: fieldDecoration('ملاحظات', icon: Icons.notes),
+    ),
+    const SizedBox(height: 20),
+    FilledButton.icon(
+      onPressed: _saving ? null : _save,
+      icon: const Icon(Icons.save_outlined),
+      label: Text(_saving ? 'جارٍ الحفظ…' : 'حفظ'),
+    ),
+  ];
 
   /// Broadcast-device link: search existing devices (name/model/type/MAC/IP
   /// via DeviceService.list) or add a new one through its own form.
