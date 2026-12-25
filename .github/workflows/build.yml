@@ -39,6 +39,13 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
+      - name: توفير مساحة لمحاكي Android
+        run: |
+          echo "Disk space before cleanup:"
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          echo "Disk space after cleanup:"
+          df -h /
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
