@@ -100,7 +100,7 @@ class DeviceService {
         'OR d.clientName LIKE ? OR d.clientPhone LIKE ? '
         'OR b.name LIKE ? OR b.model LIKE ? OR b.ipAddress LIKE ? '
         'OR b.macAddress LIKE ? OR b.manufacturer LIKE ? OR b.deviceType LIKE ? '
-        'OR a.name LIKE ? OR pa.name LIKE ?)',
+        'OR ca.name LIKE ? OR pa.name LIKE ?)',
       );
       // 13 device/client/point fields + 6 broadcast-device fields + 2 area
       // fields above: one placeholder each.
