@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/audit.dart';
 import '../../services/ready_device_service.dart';
 import '../../utils/app_utils.dart';
 import '../../widgets/common.dart';
@@ -7,9 +8,46 @@ import 'ready_devices_screen.dart';
 
 /// «المخزون الجاهز» hub: opens the two sub-screens — programmed ready
 /// broadcast devices, and the ready units installed so far.
-class ReadyStockScreen extends StatelessWidget {
+class ReadyStockScreen extends StatefulWidget {
   final int networkId;
   const ReadyStockScreen({super.key, required this.networkId});
+
+  @override
+  State<ReadyStockScreen> createState() => _ReadyStockScreenState();
+}
+
+class _ReadyStockScreenState extends State<ReadyStockScreen> {
+  int? _readyCount;
+
+  @override
+  void initState() {
+    super.initState();
+    AppEvents.changed.addListener(_refresh);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    AppEvents.changed.removeListener(_refresh);
+    super.dispose();
+  }
+
+  void _refresh() {
+    if (mounted) _load();
+  }
+
+  Future<void> _load() async {
+    final count = await _count();
+    if (mounted) setState(() => _readyCount = count);
+  }
+
+  Future<int> _count() async {
+    final rows = await ReadyDeviceService.instance.list(
+      widget.networkId,
+      readyOnly: true,
+    );
+    return rows.length;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -30,7 +68,7 @@ class ReadyStockScreen extends StatelessWidget {
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (_) => ReadyDevicesScreen(
-                        networkId: networkId,
+                        networkId: widget.networkId,
                         readyOnly: true,
                       ),
                     ),
@@ -44,7 +82,7 @@ class ReadyStockScreen extends StatelessWidget {
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (_) => ReadyDevicesScreen(
-                        networkId: networkId,
+                        networkId: widget.networkId,
                         readyOnly: false,
                       ),
                     ),
@@ -54,25 +92,14 @@ class ReadyStockScreen extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             AppCard(
-              child: FutureBuilder<int>(
-                future: _readyCount(),
-                builder: (context, snapshot) => Text(
-                  'وحدات جاهزة بالمخزون الآن: ${snapshot.data ?? '…'}',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
+              child: Text(
+                'وحدات جاهزة بالمخزون الآن: ${_readyCount ?? '…'}',
+                style: const TextStyle(fontWeight: FontWeight.bold),
               ),
             ),
           ],
         ),
       ),
     );
-  }
-
-  Future<int> _readyCount() async {
-    final rows = await ReadyDeviceService.instance.list(
-      networkId,
-      readyOnly: true,
-    );
-    return rows.length;
   }
 }

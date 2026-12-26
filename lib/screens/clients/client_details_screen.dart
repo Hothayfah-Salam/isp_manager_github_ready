@@ -45,7 +45,11 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> {
       final client = await ClientService.instance.get(widget.clientId);
       var area = '';
       if (client?.areaId != null) {
-        area = (await DistributionService.instance.areaNames(client!.networkId))[client.areaId] ?? '';
+        area =
+            (await DistributionService.instance.areaNames(
+              client!.networkId,
+            ))[client.areaId] ??
+            '';
       }
       if (!mounted) return;
       setState(() {
@@ -61,11 +65,14 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> {
   Future<void> _delete() async {
     final client = _client;
     if (client == null) return;
-    final ok = await confirmDialog(context,
-        title: 'حذف العميل',
-        message: 'سيتم حذف العميل ${client.fullName}. لا يمكن حذف عميل يملك أجهزة منزلية.',
-        confirmText: 'حذف',
-        destructive: true);
+    final ok = await confirmDialog(
+      context,
+      title: 'حذف العميل',
+      message:
+          'سيتم حذف العميل ${client.fullName}. لا يمكن حذف عميل يملك أجهزة منزلية.',
+      confirmText: 'حذف',
+      destructive: true,
+    );
     if (!ok || !context.mounted) return;
     try {
       await ClientService.instance.delete(client);
@@ -86,20 +93,32 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> {
             IconButton(
               tooltip: 'ملصق QR',
               icon: const Icon(Icons.qr_code_2),
-              onPressed: () => openQrLabel(context,
-                  networkId: client.networkId,
-                  entityType: 'client',
-                  entityId: client.id!,
-                  title: client.fullName,
-                  subtitle: client.phone),
+              onPressed: () => openQrLabel(
+                context,
+                networkId: client.networkId,
+                entityType: 'client',
+                entityId: client.id!,
+                title: client.fullName,
+                subtitle: client.phone,
+              ),
             ),
             IconButton(
               tooltip: 'تعديل',
               icon: const Icon(Icons.edit_outlined),
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => ClientFormScreen(networkId: client.networkId, client: client))),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => ClientFormScreen(
+                    networkId: client.networkId,
+                    client: client,
+                  ),
+                ),
+              ),
             ),
-            IconButton(tooltip: 'حذف', icon: const Icon(Icons.delete_outline), onPressed: _delete),
+            IconButton(
+              tooltip: 'حذف',
+              icon: const Icon(Icons.delete_outline),
+              onPressed: _delete,
+            ),
           ],
         ],
       ),
@@ -107,47 +126,85 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> {
           ? null
           : FloatingActionButton.small(
               tooltip: 'إضافة جهاز منزلي',
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(
                   builder: (_) => DeviceFormScreen(
-                      networkId: client.networkId, kind: DeviceKind.home, clientId: client.id))),
+                    networkId: client.networkId,
+                    kind: DeviceKind.home,
+                    clientId: client.id,
+                  ),
+                ),
+              ),
               child: const Icon(Icons.add),
             ),
       body: _error != null
-          ? EmptyState(icon: Icons.error_outline, title: 'تعذر تحميل العميل', subtitle: friendlyError(_error!))
+          ? EmptyState(
+              icon: Icons.error_outline,
+              title: 'تعذر تحميل العميل',
+              subtitle: friendlyError(_error!),
+            )
           : client == null
-              ? const Loading()
-              : Centered(
-                  maxWidth: 900,
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
-                    children: [
-                      AppCard(
-                        child: Column(children: [
-                          _row(Icons.phone_outlined, 'الهاتف', client.phone, copy: true),
-                          if (client.altPhone.isNotEmpty) _row(Icons.phone_iphone, 'هاتف بديل', client.altPhone, copy: true),
-                          if (_area.isNotEmpty) _row(Icons.map_outlined, 'المنطقة', _area),
-                          if (client.address.isNotEmpty) _row(Icons.place_outlined, 'العنوان', client.address),
-                          _row(Icons.cable, 'نوع الربط', client.connectionType.label),
-                          if (client.notes.isNotEmpty) _row(Icons.notes, 'ملاحظات', client.notes),
-                        ]),
-                      ),
-                      const SizedBox(height: 12),
-                      _devices(client),
-                      const SizedBox(height: 12),
-                      _clientStock(client),
-                      const SizedBox(height: 12),
-                      AttachmentsSection(entityType: 'client', entityId: client.id!, networkId: client.networkId),
-                    ],
+          ? const Loading()
+          : Centered(
+              maxWidth: 900,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+                children: [
+                  AppCard(
+                    child: Column(
+                      children: [
+                        _row(
+                          Icons.phone_outlined,
+                          'الهاتف',
+                          client.phone,
+                          copy: true,
+                        ),
+                        if (client.altPhone.isNotEmpty)
+                          _row(
+                            Icons.phone_iphone,
+                            'هاتف بديل',
+                            client.altPhone,
+                            copy: true,
+                          ),
+                        if (_area.isNotEmpty)
+                          _row(Icons.map_outlined, 'المنطقة', _area),
+                        if (client.address.isNotEmpty)
+                          _row(Icons.place_outlined, 'العنوان', client.address),
+                        _row(
+                          Icons.cable,
+                          'نوع الربط',
+                          client.connectionType.label,
+                        ),
+                        if (client.notes.isNotEmpty)
+                          _row(Icons.notes, 'ملاحظات', client.notes),
+                      ],
+                    ),
                   ),
-                ),
+                  const SizedBox(height: 12),
+                  _devices(client),
+                  const SizedBox(height: 12),
+                  _clientStock(client),
+                  const SizedBox(height: 12),
+                  AttachmentsSection(
+                    entityType: 'client',
+                    entityId: client.id!,
+                    networkId: client.networkId,
+                  ),
+                ],
+              ),
+            ),
     );
   }
 
-  Widget _row(IconData icon, String label, String value, {bool copy = false}) => ListTile(
+  Widget _row(IconData icon, String label, String value, {bool copy = false}) =>
+      ListTile(
         contentPadding: EdgeInsets.zero,
         dense: true,
         leading: Icon(icon, size: 20, color: AppColors.muted),
-        title: Text(label, style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+        title: Text(
+          label,
+          style: const TextStyle(fontSize: 12, color: AppColors.muted),
+        ),
         subtitle: Text(value, style: const TextStyle(fontSize: 15)),
         trailing: copy && value.isNotEmpty
             ? IconButton(
@@ -156,78 +213,126 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> {
                 onPressed: () {
                   Clipboard.setData(ClipboardData(text: value));
                   showSnack(context, 'تم النسخ');
-                })
+                },
+              )
             : null,
       );
 
   Widget _devices(Client client) => AppCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            const Text('الأجهزة المنزلية', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Text(
+              'الأجهزة المنزلية',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+            ),
             const Spacer(),
             TextButton.icon(
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(
                   builder: (_) => DeviceFormScreen(
-                      networkId: client.networkId, kind: DeviceKind.home, clientId: client.id))),
+                    networkId: client.networkId,
+                    kind: DeviceKind.home,
+                    clientId: client.id,
+                  ),
+                ),
+              ),
               icon: const Icon(Icons.add),
               label: const Text('إضافة جهاز'),
             ),
-          ]),
-          FutureBuilder<List<DeviceRow>>(
-            future: DeviceService.instance.list(client.networkId,
-                DeviceFilter(kind: DeviceKind.home, clientId: client.id)),
-            builder: (context, snapshot) {
-              final rows = snapshot.data ?? const <DeviceRow>[];
-              if (rows.isEmpty) {
-                return const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 6),
-                  child: Text('لا توجد أجهزة منزلية لهذا العميل.', style: TextStyle(color: AppColors.muted)),
-                );
-              }
-              return Column(children: [
+          ],
+        ),
+        FutureBuilder<List<DeviceRow>>(
+          future: DeviceService.instance.list(
+            client.networkId,
+            DeviceFilter(kind: DeviceKind.home, clientId: client.id),
+          ),
+          builder: (context, snapshot) {
+            final rows = snapshot.data ?? const <DeviceRow>[];
+            if (rows.isEmpty) {
+              return const Padding(
+                padding: EdgeInsets.symmetric(vertical: 6),
+                child: Text(
+                  'لا توجد أجهزة منزلية لهذا العميل.',
+                  style: TextStyle(color: AppColors.muted),
+                ),
+              );
+            }
+            return Column(
+              children: [
                 for (final row in rows)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.router_outlined, color: AppColors.cyan),
+                    leading: const Icon(
+                      Icons.router_outlined,
+                      color: AppColors.cyan,
+                    ),
                     title: Text(DeviceService.displayName(row.device)),
-                    subtitle: Text([
-                      row.device.status.label,
-                      if (row.pointName.isNotEmpty) 'النقطة: ${row.pointName}',
-                      if (row.device.ipAddress.isNotEmpty) row.device.ipAddress,
-                    ].join(' • ')),
+                    subtitle: Text(
+                      [
+                        row.device.status.label,
+                        if (row.broadcastDeviceName.isNotEmpty)
+                          'جهاز البث: ${row.broadcastDeviceName}',
+                        if (row.pointName.isNotEmpty)
+                          'النقطة: ${row.pointName}',
+                        if (row.device.ipAddress.isNotEmpty)
+                          row.device.ipAddress,
+                      ].join(' • '),
+                    ),
                     trailing: const Icon(Icons.arrow_back_ios_new, size: 14),
-                    onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                        builder: (_) => DeviceDetailsScreen(deviceId: row.device.id!))),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            DeviceDetailsScreen(deviceId: row.device.id!),
+                      ),
+                    ),
                   ),
-              ]);
-            },
-          ),
-        ]),
-      );
+              ],
+            );
+          },
+        ),
+      ],
+    ),
+  );
 
   Widget _clientStock(Client client) => AppCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('مخزون مصروف لهذا العميل', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-          const SizedBox(height: 8),
-          FutureBuilder<List<PointStock>>(
-            future: InventoryService.instance.clientStock(client.id!),
-            builder: (context, snapshot) {
-              final items = snapshot.data ?? const <PointStock>[];
-              if (items.isEmpty) {
-                return const Text('لم يُصرف له مخزون حتى الآن.', style: TextStyle(color: AppColors.muted));
-              }
-              return Column(children: [
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'مخزون مصروف لهذا العميل',
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+        ),
+        const SizedBox(height: 8),
+        FutureBuilder<List<PointStock>>(
+          future: InventoryService.instance.clientStock(client.id!),
+          builder: (context, snapshot) {
+            final items = snapshot.data ?? const <PointStock>[];
+            if (items.isEmpty) {
+              return const Text(
+                'لم يُصرف له مخزون حتى الآن.',
+                style: TextStyle(color: AppColors.muted),
+              );
+            }
+            return Column(
+              children: [
                 for (final item in items)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.inventory_2_outlined),
                     title: Text(item.purchase.itemName),
                     subtitle: Text(item.purchase.category),
-                    trailing: Text('${formatQuantity(item.quantity)} ${item.purchase.unit}'),
+                    trailing: Text(
+                      '${formatQuantity(item.quantity)} ${item.purchase.unit}',
+                    ),
                   ),
-              ]);
-            },
-          ),
-        ]),
-      );
+              ],
+            );
+          },
+        ),
+      ],
+    ),
+  );
 }

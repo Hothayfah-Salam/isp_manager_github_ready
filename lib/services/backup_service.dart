@@ -19,7 +19,11 @@ class RestoreResult {
   final String safetyBackupPath;
   final bool legacy;
   final ImportReport? report;
-  const RestoreResult(this.safetyBackupPath, {this.legacy = false, this.report});
+  const RestoreResult(
+    this.safetyBackupPath, {
+    this.legacy = false,
+    this.report,
+  });
 }
 
 class BackupService {
@@ -43,8 +47,10 @@ class BackupService {
 
   /// Whole-file AES-256-GCM backup. Nothing in the file is readable without
   /// the password, including names, phones, credentials and photos.
-  Future<Uint8List> createBackup(String password,
-      {int iterations = defaultIterations}) async {
+  Future<Uint8List> createBackup(
+    String password, {
+    int iterations = defaultIterations,
+  }) async {
     validatePassword(password);
     final path = await MakariDb.instance.getDatabasePath();
     final db = await MakariDb.instance.database;
@@ -54,10 +60,16 @@ class BackupService {
       throw StateError('لم يتم العثور على قاعدة بيانات التطبيق.');
     }
     final bytes = await file.readAsBytes();
-    final envelope = await _vault.createBackupEnvelope(password, iterations: iterations);
+    final envelope = await _vault.createBackupEnvelope(
+      password,
+      iterations: iterations,
+    );
     final salt = _random(16);
-    final passwordKey =
-        await CredentialVault.derivePasswordKey(password, salt, iterations: iterations);
+    final passwordKey = await CredentialVault.derivePasswordKey(
+      password,
+      salt,
+      iterations: iterations,
+    );
     final backup = await BackupCodec.encryptWithKey(
       databaseBytes: bytes,
       passwordKey: passwordKey,
@@ -66,48 +78,73 @@ class BackupService {
       createdAt: DateTime.now().toUtc().toIso8601String(),
       iterations: iterations,
     );
-    await Audit.log(db,
-        networkId: 0,
-        action: 'backup',
-        entity: 'backup',
-        summary: 'إنشاء نسخة احتياطية مشفرة');
+    await Audit.log(
+      db,
+      networkId: 0,
+      action: 'backup',
+      entity: 'backup',
+      summary: 'إنشاء نسخة احتياطية مشفرة',
+    );
     return backup;
   }
 
   /// Decrypts and authenticates a v3 backup without touching live data.
-  Future<DecodedBackup> decrypt(List<int> bytes, String password,
-      {int? iterations}) async {
+  Future<DecodedBackup> decrypt(
+    List<int> bytes,
+    String password, {
+    int? iterations,
+  }) async {
     final info = BackupCodec.inspect(bytes);
     if (info.legacy) {
-      throw const FormatException('هذه نسخة قديمة. استخدم «استيراد نسخة قديمة».');
+      throw const FormatException(
+        'هذه نسخة قديمة. استخدم «استيراد نسخة قديمة».',
+      );
     }
     if (info.envelope == null || info.envelope!.isEmpty) {
-      throw const FormatException('النسخة الاحتياطية لا تحتوي على مفتاح التطبيق.');
+      throw const FormatException(
+        'النسخة الاحتياطية لا تحتوي على مفتاح التطبيق.',
+      );
     }
     final header = BackupCodec.header(bytes);
-    final rounds = iterations ?? (header['iterations'] as num?)?.toInt() ?? defaultIterations;
+    final rounds =
+        iterations ??
+        (header['iterations'] as num?)?.toInt() ??
+        defaultIterations;
     final salt = header['salt'];
     if (salt is! String) throw const FormatException('ترويسة النسخة تالفة.');
-    final dataKey = await CredentialVault.unwrapEnvelope(password, info.envelope!,
-        iterations: rounds);
+    final dataKey = await CredentialVault.unwrapEnvelope(
+      password,
+      info.envelope!,
+      iterations: rounds,
+    );
     final passwordKey = await CredentialVault.derivePasswordKey(
-        password, base64Decode(salt),
-        iterations: rounds);
+      password,
+      base64Decode(salt),
+      iterations: rounds,
+    );
     return BackupCodec.decryptWithKey(bytes, passwordKey, dataKey);
   }
 
   /// Checks SQLite integrity and that the file holds the current schema.
-  Future<void> validateDatabaseBytes(Uint8List bytes,
-      {required List<int> dataKey}) async {
+  Future<void> validateDatabaseBytes(
+    Uint8List bytes, {
+    required List<int> dataKey,
+  }) async {
     final path = await MakariDb.instance.getDatabasePath();
-    final file = File(p.join(
-        File(path).parent.path, 'validate_${DateTime.now().microsecondsSinceEpoch}.db'));
+    final file = File(
+      p.join(
+        File(path).parent.path,
+        'validate_${DateTime.now().microsecondsSinceEpoch}.db',
+      ),
+    );
     Database? validation;
     try {
       await file.writeAsBytes(bytes, flush: true);
       final passphrase = await CredentialVault.databasePassphraseFor(dataKey);
       validation = await MakariDb.openEncryptedReadOnly(file.path, passphrase);
-      await MakariDb.verifyCurrentSchema(validation);
+      // A backup with orphaned references must never reach the live database:
+      // this is the strict check, unlike the lenient daily-open path.
+      await MakariDb.verifyCurrentSchema(validation, checkForeignKeys: true);
     } on DatabaseException {
       throw const FormatException('تعذر فتح قاعدة البيانات داخل النسخة.');
     } finally {
@@ -118,7 +155,10 @@ class BackupService {
 
   Future<RestoreResult> restore(List<int> bytes, String password) async {
     final decoded = await decrypt(bytes, password);
-    await validateDatabaseBytes(decoded.databaseBytes, dataKey: decoded.dataKey);
+    await validateDatabaseBytes(
+      decoded.databaseBytes,
+      dataKey: decoded.dataKey,
+    );
     final safety = await _writeSafetyBackup(password);
     final path = await MakariDb.instance.getDatabasePath();
     final stamp = DateTime.now().millisecondsSinceEpoch;
@@ -134,11 +174,13 @@ class BackupService {
       await staged.rename(path);
       await _vault.adoptKey(decoded.dataKey);
       final db = await MakariDb.instance.database;
-      await Audit.log(db,
-          networkId: 0,
-          action: 'restore',
-          entity: 'backup',
-          summary: 'استعادة نسخة احتياطية بتاريخ ${decoded.createdAt}');
+      await Audit.log(
+        db,
+        networkId: 0,
+        action: 'restore',
+        entity: 'backup',
+        summary: 'استعادة نسخة احتياطية بتاريخ ${decoded.createdAt}',
+      );
       if (await rollback.exists()) await rollback.delete();
       AppEvents.notify();
       return RestoreResult(safety);
@@ -154,14 +196,18 @@ class BackupService {
   /// stay readable), then converts the data inside a single transaction.
   Future<RestoreResult> importLegacy(List<int> bytes, String password) async {
     final legacy = BackupCodec.decodeLegacy(bytes);
-    final keyBytes =
-        await CredentialVault.unwrapLegacyEnvelope(password, legacy.keyEnvelope);
+    final keyBytes = await CredentialVault.unwrapLegacyEnvelope(
+      password,
+      legacy.keyEnvelope,
+    );
     final safety = await _writeSafetyBackup(password);
     final previousKey = await _vault.currentKeyBytes();
     await _vault.adoptKey(keyBytes);
     try {
-      final report =
-          await LegacyImporter.instance.import(legacy.databaseBytes, SecretKey(keyBytes));
+      final report = await LegacyImporter.instance.import(
+        legacy.databaseBytes,
+        SecretKey(keyBytes),
+      );
       AppEvents.notify();
       return RestoreResult(safety, legacy: true, report: report);
     } catch (_) {
@@ -170,7 +216,11 @@ class BackupService {
     }
   }
 
-  Future<void> _rollback(String path, File rollback, List<int> previousKey) async {
+  Future<void> _rollback(
+    String path,
+    File rollback,
+    List<int> previousKey,
+  ) async {
     await MakariDb.instance.close();
     try {
       final live = File(path);
@@ -190,8 +240,10 @@ class BackupService {
     final dir = await getApplicationSupportDirectory();
     final backups = Directory(p.join(dir.path, 'backups'));
     await backups.create(recursive: true);
-    final stamp =
-        DateTime.now().toIso8601String().replaceAll(RegExp(r'[^0-9]'), '');
+    final stamp = DateTime.now().toIso8601String().replaceAll(
+      RegExp(r'[^0-9]'),
+      '',
+    );
     final path = p.join(backups.path, 'before_restore_$stamp.makari-backup');
     final bytes = await createBackup(password);
     await File(path).writeAsBytes(bytes, flush: true);

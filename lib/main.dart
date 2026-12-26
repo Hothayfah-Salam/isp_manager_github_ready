@@ -1,10 +1,14 @@
-import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;
-import 'package:flutter_localizations/flutter_localizations.dart' as flutter_l10n;
+import 'package:cupertino_ui/cupertino_ui.dart'
+    show GlobalCupertinoLocalizations;
+import 'package:flutter_localizations/flutter_localizations.dart'
+    as flutter_l10n;
 import 'package:material_ui/material_ui.dart';
 
 import 'core/db.dart';
+import 'screens/alerts/alerts_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/lock_screen.dart';
+import 'services/settings_service.dart';
 import 'services/notification_service.dart';
 import 'services/temp_files.dart';
 import 'utils/app_utils.dart';
@@ -26,15 +30,34 @@ class MakariApp extends StatefulWidget {
 }
 
 class _MakariAppState extends State<MakariApp> {
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+
   @override
   void initState() {
     super.initState();
     NotificationService.instance.init();
+    NotificationService.instance.setTapHandler((_) async {
+      final navigator = _navigatorKey.currentState;
+      if (navigator == null) return;
+      final networkId = await SettingsService.instance.activeNetwork();
+      if (networkId != null && navigator.mounted) {
+        await navigator.push(
+          MaterialPageRoute(builder: (_) => AlertsScreen(networkId: networkId)),
+        );
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    NotificationService.instance.setTapHandler(null);
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: _navigatorKey,
       title: 'مكاري سوفت لإدارة الشبكات',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),

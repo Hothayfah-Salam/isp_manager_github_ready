@@ -21,8 +21,22 @@ class MakariDb {
   static const _migrationSuffix = '.makari-plaintext-migration-backup';
   static const _stagedSuffix = '.makari-sqlcipher-staged';
   static const _sqliteHeader = [
-    0x53, 0x51, 0x4c, 0x69, 0x74, 0x65, 0x20, 0x66,
-    0x6f, 0x72, 0x6d, 0x61, 0x74, 0x20, 0x33, 0x00,
+    0x53,
+    0x51,
+    0x4c,
+    0x69,
+    0x74,
+    0x65,
+    0x20,
+    0x66,
+    0x6f,
+    0x72,
+    0x6d,
+    0x61,
+    0x74,
+    0x20,
+    0x33,
+    0x00,
   ];
 
   /// SQLCipher uses sqlite3.dart's native build hook on Android and desktop.
@@ -65,43 +79,54 @@ class MakariDb {
         !await _hasSqliteHeader(existingFile) &&
         !await CredentialVault.instance.hasStoredKey()) {
       throw StateError(
-          'مفتاح قاعدة البيانات غير موجود في التخزين الآمن. لم تُمس القاعدة؛ استعد نسخة احتياطية مشفرة.');
+        'مفتاح قاعدة البيانات غير موجود في التخزين الآمن. لم تُمس القاعدة؛ استعد نسخة احتياطية مشفرة.',
+      );
     }
     final passphrase = await CredentialVault.instance.sqlCipherPassphrase();
     await _migratePlaintextDatabase(path, passphrase);
-    final db = await _openEncrypted(path, passphrase,
-        version: schemaVersion,
-        onCreate: (db, version) async => _create(db),
-        onUpgrade: (db, from, to) async => _upgrade(db, from, to));
+    final db = await _openEncrypted(
+      path,
+      passphrase,
+      version: schemaVersion,
+      onCreate: (db, version) async => _create(db),
+      onUpgrade: (db, from, to) async => _upgrade(db, from, to),
+    );
     _db = db;
     return db;
   }
 
   /// Opens an encrypted database read-only, used to authenticate backup data.
   static Future<Database> openEncryptedReadOnly(
-      String path, String passphrase) async {
+    String path,
+    String passphrase,
+  ) async {
     initPlatform();
     return _openEncrypted(path, passphrase, readOnly: true);
   }
 
-  static Future<Database> _openEncrypted(String path, String passphrase,
-      {bool readOnly = false,
-      int? version,
-      OnDatabaseCreateFn? onCreate,
-      OnDatabaseVersionChangeFn? onUpgrade}) {
-    return databaseFactory.openDatabase(path,
-        options: OpenDatabaseOptions(
-          readOnly: readOnly,
-          version: version,
-          onConfigure: (db) async {
-            // This must be the first statement executed on each connection.
-            await db.execute(_keyPragma(passphrase));
-            await _assertSqlCipher(db);
-            await db.execute('PRAGMA foreign_keys = ON');
-          },
-          onCreate: onCreate,
-          onUpgrade: onUpgrade,
-        ));
+  static Future<Database> _openEncrypted(
+    String path,
+    String passphrase, {
+    bool readOnly = false,
+    int? version,
+    OnDatabaseCreateFn? onCreate,
+    OnDatabaseVersionChangeFn? onUpgrade,
+  }) {
+    return databaseFactory.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        readOnly: readOnly,
+        version: version,
+        onConfigure: (db) async {
+          // This must be the first statement executed on each connection.
+          await db.execute(_keyPragma(passphrase));
+          await _assertSqlCipher(db);
+          await db.execute('PRAGMA foreign_keys = ON');
+        },
+        onCreate: onCreate,
+        onUpgrade: onUpgrade,
+      ),
+    );
   }
 
   static String _keyPragma(String passphrase) =>
@@ -109,10 +134,13 @@ class MakariDb {
 
   static Future<void> _assertSqlCipher(Database db) async {
     final rows = await db.rawQuery('PRAGMA cipher_version');
-    final version = rows.isEmpty ? '' : rows.first.values.first?.toString().trim() ?? '';
+    final version = rows.isEmpty
+        ? ''
+        : rows.first.values.first?.toString().trim() ?? '';
     if (version.isEmpty) {
       throw StateError(
-          'محرك SQLite المحمّل لا يوفّر SQLCipher؛ أوقف التطبيق لحماية البيانات.');
+        'محرك SQLite المحمّل لا يوفّر SQLCipher؛ أوقف التطبيق لحماية البيانات.',
+      );
     }
   }
 
@@ -121,19 +149,24 @@ class MakariDb {
   /// indexes and sync triggers), so
   /// existing rows, the stock ledger and encrypted columns stay untouched.
   static Future<void> _upgrade(Database db, int from, int to) async {
-    if ((from != 1 && from != 2 && from != 3) || to != schemaVersion) {
+    if ((from != 1 && from != 2 && from != 3 && from != 4) ||
+        to != schemaVersion) {
       throw StateError(
-          'إصدار قاعدة البيانات $from غير معروف لهذا الإصدار من التطبيق.');
+        'إصدار قاعدة البيانات $from غير معروف لهذا الإصدار من التطبيق.',
+      );
     }
-    Future<void> addColumns(Map<String, List<(String, String)>> additions) async {
+    Future<void> addColumns(
+      Map<String, List<(String, String)>> additions,
+    ) async {
       for (final entry in additions.entries) {
-        final existing = (await db.rawQuery('PRAGMA table_info(${entry.key})'))
-            .map((r) => r['name'].toString())
-            .toSet();
+        final existing = (await db.rawQuery(
+          'PRAGMA table_info(${entry.key})',
+        )).map((r) => r['name'].toString()).toSet();
         for (final (column, definition) in entry.value) {
           if (!existing.contains(column)) {
             await db.execute(
-                'ALTER TABLE ${entry.key} ADD COLUMN $column $definition');
+              'ALTER TABLE ${entry.key} ADD COLUMN $column $definition',
+            );
           }
         }
       }
@@ -145,9 +178,11 @@ class MakariDb {
     }
     if (from <= 2) await addColumns(schemaV3AddedColumns);
     await addColumns(schemaV4AddedColumns);
+    if (from <= 4) await addColumns(schemaV5AddedColumns);
     await db.execute(
-        "CREATE UNIQUE INDEX IF NOT EXISTS idx_areas_code "
-        "ON areas(networkId, code) WHERE code <> '' AND deletedAt IS NULL");
+      "CREATE UNIQUE INDEX IF NOT EXISTS idx_areas_code "
+      "ON areas(networkId, code) WHERE code <> '' AND deletedAt IS NULL",
+    );
     if (from != 1) {
       // v2 -> v3/v4 needs nothing else: only the added columns above.
       for (final table in syncedTables.keys) {
@@ -156,17 +191,20 @@ class MakariDb {
         }
       }
       await db.execute(syncTriggersSql());
-      await db.insert('meta',
-          {'key': 'schema_version', 'value': '$schemaVersion'},
-          conflictAlgorithm: ConflictAlgorithm.replace);
+      await db.insert('meta', {
+        'key': 'schema_version',
+        'value': '$schemaVersion',
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
       return;
     }
     await db.execute(
-        "CREATE UNIQUE INDEX IF NOT EXISTS idx_networks_code "
-        "ON networks(code) WHERE code <> '' AND deletedAt IS NULL");
+      "CREATE UNIQUE INDEX IF NOT EXISTS idx_networks_code "
+      "ON networks(code) WHERE code <> '' AND deletedAt IS NULL",
+    );
     await db.execute(
-        "CREATE UNIQUE INDEX IF NOT EXISTS idx_points_number "
-        "ON points(networkId, pointNumber) WHERE pointNumber <> '' AND deletedAt IS NULL");
+      "CREATE UNIQUE INDEX IF NOT EXISTS idx_points_number "
+      "ON points(networkId, pointNumber) WHERE pointNumber <> '' AND deletedAt IS NULL",
+    );
     // Backfill a short code for every existing network (same scheme as the
     // reference build) so point numbers can be generated immediately.
     final rows = await db.query('networks', columns: ['id', 'name', 'code']);
@@ -190,8 +228,12 @@ class MakariDb {
         attempt++;
       }
       used.add(code);
-      await db.update('networks', {'code': code},
-          where: 'id = ?', whereArgs: [id]);
+      await db.update(
+        'networks',
+        {'code': code},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
     }
     // Recreate sync triggers so the new columns are replicated as well.
     for (final table in syncedTables.keys) {
@@ -200,30 +242,50 @@ class MakariDb {
       }
     }
     await db.execute(syncTriggersSql());
-    await db.insert('meta',
-        {'key': 'schema_version', 'value': '$schemaVersion'},
-        conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.insert('meta', {
+      'key': 'schema_version',
+      'value': '$schemaVersion',
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   /// Checks integrity, application tables and schema version on an open DB.
-  static Future<void> verifyCurrentSchema(Database db) async {
+  /// When [checkForeignKeys] is true (backup validation and restore), orphaned
+  /// references additionally reject the database; the daily open path passes
+  /// false so a legacy row with a dangling reference can never lock the owner
+  /// out of their own database.
+  static Future<void> verifyCurrentSchema(
+    Database db, {
+    bool checkForeignKeys = false,
+  }) async {
     final integrity = await db.rawQuery('PRAGMA integrity_check');
     if (integrity.isEmpty ||
         integrity.first.values.first.toString().toLowerCase() != 'ok') {
       throw const FormatException('قاعدة البيانات تالفة (فشل فحص السلامة).');
     }
-    final tables = (await db
-            .rawQuery("SELECT name FROM sqlite_master WHERE type='table'"))
-        .map((row) => row['name'].toString())
-        .toSet();
+    final tables = (await db.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type='table'",
+    )).map((row) => row['name'].toString()).toSet();
     if (!isApplicationSchema(tables)) {
-      throw const FormatException('قاعدة البيانات لا تحتوي جداول التطبيق المطلوبة.');
+      throw const FormatException(
+        'قاعدة البيانات لا تحتوي جداول التطبيق المطلوبة.',
+      );
     }
-    final version = (await db.rawQuery('PRAGMA user_version'))
-        .first.values.first as int;
+    final version =
+        (await db.rawQuery('PRAGMA user_version')).first.values.first as int;
     if (version != schemaVersion) {
       throw FormatException(
-          'إصدار قاعدة البيانات ($version) لا يدعمه هذا التطبيق ($schemaVersion).');
+        'إصدار قاعدة البيانات ($version) لا يدعمه هذا التطبيق ($schemaVersion).',
+      );
+    }
+    if (checkForeignKeys) {
+      final fkViolations = await db.rawQuery('PRAGMA foreign_key_check');
+      if (fkViolations.isNotEmpty) {
+        final first = fkViolations.first;
+        throw FormatException(
+          'توجد مراجع خارجية غير سليمة في جدول ${first['table']} (صف ${first['rowid']}). '
+          'رفضت الاستعادة لحماية البيانات.',
+        );
+      }
     }
   }
 
@@ -231,19 +293,19 @@ class MakariDb {
   /// database is upgraded in place (additive only) before encryption, so the
   /// exported file already has the current schema.
   static Future<void> _verifyOrUpgradePlaintext(Database db) async {
-    final tables = (await db
-            .rawQuery("SELECT name FROM sqlite_master WHERE type='table'"))
-        .map((row) => row['name'].toString())
-        .toSet();
-    final version = (await db.rawQuery('PRAGMA user_version'))
-        .first.values.first as int;
+    final tables = (await db.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type='table'",
+    )).map((row) => row['name'].toString()).toSet();
+    final version =
+        (await db.rawQuery('PRAGMA user_version')).first.values.first as int;
     if (version == schemaVersion) {
       await verifyCurrentSchema(db);
       return;
     }
     if ((version == 1 && isSchemaV1(tables)) ||
         (version == 2 && isApplicationSchema(tables)) ||
-        (version == 3 && isApplicationSchema(tables))) {
+        (version == 3 && isApplicationSchema(tables)) ||
+        (version == 4 && isApplicationSchema(tables))) {
       await _upgrade(db, version, schemaVersion);
       await db.execute('PRAGMA user_version = $schemaVersion');
       await verifyCurrentSchema(db);
@@ -252,8 +314,7 @@ class MakariDb {
     await verifyCurrentSchema(db);
   }
 
-  Future<void> _migratePlaintextDatabase(
-      String path, String passphrase) async {
+  Future<void> _migratePlaintextDatabase(String path, String passphrase) async {
     final sourceFile = File(path);
     final rollbackFile = File('$path$_migrationSuffix');
     final stagedFile = File('$path$_stagedSuffix');
@@ -264,7 +325,8 @@ class MakariDb {
         await rollbackFile.rename(path);
       } else if (await _hasSqliteHeader(sourceFile)) {
         throw StateError(
-            'عُثر على ملف ترحيل احتياطي غير مكتمل؛ لم تُحذف أي نسخة.');
+          'عُثر على ملف ترحيل احتياطي غير مكتمل؛ لم تُحذف أي نسخة.',
+        );
       } else {
         Database? recovered;
         try {
@@ -276,7 +338,8 @@ class MakariDb {
         } catch (_) {
           if (recovered != null) await recovered.close();
           throw StateError(
-              'تعذر التحقق من قاعدة SQLCipher بعد انقطاع سابق. بقيت نسخة الترحيل الاحتياطية محفوظة.');
+            'تعذر التحقق من قاعدة SQLCipher بعد انقطاع سابق. بقيت نسخة الترحيل الاحتياطية محفوظة.',
+          );
         }
       }
     }
@@ -291,8 +354,10 @@ class MakariDb {
     try {
       // SQLCipher can read legacy plaintext SQLite without a key. No data is
       // modified until a fully exported and validated encrypted file exists.
-      plaintext = await databaseFactory.openDatabase(path,
-          options: OpenDatabaseOptions());
+      plaintext = await databaseFactory.openDatabase(
+        path,
+        options: OpenDatabaseOptions(),
+      );
       await _verifyOrUpgradePlaintext(plaintext);
       await plaintext.rawQuery('PRAGMA wal_checkpoint(FULL)');
       await plaintext.rawQuery('PRAGMA journal_mode = DELETE');
@@ -302,21 +367,26 @@ class MakariDb {
       final escapedPath = stagedFile.path.replaceAll("'", "''");
       final escapedKey = passphrase.replaceAll("'", "''");
       await plaintext.execute(
-          "ATTACH DATABASE '$escapedPath' AS encrypted KEY '$escapedKey'");
+        "ATTACH DATABASE '$escapedPath' AS encrypted KEY '$escapedKey'",
+      );
       try {
         await plaintext.rawQuery("SELECT sqlcipher_export('encrypted')");
         await plaintext.execute(
-            'PRAGMA encrypted.user_version = $schemaVersion');
+          'PRAGMA encrypted.user_version = $schemaVersion',
+        );
       } finally {
         await plaintext.execute('DETACH DATABASE encrypted');
       }
       await plaintext.close();
       plaintext = null;
 
-      Database? check = await _openEncrypted(stagedFile.path, passphrase,
-          readOnly: true);
+      Database? check = await _openEncrypted(
+        stagedFile.path,
+        passphrase,
+        readOnly: true,
+      );
       try {
-        await verifyCurrentSchema(check);
+        await verifyCurrentSchema(check, checkForeignKeys: true);
       } finally {
         await check.close();
         check = null;
@@ -327,10 +397,13 @@ class MakariDb {
       await sourceFile.rename(rollbackFile.path);
       try {
         await stagedFile.rename(path);
-        Database? committed = await _openEncrypted(path, passphrase,
-            readOnly: true);
+        Database? committed = await _openEncrypted(
+          path,
+          passphrase,
+          readOnly: true,
+        );
         try {
-          await verifyCurrentSchema(committed);
+          await verifyCurrentSchema(committed, checkForeignKeys: true);
         } finally {
           await committed.close();
           committed = null;
@@ -373,10 +446,13 @@ class MakariDb {
     await db.execute('PRAGMA journal_mode = WAL');
     await db.execute(createSchemaSql);
     await db.execute(syncTriggersSql());
-    await db.insert('meta', {'key': 'schema_version', 'value': '$schemaVersion'});
+    await db.insert('meta', {
+      'key': 'schema_version',
+      'value': '$schemaVersion',
+    });
     await db.insert('meta', {
       'key': 'created_at',
-      'value': DateTime.now().toUtc().toIso8601String()
+      'value': DateTime.now().toUtc().toIso8601String(),
     });
   }
 
@@ -389,15 +465,15 @@ class MakariDb {
       await verifyCurrentSchema(db);
       return;
     } on FormatException {
-      final tables = (await db
-              .rawQuery("SELECT name FROM sqlite_master WHERE type='table'"))
-          .map((row) => row['name'].toString())
-          .toSet();
-      final version = (await db.rawQuery('PRAGMA user_version'))
-          .first.values.first as int;
+      final tables = (await db.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type='table'",
+      )).map((row) => row['name'].toString()).toSet();
+      final version =
+          (await db.rawQuery('PRAGMA user_version')).first.values.first as int;
       if ((version == 1 && isSchemaV1(tables)) ||
           (version == 2 && isApplicationSchema(tables)) ||
-          (version == 3 && isApplicationSchema(tables))) {
+          (version == 3 && isApplicationSchema(tables)) ||
+          (version == 4 && isApplicationSchema(tables))) {
         return;
       }
       rethrow;
@@ -428,7 +504,8 @@ class MakariDb {
         await txn.delete(table);
       }
       await txn.execute(
-          "DELETE FROM sqlite_sequence WHERE name NOT IN ('meta')");
+        "DELETE FROM sqlite_sequence WHERE name NOT IN ('meta')",
+      );
     });
   }
 

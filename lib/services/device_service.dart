@@ -13,12 +13,18 @@ class DeviceRow {
   final String clientName;
   final String clientPhone;
   final String pointName;
+  final String broadcastDeviceName;
+  final String broadcastDeviceIp;
+  final String areaName;
   const DeviceRow(
     this.device,
     this.clientName,
     this.clientPhone,
     this.pointName,
-  );
+    this.broadcastDeviceName, [
+    this.broadcastDeviceIp = '',
+    this.areaName = '',
+  ]);
 }
 
 class DeviceFilter {
@@ -91,16 +97,31 @@ class DeviceService {
         'OR d.macAddress LIKE ? OR d.vlanId LIKE ? OR c.fullName LIKE ? '
         'OR c.phone LIKE ? OR p.name LIKE ? OR d.location LIKE ? '
         'OR d.manufacturer LIKE ? OR d.deviceType LIKE ? '
-        'OR d.clientName LIKE ? OR d.clientPhone LIKE ?)',
+        'OR d.clientName LIKE ? OR d.clientPhone LIKE ? '
+        'OR b.name LIKE ? OR b.model LIKE ? OR b.ipAddress LIKE ? '
+        'OR b.macAddress LIKE ? OR b.manufacturer LIKE ? OR b.deviceType LIKE ? '
+        'OR a.name LIKE ? OR pa.name LIKE ?)',
       );
-      args.addAll(List.filled(13, '%$q%'));
+      // 13 device/client/point fields + 6 broadcast-device fields + 2 area
+      // fields above: one placeholder each.
+      args.addAll(List.filled(21, '%$q%'));
     }
     final rows = await db.rawQuery('''
       SELECT d.*, c.fullName AS clientName, c.phone AS clientPhone,
-             p.name AS pointName
+             p.name AS pointName,
+             COALESCE(b.name, b.model, b.ipAddress, '') AS broadcastDeviceName,
+             COALESCE(b.ipAddress, '') AS broadcastDeviceIp,
+             CASE
+               WHEN ca.id IS NULL THEN ''
+               WHEN pa.id IS NULL THEN ca.name
+               ELSE pa.name || ' / ' || ca.name
+             END AS areaName
       FROM devices d
       LEFT JOIN clients c ON c.id = d.clientId
       LEFT JOIN points p ON p.id = d.pointId
+      LEFT JOIN devices b ON b.id = d.broadcastDeviceId AND b.deletedAt IS NULL
+      LEFT JOIN areas ca ON ca.id = c.areaId AND ca.deletedAt IS NULL
+      LEFT JOIN areas pa ON pa.id = ca.parentId AND pa.deletedAt IS NULL
       WHERE ${where.join(' AND ')}
       ORDER BY d.kind DESC, d.name COLLATE NOCASE, d.ipAddress
     ''', args);
@@ -111,6 +132,9 @@ class DeviceService {
             (r['clientName'] ?? '').toString(),
             (r['clientPhone'] ?? '').toString(),
             (r['pointName'] ?? '').toString(),
+            (r['broadcastDeviceName'] ?? '').toString(),
+            (r['broadcastDeviceIp'] ?? '').toString(),
+            (r['areaName'] ?? '').toString(),
           ),
         )
         .toList();
@@ -322,6 +346,19 @@ class DeviceService {
     if (id == null) return;
     final db = await _db;
     await db.transaction((txn) async {
+      final linked =
+          Sqflite.firstIntValue(
+            await txn.rawQuery(
+              'SELECT COUNT(*) FROM devices WHERE broadcastDeviceId = ? AND deletedAt IS NULL',
+              [id],
+            ),
+          ) ??
+          0;
+      if (linked > 0) {
+        throw StateError(
+          'جهاز البث مرتبط بـ $linked جهاز منزلي. فكّ ارتباطها أو احذفها أولًا.',
+        );
+      }
       await txn.update(
         'switch_ports',
         {'deviceId': null, 'updatedAt': nowIso()},

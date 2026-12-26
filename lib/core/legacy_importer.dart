@@ -42,23 +42,32 @@ class LegacyImporter {
   static final instance = LegacyImporter._();
 
   Future<ImportReport> import(Uint8List legacyBytes, SecretKey dataKey) async {
-    final temp = File('${Directory.systemTemp.path}/'
-        'makari_legacy_${DateTime.now().microsecondsSinceEpoch}.db');
+    final temp = File(
+      '${Directory.systemTemp.path}/'
+      'makari_legacy_${DateTime.now().microsecondsSinceEpoch}.db',
+    );
     await temp.writeAsBytes(legacyBytes, flush: true);
     Database? legacy;
     try {
-      legacy = await databaseFactory.openDatabase(temp.path,
-          options: OpenDatabaseOptions(readOnly: true));
-      final version = (await legacy.rawQuery('PRAGMA user_version')).first.values.first as int;
+      legacy = await databaseFactory.openDatabase(
+        temp.path,
+        options: OpenDatabaseOptions(readOnly: true),
+      );
+      final version =
+          (await legacy.rawQuery('PRAGMA user_version')).first.values.first
+              as int;
       if (version < 9) {
-        throw StateError('إصدار النسخة القديمة ($version) أقدم من الإصدارات المدعومة للاستيراد.');
+        throw StateError(
+          'إصدار النسخة القديمة ($version) أقدم من الإصدارات المدعومة للاستيراد.',
+        );
       }
       final tables = (await legacy.rawQuery(
-              "SELECT name FROM sqlite_master WHERE type='table'"))
-          .map((r) => r['name'].toString())
-          .toSet();
+        "SELECT name FROM sqlite_master WHERE type='table'",
+      )).map((r) => r['name'].toString()).toSet();
       if (!tables.containsAll(['networks', 'devices', 'purchases'])) {
-        throw const FormatException('قاعدة البيانات القديمة لا تحتوي جداول التطبيق المتوقعة.');
+        throw const FormatException(
+          'قاعدة البيانات القديمة لا تحتوي جداول التطبيق المتوقعة.',
+        );
       }
       return await _convert(legacy, tables, dataKey);
     } finally {
@@ -70,7 +79,11 @@ class LegacyImporter {
   Future<String> _dec(SecretKey key, Object? value) =>
       CredentialVault.decryptLegacyValue(key, (value ?? '').toString());
 
-  Future<ImportReport> _convert(Database legacy, Set<String> tables, SecretKey key) async {
+  Future<ImportReport> _convert(
+    Database legacy,
+    Set<String> tables,
+    SecretKey key,
+  ) async {
     final networks = await legacy.query('networks', orderBy: 'id');
     final areas = tables.contains('distribution_areas')
         ? await legacy.query('distribution_areas', orderBy: 'id')
@@ -101,14 +114,31 @@ class LegacyImporter {
 
     final warnings = <String>[];
     final db = await MakariDb.instance.database;
-    var areaCount = 0, pointCount = 0, clientCount = 0, deviceCount = 0,
-        purchaseCount = 0, assetCount = 0, networkCount = 0;
+    var areaCount = 0,
+        pointCount = 0,
+        clientCount = 0,
+        deviceCount = 0,
+        purchaseCount = 0,
+        assetCount = 0,
+        networkCount = 0;
 
     await db.transaction((txn) async {
       for (final table in [
-        'attachments', 'ready_devices', 'switch_broadcast_links', 'switch_ports', 'point_assets', 'stock_movements', 'purchases',
-        'devices', 'clients', 'points', 'areas', 'alerts_state', 'networks',
-        'sync_changes', 'audit_log',
+        'attachments',
+        'ready_devices',
+        'switch_broadcast_links',
+        'switch_ports',
+        'point_assets',
+        'stock_movements',
+        'purchases',
+        'devices',
+        'clients',
+        'points',
+        'areas',
+        'alerts_state',
+        'networks',
+        'sync_changes',
+        'audit_log',
       ]) {
         await txn.delete(table);
       }
@@ -135,43 +165,49 @@ class LegacyImporter {
               ? 'MKR'
               : 'N${String.fromCharCode(65 + (oldId % 26))}${oldId % 26}';
         }
-        if (!RegExp(r'^[A-Z]{3,4}$').hasMatch(code) || usedCodes.contains(code)) {
+        if (!RegExp(r'^[A-Z]{3,4}$').hasMatch(code) ||
+            usedCodes.contains(code)) {
           code = 'X$oldId${String.fromCharCode(65 + (oldId % 26))}';
         }
         usedCodes.add(code);
-        final id = await txn.insert('networks', Network(
-          uuid: newUuid(),
-          name: candidate,
-          code: code,
-          colorHex: (row['colorHex'] ?? '#0d9488').toString(),
-          isActive: row['isActive'] == null ? true : asBool(row['isActive']),
-          owner: owner,
-          area: (row['area'] ?? '').toString(),
-          createdAt: (row['createdAt'] ?? '').toString().isEmpty
-              ? nowIso()
-              : row['createdAt'].toString(),
-        ).toMap());
+        final id = await txn.insert(
+          'networks',
+          Network(
+            uuid: newUuid(),
+            name: candidate,
+            code: code,
+            colorHex: (row['colorHex'] ?? '#0d9488').toString(),
+            isActive: row['isActive'] == null ? true : asBool(row['isActive']),
+            owner: owner,
+            area: (row['area'] ?? '').toString(),
+            createdAt: (row['createdAt'] ?? '').toString().isEmpty
+                ? nowIso()
+                : row['createdAt'].toString(),
+          ).toMap(),
+        );
         networkMap[oldId] = id;
       }
       networkCount = networkMap.length;
       if (networkMap.isEmpty) {
-        networkMap[1] = await txn.insert('networks', Network(
-              uuid: newUuid(),
-              name: 'شبكتي',
-              createdAt: nowIso(),
-            ).toMap());
+        networkMap[1] = await txn.insert(
+          'networks',
+          Network(uuid: newUuid(), name: 'شبكتي', createdAt: nowIso()).toMap(),
+        );
       }
       int net(int? old) => networkMap[old] ?? networkMap.values.first;
 
       final areaMap = <int, int>{};
       for (final row in areas) {
-        final id = await txn.insert('areas', Area(
-          uuid: newUuid(),
-          networkId: net(asInt(row['networkId'])),
-          name: (row['name'] ?? '').toString(),
-          parentId: asIntOr(row['parentId'], 0),
-          areaType: AreaType.parse(row['areaType']?.toString()),
-        ).toMap());
+        final id = await txn.insert(
+          'areas',
+          Area(
+            uuid: newUuid(),
+            networkId: net(asInt(row['networkId'])),
+            name: (row['name'] ?? '').toString(),
+            parentId: asIntOr(row['parentId'], 0),
+            areaType: AreaType.parse(row['areaType']?.toString()),
+          ).toMap(),
+        );
         areaMap[asIntOr(row['id'], 0)] = id;
         areaCount++;
       }
@@ -180,8 +216,12 @@ class LegacyImporter {
       for (final row in newAreas) {
         final oldParent = asIntOr(row['parentId'], 0);
         if (oldParent != 0) {
-          await txn.update('areas', {'parentId': areaMap[oldParent] ?? 0},
-              where: 'id = ?', whereArgs: [row['id']]);
+          await txn.update(
+            'areas',
+            {'parentId': areaMap[oldParent] ?? 0},
+            where: 'id = ?',
+            whereArgs: [row['id']],
+          );
         }
       }
 
@@ -193,33 +233,38 @@ class LegacyImporter {
         if (name.isEmpty) name = 'نقطة ${row['id']}';
         var candidate = name;
         var suffix = 2;
-        while (usedPointNames.contains('$networkId:${candidate.toLowerCase()}')) {
+        while (usedPointNames.contains(
+          '$networkId:${candidate.toLowerCase()}',
+        )) {
           candidate = '$name ($suffix)';
           suffix++;
         }
         usedPointNames.add('$networkId:${candidate.toLowerCase()}');
-        final id = await txn.insert('points', Point(
-          uuid: newUuid(),
-          networkId: networkId,
-          areaId: areaMap[asInt(row['areaId'])],
-          pointNumber: (row['pointNumber'] ?? '').toString(),
-          name: candidate,
-          placeType: PlaceType.parse(row['placeType']?.toString()),
-          location: (row['location'] ?? '').toString(),
-          status: PointStatus.parse(row['status']?.toString()),
-          ownerName: (row['ownerName'] ?? '').toString(),
-          ownerPhone: (row['ownerPhone'] ?? '').toString(),
-          powerSourceType: (row['powerSourceType'] ?? '').toString(),
-          powerSourceNote: (row['powerSourceNote'] ?? '').toString(),
-          netSourceType: (row['netSourceType'] ?? '').toString(),
-          netSourceNote: (row['netSourceNote'] ?? '').toString(),
-          netSourcePointId: pointMap[asInt(row['netSourcePointId'])],
-          powerSourceAreaId: areaMap[asInt(row['powerSourceAreaId'])],
-          netSourceAreaId: areaMap[asInt(row['netSourceAreaId'])],
-          latitude: (row['latitude'] ?? '').toString(),
-          longitude: (row['longitude'] ?? '').toString(),
-          notes: (row['notes'] ?? '').toString(),
-        ).toMap());
+        final id = await txn.insert(
+          'points',
+          Point(
+            uuid: newUuid(),
+            networkId: networkId,
+            areaId: areaMap[asInt(row['areaId'])],
+            pointNumber: (row['pointNumber'] ?? '').toString(),
+            name: candidate,
+            placeType: PlaceType.parse(row['placeType']?.toString()),
+            location: (row['location'] ?? '').toString(),
+            status: PointStatus.parse(row['status']?.toString()),
+            ownerName: (row['ownerName'] ?? '').toString(),
+            ownerPhone: (row['ownerPhone'] ?? '').toString(),
+            powerSourceType: (row['powerSourceType'] ?? '').toString(),
+            powerSourceNote: (row['powerSourceNote'] ?? '').toString(),
+            netSourceType: (row['netSourceType'] ?? '').toString(),
+            netSourceNote: (row['netSourceNote'] ?? '').toString(),
+            netSourcePointId: pointMap[asInt(row['netSourcePointId'])],
+            powerSourceAreaId: areaMap[asInt(row['powerSourceAreaId'])],
+            netSourceAreaId: areaMap[asInt(row['netSourceAreaId'])],
+            latitude: (row['latitude'] ?? '').toString(),
+            longitude: (row['longitude'] ?? '').toString(),
+            notes: (row['notes'] ?? '').toString(),
+          ).toMap(),
+        );
         pointMap[asIntOr(row['id'], 0)] = id;
         pointCount++;
       }
@@ -236,12 +281,28 @@ class LegacyImporter {
         if (oldSourcePoint != null && oldSourcePoint != asIntOr(row['id'], 0)) {
           final targetId = pointMap[oldSourcePoint];
           if (targetId != null && targetId != newId) {
-            final target = await txn.query('points',
-                columns: ['id'],
-                where: 'id = ? AND networkId = ? AND deletedAt IS NULL',
-                whereArgs: [targetId, networkId],
-                limit: 1);
+            final target = await txn.query(
+              'points',
+              columns: ['id'],
+              where: 'id = ? AND networkId = ? AND deletedAt IS NULL',
+              whereArgs: [targetId, networkId],
+              limit: 1,
+            );
             if (target.isNotEmpty) updates['netSourcePointId'] = targetId;
+          }
+        }
+        final oldPowerPoint = asInt(row['powerSourcePointId']);
+        if (oldPowerPoint != null && oldPowerPoint != asIntOr(row['id'], 0)) {
+          final targetId = pointMap[oldPowerPoint];
+          if (targetId != null && targetId != newId) {
+            final target = await txn.query(
+              'points',
+              columns: ['id'],
+              where: 'id = ? AND networkId = ? AND deletedAt IS NULL',
+              whereArgs: [targetId, networkId],
+              limit: 1,
+            );
+            if (target.isNotEmpty) updates['powerSourcePointId'] = targetId;
           }
         }
         for (final column in const ['powerSourceAreaId', 'netSourceAreaId']) {
@@ -249,74 +310,105 @@ class LegacyImporter {
           if (oldAreaId == null) continue;
           final targetId = areaMap[oldAreaId];
           if (targetId == null) continue;
-          final target = await txn.query('areas',
-              columns: ['id'],
-              where: 'id = ? AND networkId = ? AND deletedAt IS NULL',
-              whereArgs: [targetId, networkId],
-              limit: 1);
+          final target = await txn.query(
+            'areas',
+            columns: ['id'],
+            where: 'id = ? AND networkId = ? AND deletedAt IS NULL',
+            whereArgs: [targetId, networkId],
+            limit: 1,
+          );
           if (target.isNotEmpty) updates[column] = targetId;
         }
         if (updates.isNotEmpty) {
-          await txn.update('points', updates, where: 'id = ?', whereArgs: [newId]);
+          await txn.update(
+            'points',
+            updates,
+            where: 'id = ?',
+            whereArgs: [newId],
+          );
         }
       }
 
       final purchaseMap = <int, int>{};
       for (final row in purchases) {
         final networkId = net(asInt(row['networkId']));
-        final quantity = double.tryParse((row['quantity'] ?? '0').toString()) ?? 0;
-        final unitPrice = double.tryParse(
-                (row['unitPrice'] ?? row['meterPrice'] ?? '0').toString()) ?? 0;
-        final minQuantity = double.tryParse((row['minimumQuantity'] ?? '0').toString()) ?? 0;
-        final itemName = (row['type'] ?? row['model'] ?? row['category'] ?? '').toString();
-        final id = await txn.insert('purchases', Purchase(
-          uuid: newUuid(),
-          networkId: networkId,
-          category: (row['category'] ?? 'أخرى').toString(),
-          itemName: itemName.isEmpty ? 'مشتريات ${row['id']}' : itemName,
-          model: (row['model'] ?? '').toString(),
-          quantity: quantity < 0 ? 0 : quantity,
-          unitPrice: unitPrice < 0 ? 0 : unitPrice,
-          currency: Currency.yer,
-          minQuantity: minQuantity < 0 ? 0 : minQuantity,
-          invoiceNumber: (row['invoiceNumber'] ?? '').toString(),
-          purchaseDate: (row['purchaseDate'] ?? '').toString(),
-          notes: (row['notes'] ?? '').toString(),
-          isDemo: asBool(row['isDemo']),
-        ).toMap());
+        final quantity =
+            double.tryParse((row['quantity'] ?? '0').toString()) ?? 0;
+        final unitPrice =
+            double.tryParse(
+              (row['unitPrice'] ?? row['meterPrice'] ?? '0').toString(),
+            ) ??
+            0;
+        final minQuantity =
+            double.tryParse((row['minimumQuantity'] ?? '0').toString()) ?? 0;
+        final itemName = (row['type'] ?? row['model'] ?? row['category'] ?? '')
+            .toString();
+        final id = await txn.insert(
+          'purchases',
+          Purchase(
+            uuid: newUuid(),
+            networkId: networkId,
+            category: (row['category'] ?? 'أخرى').toString(),
+            itemName: itemName.isEmpty ? 'مشتريات ${row['id']}' : itemName,
+            model: (row['model'] ?? '').toString(),
+            quantity: quantity < 0 ? 0 : quantity,
+            unitPrice: unitPrice < 0 ? 0 : unitPrice,
+            currency: Currency.yer,
+            minQuantity: minQuantity < 0 ? 0 : minQuantity,
+            invoiceNumber: (row['invoiceNumber'] ?? '').toString(),
+            purchaseDate: (row['purchaseDate'] ?? '').toString(),
+            notes: (row['notes'] ?? '').toString(),
+            isDemo: asBool(row['isDemo']),
+          ).toMap(),
+        );
         purchaseMap[asIntOr(row['id'], 0)] = id;
         purchaseCount++;
         if (quantity > 0) {
-          await txn.insert('stock_movements', StockMovement(
-            uuid: newUuid(),
-            networkId: networkId,
-            purchaseId: id,
-            type: MovementType.opening,
-            quantity: quantity,
-            unitCost: unitPrice,
-            currency: Currency.yer,
-            note: 'رصيد افتتاحي (ترحيل من الإصدار 1.x)',
-            createdAt: nowIso(),
-          ).toMap());
+          await txn.insert(
+            'stock_movements',
+            StockMovement(
+              uuid: newUuid(),
+              networkId: networkId,
+              purchaseId: id,
+              type: MovementType.opening,
+              quantity: quantity,
+              unitCost: unitPrice,
+              currency: Currency.yer,
+              note: 'رصيد افتتاحي (ترحيل من الإصدار 1.x)',
+              createdAt: nowIso(),
+            ).toMap(),
+          );
         }
       }
       for (final row in usages) {
         final oldPurchase = asInt(row['purchaseId']);
         final purchaseId = purchaseMap[oldPurchase];
-        final quantity = double.tryParse((row['quantityUsed'] ?? '0').toString()) ?? 0;
+        final quantity =
+            double.tryParse((row['quantityUsed'] ?? '0').toString()) ?? 0;
         if (purchaseId == null || quantity <= 0) continue;
-        final networkId = net(null);
-        await txn.insert('stock_movements', StockMovement(
-          uuid: newUuid(),
-          networkId: networkId,
-          purchaseId: purchaseId,
-          type: MovementType.issue,
-          quantity: -quantity,
-          note: 'صرف سابق (ترحيل): ${row['location'] ?? ''}',
-          createdAt: (row['usedAt'] ?? '').toString().isEmpty
-              ? nowIso()
-              : row['usedAt'].toString(),
-        ).toMap());
+        final purchaseRows = await txn.query(
+          'purchases',
+          columns: ['networkId'],
+          where: 'id = ?',
+          whereArgs: [purchaseId],
+          limit: 1,
+        );
+        if (purchaseRows.isEmpty) continue;
+        final networkId = asIntOr(purchaseRows.first['networkId'], 0);
+        await txn.insert(
+          'stock_movements',
+          StockMovement(
+            uuid: newUuid(),
+            networkId: networkId,
+            purchaseId: purchaseId,
+            type: MovementType.issue,
+            quantity: -quantity,
+            note: 'صرف سابق (ترحيل): ${row['location'] ?? ''}',
+            createdAt: (row['usedAt'] ?? '').toString().isEmpty
+                ? nowIso()
+                : row['usedAt'].toString(),
+          ).toMap(),
+        );
       }
 
       final clientMap = <int, int>{};
@@ -326,21 +418,29 @@ class LegacyImporter {
         final name = (await _dec(key, row['fullName'])).trim();
         final phone = (await _dec(key, row['phone'])).trim();
         final notes = (await _dec(key, row['notes'])).trim();
-        final phoneHash = await CredentialVault.blindIndexWith(key, 'client.phone', phone);
-        final id = await txn.insert('clients', Client(
-          uuid: newUuid(),
-          networkId: networkId,
-          fullName: name.isEmpty ? 'عميل ${row['id']}' : name,
-          phone: phone,
-          altPhone: '',
-          areaId: areaMap[asInt(row['areaId'])],
-          address: (row['switchPort'] ?? '').toString().isEmpty
-              ? ''
-              : 'منفذ: ${row['switchPort']}',
-          connectionType: ConnectionType.parse(row['connectionType']?.toString()),
-          notes: notes,
-        ).toMap()
-          ..['phoneHash'] = phoneHash);
+        final phoneHash = await CredentialVault.blindIndexWith(
+          key,
+          'client.phone',
+          phone,
+        );
+        final id = await txn.insert(
+          'clients',
+          Client(
+            uuid: newUuid(),
+            networkId: networkId,
+            fullName: name.isEmpty ? 'عميل ${row['id']}' : name,
+            phone: phone,
+            altPhone: '',
+            areaId: areaMap[asInt(row['areaId'])],
+            address: (row['switchPort'] ?? '').toString().isEmpty
+                ? ''
+                : 'منفذ: ${row['switchPort']}',
+            connectionType: ConnectionType.parse(
+              row['connectionType']?.toString(),
+            ),
+            notes: notes,
+          ).toMap()..['phoneHash'] = phoneHash,
+        );
         clientMap[asIntOr(row['id'], 0)] = id;
         if (phoneHash.isNotEmpty) {
           (clientsByNetwork[networkId] ??= {})[phoneHash] = id;
@@ -351,62 +451,85 @@ class LegacyImporter {
       final deviceMap = <int, int>{};
       for (final row in devices) {
         final networkId = net(asInt(row['networkId']));
-        final customerName = (await _dec(key, row['username'] ?? row['customerName'])).trim();
-        final phone = (await _dec(key, row['clientPhone'] ?? row['phone'])).trim();
+        final customerName = (await _dec(
+          key,
+          row['username'] ?? row['customerName'],
+        )).trim();
+        final phone = (await _dec(
+          key,
+          row['clientPhone'] ?? row['phone'],
+        )).trim();
         final password = await _dec(key, row['password']);
         final notes = await _dec(key, row['notes']);
         var clientId = clientMap[asInt(row['clientId'])];
-        final phoneHash = await CredentialVault.blindIndexWith(key, 'client.phone', phone);
+        final phoneHash = await CredentialVault.blindIndexWith(
+          key,
+          'client.phone',
+          phone,
+        );
         if (clientId == null && phoneHash.isNotEmpty) {
           final existing = clientsByNetwork[networkId]?[phoneHash];
           if (existing != null) {
             clientId = existing;
           } else {
-            clientId = await txn.insert('clients', Client(
-              uuid: newUuid(),
-              networkId: networkId,
-              fullName: customerName.isEmpty ? 'عميل $phone' : customerName,
-              phone: phone,
-            ).toMap()
-              ..['phoneHash'] = phoneHash);
+            clientId = await txn.insert(
+              'clients',
+              Client(
+                uuid: newUuid(),
+                networkId: networkId,
+                fullName: customerName.isEmpty ? 'عميل $phone' : customerName,
+                phone: phone,
+              ).toMap()..['phoneHash'] = phoneHash,
+            );
             (clientsByNetwork[networkId] ??= {})[phoneHash] = clientId;
             clientCount++;
           }
         }
         if (clientId == null) {
-          clientId = await txn.insert('clients', Client(
-            uuid: newUuid(),
-            networkId: networkId,
-            fullName: customerName.isEmpty ? 'عميل غير معروف' : customerName,
-            phone: '',
-          ).toMap());
+          clientId = await txn.insert(
+            'clients',
+            Client(
+              uuid: newUuid(),
+              networkId: networkId,
+              fullName: customerName.isEmpty ? 'عميل غير معروف' : customerName,
+              phone: '',
+            ).toMap(),
+          );
           clientCount++;
         }
         final mac = (row['macAddress'] ?? '').toString();
         final ip = (row['ipAddress'] ?? '').toString();
         final name = (row['deviceName'] ?? '').toString().trim();
-        final deviceType = (row['equipmentType'] ?? row['deviceType'] ?? '').toString();
-        final id = await txn.insert('devices', Device(
-          uuid: newUuid(),
-          networkId: networkId,
-          kind: DeviceKind.home,
-          clientId: clientId,
-          pointId: pointMap[asInt(row['pointId'])],
-          name: name.isEmpty ? deviceType : name,
-          deviceType: deviceType,
-          model: deviceType,
-          macAddress: mac,
-          ipAddress: ip,
-          vlanId: (row['vlanId'] ?? '').toString(),
-          broadcastType: BroadcastType.parse(row['broadcastType']?.toString()),
-          username: await CredentialVault.encryptWith(key, customerName),
-          password: await CredentialVault.encryptWith(key, password),
-          location: (row['location'] ?? '').toString(),
-          installDate: (row['installDate'] ?? '').toString(),
-          status: DeviceStatus.parse(row['status']?.toString()),
-          lastCheckDate: (row['statusChangedAt'] ?? row['lastActiveDate'] ?? '').toString(),
-          notes: notes,
-        ).toMap());
+        final deviceType = (row['equipmentType'] ?? row['deviceType'] ?? '')
+            .toString();
+        final id = await txn.insert(
+          'devices',
+          Device(
+            uuid: newUuid(),
+            networkId: networkId,
+            kind: DeviceKind.home,
+            clientId: clientId,
+            pointId: pointMap[asInt(row['pointId'])],
+            name: name.isEmpty ? deviceType : name,
+            deviceType: deviceType,
+            model: deviceType,
+            macAddress: mac,
+            ipAddress: ip,
+            vlanId: (row['vlanId'] ?? '').toString(),
+            broadcastType: BroadcastType.parse(
+              row['broadcastType']?.toString(),
+            ),
+            username: await CredentialVault.encryptWith(key, customerName),
+            password: await CredentialVault.encryptWith(key, password),
+            location: (row['location'] ?? '').toString(),
+            installDate: (row['installDate'] ?? '').toString(),
+            status: DeviceStatus.parse(row['status']?.toString()),
+            lastCheckDate:
+                (row['statusChangedAt'] ?? row['lastActiveDate'] ?? '')
+                    .toString(),
+            notes: notes,
+          ).toMap(),
+        );
         deviceMap[asIntOr(row['id'], 0)] = id;
         deviceCount++;
       }
@@ -417,18 +540,23 @@ class LegacyImporter {
           warnings.add('أصل بدون نقطة تم تجاهله: ${row['name']}');
           continue;
         }
-        await txn.insert('point_assets', PointAsset(
-          uuid: newUuid(),
-          networkId: net(asInt(row['networkId'])),
-          pointId: pointId,
-          name: (row['name'] ?? row['type'] ?? 'أصل').toString(),
-          assetType: AssetType.parse(row['assetType']?.toString()),
-          model: (row['model'] ?? row['type'] ?? '').toString(),
-          quantity: double.tryParse((row['quantity'] ?? '1').toString()) ?? 1,
-          isManual: true,
-          conditionStatus: AssetCondition.parse(row['conditionStatus']?.toString()),
-          notes: '${row['notes'] ?? ''} (ترحيل يدوي)'.trim(),
-        ).toMap());
+        await txn.insert(
+          'point_assets',
+          PointAsset(
+            uuid: newUuid(),
+            networkId: net(asInt(row['networkId'])),
+            pointId: pointId,
+            name: (row['name'] ?? row['type'] ?? 'أصل').toString(),
+            assetType: AssetType.parse(row['assetType']?.toString()),
+            model: (row['model'] ?? row['type'] ?? '').toString(),
+            quantity: double.tryParse((row['quantity'] ?? '1').toString()) ?? 1,
+            isManual: true,
+            conditionStatus: AssetCondition.parse(
+              row['conditionStatus']?.toString(),
+            ),
+            notes: '${row['notes'] ?? ''} (ترحيل يدوي)'.trim(),
+          ).toMap(),
+        );
         assetCount++;
       }
 
@@ -436,24 +564,32 @@ class LegacyImporter {
         final pointId = pointMap[asInt(row['pointId'])];
         final assetId = asInt(row['switchAssetId']);
         if (pointId == null || assetId == null) continue;
-        final match = await txn.query('point_assets',
-            columns: ['id'], where: 'pointId = ?', limit: 1, whereArgs: [pointId]);
+        final match = await txn.query(
+          'point_assets',
+          columns: ['id'],
+          where: 'pointId = ?',
+          limit: 1,
+          whereArgs: [pointId],
+        );
         if (match.isEmpty) continue;
         final portNumber = asInt(row['portNumber']) ?? 0;
         if (portNumber <= 0) continue;
         try {
-          await txn.insert('switch_ports', SwitchPort(
-            uuid: newUuid(),
-            networkId: net(asInt(row['networkId'])),
-            pointId: pointId,
-            switchAssetId: asIntOr(match.first['id'], 0),
-            portNumber: portNumber,
-            isUplink: asBool(row['isUplink']),
-            deviceId: deviceMap[asInt(row['deviceId'])],
-            customerName: (row['customerName'] ?? '').toString(),
-            modemReference: (row['modemReference'] ?? '').toString(),
-            notes: (row['notes'] ?? '').toString(),
-          ).toMap());
+          await txn.insert(
+            'switch_ports',
+            SwitchPort(
+              uuid: newUuid(),
+              networkId: net(asInt(row['networkId'])),
+              pointId: pointId,
+              switchAssetId: asIntOr(match.first['id'], 0),
+              portNumber: portNumber,
+              isUplink: asBool(row['isUplink']),
+              deviceId: deviceMap[asInt(row['deviceId'])],
+              customerName: (row['customerName'] ?? '').toString(),
+              modemReference: (row['modemReference'] ?? '').toString(),
+              notes: (row['notes'] ?? '').toString(),
+            ).toMap(),
+          );
         } catch (_) {
           warnings.add('تعارض منفذ $portNumber تم تجاهله.');
         }
@@ -491,12 +627,16 @@ class LegacyImporter {
           'summary': '${row['summary'] ?? ''} (من الإصدار السابق)'.trim(),
         });
       }
-      await txn.execute("DELETE FROM sqlite_sequence WHERE name NOT IN ('meta')");
-      await Audit.log(txn,
-          networkId: networkMap.values.first,
-          action: 'import',
-          entity: 'backup',
-          summary: 'استيراد نسخة من الإصدار 1.x');
+      await txn.execute(
+        "DELETE FROM sqlite_sequence WHERE name NOT IN ('meta')",
+      );
+      await Audit.log(
+        txn,
+        networkId: networkMap.values.first,
+        action: 'import',
+        entity: 'backup',
+        summary: 'استيراد نسخة من الإصدار 1.x',
+      );
     });
     AppEvents.notify();
     return ImportReport(

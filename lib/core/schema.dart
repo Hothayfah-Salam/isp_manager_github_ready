@@ -1,3 +1,9 @@
+/// Schema v5: adds the missing `alerts_state.fingerprint` column to databases
+/// that were already upgraded to v4 (the v4 migration added every other v4
+/// column, but the fingerprint column was only added to fresh installs, so
+/// snoozing/resolving alerts failed on upgraded databases). The v5 migration
+/// re-applies every v4 addition idempotently and then the fingerprint.
+///
 /// Schema v4 (2.1.0 line): adds the owner-requested fields on top of v3 —
 /// linked broadcast device + copied customer name/phone on home devices,
 /// free-text place type and power-source point on points, client link on
@@ -7,7 +13,7 @@
 /// switch/broadcast links) plus the free-text area code.
 /// Databases from the 1.x line are intentionally not reused: the owner asked
 /// to start with a clean database.
-const int schemaVersion = 4;
+const int schemaVersion = 5;
 // The file name deliberately stays on the v3 name: an existing v3 database is
 // upgraded in place (columns only) instead of the app starting over empty.
 const String databaseFileName = 'makari_networks_v3.db';
@@ -309,6 +315,26 @@ const Map<String, List<(String, String)>> schemaV4AddedColumns = {
   ],
   'switch_ports': [('clientId', 'INTEGER')],
   'ready_devices': [('broadcastTypeLabel', "TEXT NOT NULL DEFAULT ''")],
+  'alerts_state': [('fingerprint', "TEXT NOT NULL DEFAULT ''")],
+};
+
+/// Columns added by the v4 -> v5 upgrade. Databases that reached v4 through
+/// the v3 -> v4 migration already have the v4 columns (except fingerprint);
+/// listing them all here is safe because the migration only adds a column
+/// when it is missing.
+const Map<String, List<(String, String)>> schemaV5AddedColumns = {
+  'points': [
+    ('placeTypeLabel', "TEXT NOT NULL DEFAULT ''"),
+    ('powerSourcePointId', 'INTEGER'),
+  ],
+  'devices': [
+    ('broadcastDeviceId', 'INTEGER'),
+    ('clientName', "TEXT NOT NULL DEFAULT ''"),
+    ('clientPhone', "TEXT NOT NULL DEFAULT ''"),
+  ],
+  'switch_ports': [('clientId', 'INTEGER')],
+  'ready_devices': [('broadcastTypeLabel', "TEXT NOT NULL DEFAULT ''")],
+  'alerts_state': [('fingerprint', "TEXT NOT NULL DEFAULT ''")],
 };
 
 /// Tables created by the v1 -> v2 upgrade (also part of [createSchemaSql]).
@@ -588,6 +614,7 @@ CREATE TABLE IF NOT EXISTS alerts_state (
   status TEXT NOT NULL DEFAULT 'snoozed',
   snoozedUntil TEXT,
   note TEXT NOT NULL DEFAULT '',
+  fingerprint TEXT NOT NULL DEFAULT '',
   updatedAt TEXT NOT NULL,
   UNIQUE(networkId, alertKey)
 );

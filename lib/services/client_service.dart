@@ -20,8 +20,11 @@ class ClientService {
   CredentialVault get _vault => CredentialVault.instance;
   Future<Database> get _db => MakariDb.instance.database;
 
-  Future<List<ClientSummary>> list(int networkId,
-      {String search = '', int? areaId}) async {
+  Future<List<ClientSummary>> list(
+    int networkId, {
+    String search = '',
+    int? areaId,
+  }) async {
     final db = await _db;
     final where = <String>['c.networkId = ?', 'c.deletedAt IS NULL'];
     final args = <Object?>[networkId];
@@ -43,16 +46,24 @@ class ClientService {
       ORDER BY c.fullName COLLATE NOCASE
     ''', args);
     return rows
-        .map((r) => ClientSummary(
+        .map(
+          (r) => ClientSummary(
             Client.fromMap(r),
             asIntOr(r['deviceCount'], 0),
-            (r['areaName'] ?? '').toString()))
+            (r['areaName'] ?? '').toString(),
+          ),
+        )
         .toList();
   }
 
   Future<Client?> get(int id) async {
     final db = await _db;
-    final rows = await db.query('clients', where: 'id = ?', whereArgs: [id], limit: 1);
+    final rows = await db.query(
+      'clients',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
     return rows.isEmpty ? null : Client.fromMap(rows.first);
   }
 
@@ -62,10 +73,12 @@ class ClientService {
     if (normalized.isEmpty) return null;
     final hash = await _vault.blindIndex('client.phone', normalized);
     final db = await _db;
-    final rows = await db.query('clients',
-        where: 'networkId = ? AND phoneHash = ? AND deletedAt IS NULL',
-        whereArgs: [networkId, hash],
-        limit: 1);
+    final rows = await db.query(
+      'clients',
+      where: 'networkId = ? AND phoneHash = ? AND deletedAt IS NULL',
+      whereArgs: [networkId, hash],
+      limit: 1,
+    );
     return rows.isEmpty ? null : Client.fromMap(rows.first);
   }
 
@@ -80,12 +93,14 @@ class ClientService {
       map['phone'] = normalized;
       map['phoneHash'] = hash;
       final id = await txn.insert('clients', map);
-      await Audit.log(txn,
-          networkId: client.networkId,
-          action: 'create',
-          entity: 'client',
-          entityId: id,
-          summary: 'إضافة العميل ${client.fullName.trim()}');
+      await Audit.log(
+        txn,
+        networkId: client.networkId,
+        action: 'create',
+        entity: 'client',
+        entityId: id,
+        summary: 'إضافة العميل ${client.fullName.trim()}',
+      );
       return id;
     });
     AppEvents.notify();
@@ -105,12 +120,26 @@ class ClientService {
       map['phone'] = normalized;
       map['phoneHash'] = hash;
       await txn.update('clients', map, where: 'id = ?', whereArgs: [id]);
-      await Audit.log(txn,
-          networkId: client.networkId,
-          action: 'update',
-          entity: 'client',
-          entityId: id,
-          summary: 'تعديل العميل ${client.fullName.trim()}');
+      // Keep the copied customer name/phone on linked home devices in sync;
+      // lists and search fall back to these fields for unlinked imports.
+      await txn.update(
+        'devices',
+        {
+          'clientName': client.fullName.trim(),
+          'clientPhone': normalized,
+          'updatedAt': nowIso(),
+        },
+        where: 'clientId = ? AND kind = ? AND deletedAt IS NULL',
+        whereArgs: [id, DeviceKind.home.db],
+      );
+      await Audit.log(
+        txn,
+        networkId: client.networkId,
+        action: 'update',
+        entity: 'client',
+        entityId: id,
+        summary: 'تعديل العميل ${client.fullName.trim()}',
+      );
     });
     AppEvents.notify();
   }
@@ -122,37 +151,52 @@ class ClientService {
     if (id == null) return;
     final db = await _db;
     await db.transaction((txn) async {
-      final count = Sqflite.firstIntValue(await txn.rawQuery(
+      final count =
+          Sqflite.firstIntValue(
+            await txn.rawQuery(
               'SELECT COUNT(*) FROM devices WHERE clientId = ? AND deletedAt IS NULL',
-              [id])) ??
+              [id],
+            ),
+          ) ??
           0;
       if (count > 0) {
         throw StateError(
-            'العميل لديه $count جهاز/أجهزة منزلية. احذف الأجهزة أو انقلها لعميل آخر أولًا.');
+          'العميل لديه $count جهاز/أجهزة منزلية. احذف الأجهزة أو انقلها لعميل آخر أولًا.',
+        );
       }
       await txn.delete('clients', where: 'id = ?', whereArgs: [id]);
-      await Audit.log(txn,
-          networkId: client.networkId,
-          action: 'delete',
-          entity: 'client',
-          entityId: id,
-          summary: 'حذف العميل ${client.fullName}');
+      await Audit.log(
+        txn,
+        networkId: client.networkId,
+        action: 'delete',
+        entity: 'client',
+        entityId: id,
+        summary: 'حذف العميل ${client.fullName}',
+      );
     });
     AppEvents.notify();
   }
 
   Future<void> _ensurePhoneUnique(
-      DatabaseExecutor txn, int networkId, String hash, int? exceptId) async {
+    DatabaseExecutor txn,
+    int networkId,
+    String hash,
+    int? exceptId,
+  ) async {
     if (hash.isEmpty) return;
-    final rows = await txn.query('clients',
-        where: 'networkId = ? AND phoneHash = ? AND deletedAt IS NULL'
-            '${exceptId == null ? '' : ' AND id <> ?'}',
-        whereArgs: [networkId, hash, ?exceptId],
-        columns: ['id', 'fullName'],
-        limit: 1);
+    final rows = await txn.query(
+      'clients',
+      where:
+          'networkId = ? AND phoneHash = ? AND deletedAt IS NULL'
+          '${exceptId == null ? '' : ' AND id <> ?'}',
+      whereArgs: [networkId, hash, ?exceptId],
+      columns: ['id', 'fullName'],
+      limit: 1,
+    );
     if (rows.isNotEmpty) {
       throw StateError(
-          'رقم الهاتف مسجل لعميل آخر (${rows.first['fullName']}).');
+        'رقم الهاتف مسجل لعميل آخر (${rows.first['fullName']}).',
+      );
     }
   }
 

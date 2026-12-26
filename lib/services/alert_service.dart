@@ -14,6 +14,15 @@ enum AlertType {
   const AlertType(this.label, this.prefix);
 }
 
+/// Operator handling state persisted in `alerts_state`.
+enum AlertState {
+  snoozed('snoozed'),
+  resolved('resolved');
+
+  final String db;
+  const AlertState(this.db);
+}
+
 class AppAlert {
   final String key;
   final AlertType type;
@@ -21,11 +30,13 @@ class AppAlert {
   final int entityId;
   final String title;
   final String detail;
+
   /// Changes whenever the underlying condition changes (e.g. a new balance).
-  /// A snoozed alert reappears when its fingerprint changes.
+  /// A snoozed or resolved alert reappears when its fingerprint changes.
   final String fingerprint;
   final String? snoozedUntil;
   final String snoozeNote;
+  final AlertState? state;
 
   const AppAlert({
     required this.key,
@@ -37,14 +48,18 @@ class AppAlert {
     required this.fingerprint,
     this.snoozedUntil,
     this.snoozeNote = '',
+    this.state,
   });
 
   bool get isSnoozed {
+    if (state == AlertState.resolved) return false;
     final until = snoozedUntil;
     if (until == null || until.isEmpty) return false;
     final date = DateTime.tryParse(until);
     return date != null && date.isAfter(DateTime.now());
   }
+
+  bool get isResolved => state == AlertState.resolved;
 }
 
 class AlertService {
@@ -54,68 +69,93 @@ class AlertService {
   /// Days before a stopped/damaged device is raised as needing follow-up.
   static const int defaultFollowUpDays = 7;
 
-  Future<List<AppAlert>> active(int networkId,
-      {int followUpDays = defaultFollowUpDays, bool includeSnoozed = true}) async {
+  Future<List<AppAlert>> active(
+    int networkId, {
+    int followUpDays = defaultFollowUpDays,
+    bool includeSnoozed = true,
+    bool includeResolved = false,
+  }) async {
     final db = await MakariDb.instance.database;
     final alerts = <AppAlert>[];
 
-    final low = await db.rawQuery('''
+    final low = await db.rawQuery(
+      '''
       SELECT p.id, p.itemName, p.unit, p.minQuantity, p.currency,
         COALESCE((SELECT SUM(m.quantity) FROM stock_movements m WHERE m.purchaseId = p.id), 0) AS balance
       FROM purchases p
       WHERE p.networkId = ? AND p.deletedAt IS NULL AND p.minQuantity > 0
-    ''', [networkId]);
+    ''',
+      [networkId],
+    );
     for (final row in low) {
       final balance = asDouble(row['balance']);
       final min = asDouble(row['minQuantity']);
       if (balance > min) continue;
-      alerts.add(AppAlert(
-        key: 'low:${row['id']}',
-        type: AlertType.lowStock,
-        networkId: networkId,
-        entityId: asIntOr(row['id'], 0),
-        title: 'مخزون منخفض: ${row['itemName']}',
-        detail: 'المتبقي ${formatQtyLocal(balance)} ${row['unit']} — الحد الأدنى ${formatQtyLocal(min)}',
-        fingerprint: 'low|${row['id']}|${balance.toStringAsFixed(3)}',
-      ));
+      alerts.add(
+        AppAlert(
+          key: 'low:${row['id']}',
+          type: AlertType.lowStock,
+          networkId: networkId,
+          entityId: asIntOr(row['id'], 0),
+          title: 'مخزون منخفض: ${row['itemName']}',
+          detail:
+              'المتبقي ${formatQtyLocal(balance)} ${row['unit']} — الحد الأدنى ${formatQtyLocal(min)}',
+          fingerprint: 'low|${row['id']}|${balance.toStringAsFixed(3)}',
+        ),
+      );
     }
 
-    final devices = await db.query('devices',
-        where: "networkId = ? AND deletedAt IS NULL AND (status IN ('followUp','stopped','damaged')"
-            " OR (kind = 'home' AND pointId IS NULL))",
-        whereArgs: [networkId]);
+    final devices = await db.query(
+      'devices',
+      where:
+          "networkId = ? AND deletedAt IS NULL AND (status IN ('followUp','stopped','damaged')"
+          " OR (kind = 'home' AND pointId IS NULL))",
+      whereArgs: [networkId],
+    );
     final threshold = DateTime.now().subtract(Duration(days: followUpDays));
     for (final row in devices) {
       final device = Device.fromMap(row);
       final status = device.status;
-      final needsFollow = status == DeviceStatus.followUp ||
+      final needsFollow =
+          status == DeviceStatus.followUp ||
           ((status == DeviceStatus.stopped || status == DeviceStatus.damaged) &&
               _isOlderThan(device.lastCheckDate, threshold));
       if (needsFollow) {
-        alerts.add(AppAlert(
-          key: 'follow:${device.id}',
-          type: AlertType.followUp,
-          networkId: networkId,
-          entityId: device.id!,
-          title: '${device.kind.label} ${device.name.isEmpty ? device.ipAddress : device.name}',
-          detail: '${status.label} — منذ ${device.lastCheckDate.isEmpty ? 'غير محدد' : device.lastCheckDate.substring(0, 10)}',
-          fingerprint: 'follow|${device.id}|${status.name}',
-        ));
+        alerts.add(
+          AppAlert(
+            key: 'follow:${device.id}',
+            type: AlertType.followUp,
+            networkId: networkId,
+            entityId: device.id!,
+            title:
+                '${device.kind.label} ${device.name.isEmpty ? device.ipAddress : device.name}',
+            detail:
+                '${status.label} — منذ ${device.lastCheckDate.isEmpty ? 'غير محدد' : device.lastCheckDate.substring(0, 10)}',
+            fingerprint: 'follow|${device.id}|${status.name}',
+          ),
+        );
       } else if (device.kind == DeviceKind.home && device.pointId == null) {
-        alerts.add(AppAlert(
-          key: 'nopoint:${device.id}',
-          type: AlertType.unassigned,
-          networkId: networkId,
-          entityId: device.id!,
-          title: 'جهاز منزلي بلا نقطة: ${device.name.isEmpty ? device.ipAddress : device.name}',
-          detail: 'اربط الجهاز بنقطة التوزيع ليظهر في تقارير النقطة والمخزون',
-          fingerprint: 'nopoint|${device.id}',
-        ));
+        alerts.add(
+          AppAlert(
+            key: 'nopoint:${device.id}',
+            type: AlertType.unassigned,
+            networkId: networkId,
+            entityId: device.id!,
+            title:
+                'جهاز منزلي بلا نقطة: ${device.name.isEmpty ? device.ipAddress : device.name}',
+            detail: 'اربط الجهاز بنقطة التوزيع ليظهر في تقارير النقطة والمخزون',
+            fingerprint: 'nopoint|${device.id}',
+          ),
+        );
       }
     }
 
     final states = {
-      for (final row in await db.query('alerts_state', where: 'networkId = ?', whereArgs: [networkId]))
+      for (final row in await db.query(
+        'alerts_state',
+        where: 'networkId = ?',
+        whereArgs: [networkId],
+      ))
         row['alertKey'].toString(): row,
     };
     final result = <AppAlert>[];
@@ -130,6 +170,12 @@ class AlertService {
         result.add(alert);
         continue;
       }
+      final savedState = switch (state['status']?.toString()) {
+        'resolved' => AlertState.resolved,
+        'snoozed' => AlertState.snoozed,
+        _ => null,
+      };
+      if (savedState == AlertState.resolved && !includeResolved) continue;
       final merged = AppAlert(
         key: alert.key,
         type: alert.type,
@@ -140,6 +186,7 @@ class AlertService {
         fingerprint: alert.fingerprint,
         snoozedUntil: state['snoozedUntil']?.toString(),
         snoozeNote: (state['note'] ?? '').toString(),
+        state: savedState,
       );
       if (includeSnoozed || !merged.isSnoozed) result.add(merged);
     }
@@ -152,8 +199,14 @@ class AlertService {
     return result;
   }
 
-  Future<int> count(int networkId, {int followUpDays = defaultFollowUpDays}) async =>
-      (await active(networkId, followUpDays: followUpDays, includeSnoozed: false)).length;
+  Future<int> count(
+    int networkId, {
+    int followUpDays = defaultFollowUpDays,
+  }) async => (await active(
+    networkId,
+    followUpDays: followUpDays,
+    includeSnoozed: false,
+  )).length;
 
   bool _isOlderThan(String iso, DateTime threshold) {
     final date = DateTime.tryParse(iso);
@@ -161,40 +214,97 @@ class AlertService {
     return date.isBefore(threshold);
   }
 
-  Future<void> snooze(AppAlert alert, Duration duration, {String note = ''}) async {
+  Future<void> snooze(
+    AppAlert alert,
+    Duration duration, {
+    String note = '',
+  }) async {
     final db = await MakariDb.instance.database;
     final until = DateTime.now().toUtc().add(duration).toIso8601String();
-    await db.insert(
-      'alerts_state',
-      {
-        'networkId': alert.networkId,
-        'alertKey': alert.key,
-        'status': 'snoozed',
-        'snoozedUntil': until,
-        'note': note.trim(),
-        'fingerprint': alert.fingerprint,
-        'updatedAt': nowIso(),
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
+    await db.insert('alerts_state', {
+      'networkId': alert.networkId,
+      'alertKey': alert.key,
+      'status': 'snoozed',
+      'snoozedUntil': until,
+      'note': note.trim(),
+      'fingerprint': alert.fingerprint,
+      'updatedAt': nowIso(),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await Audit.log(
+      db,
+      networkId: alert.networkId,
+      action: 'snooze',
+      entity: 'alert',
+      entityId: alert.entityId,
+      summary:
+          'تأجيل التنبيه «${alert.title}» ${note.trim().isEmpty ? '' : '— $note'}',
     );
-    await Audit.log(db,
-        networkId: alert.networkId,
-        action: 'snooze',
-        entity: 'alert',
-        entityId: alert.entityId,
-        summary: 'تأجيل التنبيه «${alert.title}» ${note.trim().isEmpty ? '' : '— $note'}');
     AppEvents.notify();
   }
 
   Future<void> unsnooze(AppAlert alert) async {
     final db = await MakariDb.instance.database;
-    await db.delete('alerts_state', where: 'networkId = ? AND alertKey = ?',
-        whereArgs: [alert.networkId, alert.key]);
-    await Audit.log(db,
-        networkId: alert.networkId, action: 'alert_reopen', entity: 'alert', entityId: alert.entityId,
-        summary: 'إعادة التنبيه «${alert.title}»');
+    await db.delete(
+      'alerts_state',
+      where: "networkId = ? AND alertKey = ? AND status = 'snoozed'",
+      whereArgs: [alert.networkId, alert.key],
+    );
+    await Audit.log(
+      db,
+      networkId: alert.networkId,
+      action: 'alert_reopen',
+      entity: 'alert',
+      entityId: alert.entityId,
+      summary: 'إعادة التنبيه «${alert.title}»',
+    );
+    AppEvents.notify();
+  }
+
+  /// Marks an alert as handled. It disappears from the alerts list, the home
+  /// counter and reports until its fingerprint changes (for example a new
+  /// stock balance, a changed device status, or a new linkage problem).
+  Future<void> resolve(AppAlert alert, {String note = ''}) async {
+    final db = await MakariDb.instance.database;
+    await db.insert('alerts_state', {
+      'networkId': alert.networkId,
+      'alertKey': alert.key,
+      'status': AlertState.resolved.db,
+      'snoozedUntil': null,
+      'note': note.trim(),
+      'fingerprint': alert.fingerprint,
+      'updatedAt': nowIso(),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await Audit.log(
+      db,
+      networkId: alert.networkId,
+      action: 'alert_resolved',
+      entity: 'alert',
+      entityId: alert.entityId,
+      summary:
+          'تنفيذ التنبيه «${alert.title}»${note.trim().isEmpty ? '' : ' — $note'}',
+    );
+    AppEvents.notify();
+  }
+
+  /// Reopens a resolved alert for the same fingerprint.
+  Future<void> reopen(AppAlert alert) async {
+    final db = await MakariDb.instance.database;
+    await db.delete(
+      'alerts_state',
+      where: "networkId = ? AND alertKey = ? AND status = 'resolved'",
+      whereArgs: [alert.networkId, alert.key],
+    );
+    await Audit.log(
+      db,
+      networkId: alert.networkId,
+      action: 'alert_reopen',
+      entity: 'alert',
+      entityId: alert.entityId,
+      summary: 'إعادة فتح التنبيه المنفّذ «${alert.title}»',
+    );
     AppEvents.notify();
   }
 }
 
-String formatQtyLocal(double q) => q == q.roundToDouble() ? q.toInt().toString() : q.toStringAsFixed(2);
+String formatQtyLocal(double q) =>
+    q == q.roundToDouble() ? q.toInt().toString() : q.toStringAsFixed(2);

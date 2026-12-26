@@ -48,7 +48,12 @@ class _DevicesScreenState extends State<DevicesScreen> {
     try {
       final rows = await DeviceService.instance.list(
         widget.networkId,
-        DeviceFilter(kind: _kind, status: _status, search: _search.text, manufacturer: _manufacturer),
+        DeviceFilter(
+          kind: _kind,
+          status: _status,
+          search: _search.text,
+          manufacturer: _manufacturer,
+        ),
       );
       final bytes = DeviceExcelService.instance.createBytes(rows);
       final path = await FilePicker.saveFile(
@@ -56,14 +61,18 @@ class _DevicesScreenState extends State<DevicesScreen> {
         fileName: 'devices_${widget.networkId}.xlsx',
         bytes: bytes,
       );
-      if (path != null && mounted) showSnack(context, 'تم تصدير ${rows.length} جهاز: $path');
+      if (path != null && mounted)
+        showSnack(context, 'تم تصدير ${rows.length} جهاز: $path');
     } catch (error) {
       if (mounted) showError(context, error);
     }
   }
 
   Future<void> _importDevices() async {
-    final file = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ['xlsx', 'xls']);
+    final file = await FilePicker.pickFile(
+      type: FileType.custom,
+      allowedExtensions: ['xlsx', 'xls'],
+    );
     if (file == null || !mounted) return;
     List<DeviceImportRow> parsed;
     try {
@@ -85,7 +94,8 @@ class _DevicesScreenState extends State<DevicesScreen> {
         builder: (context) => AlertDialog(
           title: const Text('نوع الأجهزة المستوردة'),
           content: const Text(
-              'أنت في عرض «الكل». اختر نوع الأجهزة التي سيستوردها هذا الملف، وستظهر في قسمها مباشرة.'),
+            'أنت في عرض «الكل». اختر نوع الأجهزة التي سيستوردها هذا الملف، وستظهر في قسمها مباشرة.',
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
@@ -111,29 +121,46 @@ class _DevicesScreenState extends State<DevicesScreen> {
         content: SizedBox(
           width: 520,
           child: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('صفوف صالحة: $valid من ${parsed.length} — ستُستورد كـ${targetKind!.label}'),
-              const SizedBox(height: 8),
-              const Text('الصفوف ذات القيم غير الصالحة (IP أو MAC أو VLAN خاطئ) ستُتخطى. الحقول الفارغة تُستورد فارغة ويمكن إكمالها لاحقًا من تعديل الجهاز. الأجهزة المكررة (نفس IP أو MAC) تُتخطى افتراضيًا ويمكن تحديثها بدلًا من ذلك.',
-                  style: TextStyle(color: AppColors.muted, fontSize: 12)),
-              const SizedBox(height: 8),
-              for (final row in parsed.take(30))
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 2),
-                  child: Text(
-                    row.isValid
-                        ? 'سطر ${row.rowNumber}: ${row.values['customerName'] ?? ''} — ${row.values['ipAddress'] ?? ''}${row.warnings.isEmpty ? '' : ' (${row.warnings.join('، ')})'}'
-                        : 'سطر ${row.rowNumber}: ${row.errors.join('، ')}',
-                    style: TextStyle(color: row.isValid ? null : AppColors.red, fontSize: 12),
-                  ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'صفوف صالحة: $valid من ${parsed.length} — ستُستورد كـ${targetKind!.label}',
                 ),
-              if (parsed.length > 30)
-                const Text('…توجد صفوف إضافية ستُعالج كلها.', style: TextStyle(color: AppColors.muted, fontSize: 12)),
-            ]),
+                const SizedBox(height: 8),
+                const Text(
+                  'الصفوف ذات القيم غير الصالحة (IP أو MAC أو VLAN خاطئ) ستُتخطى. الحقول الفارغة تُستورد فارغة ويمكن إكمالها لاحقًا من تعديل الجهاز. الأجهزة المكررة (نفس IP أو MAC) تُتخطى افتراضيًا ويمكن تحديثها بدلًا من ذلك.',
+                  style: TextStyle(color: AppColors.muted, fontSize: 12),
+                ),
+                const SizedBox(height: 8),
+                for (final row in parsed.take(30))
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Text(
+                      row.isValid
+                          ? 'سطر ${row.rowNumber}: ${row.values['customerName'] ?? ''} — ${row.values['ipAddress'] ?? ''}${row.warnings.isEmpty ? '' : ' (${row.warnings.join('، ')})'}'
+                          : 'سطر ${row.rowNumber}: ${row.errors.join('، ')}',
+                      style: TextStyle(
+                        color: row.isValid ? null : AppColors.red,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                if (parsed.length > 30)
+                  const Text(
+                    '…توجد صفوف إضافية ستُعالج كلها.',
+                    style: TextStyle(color: AppColors.muted, fontSize: 12),
+                  ),
+              ],
+            ),
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('إلغاء'),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(context, ImportDuplicateMode.update),
             child: const Text('استيراد وتحديث المكرر'),
@@ -148,10 +175,16 @@ class _DevicesScreenState extends State<DevicesScreen> {
     if (mode == null || !mounted) return;
     try {
       final summary = await DeviceExcelService.instance.importRows(
-          widget.networkId, parsed,
-          kind: targetKind, mode: mode);
+        widget.networkId,
+        parsed,
+        kind: targetKind,
+        mode: mode,
+      );
       if (mounted) {
-        showSnack(context, 'اكتمل الاستيراد: جديد ${summary.inserted}، محدّث ${summary.updated}، متخطى ${summary.skipped}');
+        showSnack(
+          context,
+          'اكتمل الاستيراد: جديد ${summary.inserted}، محدّث ${summary.updated}، متخطى ${summary.skipped}',
+        );
       }
     } catch (error) {
       if (mounted) showError(context, error);
@@ -178,9 +211,27 @@ class _DevicesScreenState extends State<DevicesScreen> {
               }
             },
             itemBuilder: (context) => const [
-              PopupMenuItem(value: 'import', child: ListTile(leading: Icon(Icons.file_upload_outlined), title: Text('استيراد من Excel'))),
-              PopupMenuItem(value: 'export', child: ListTile(leading: Icon(Icons.file_download_outlined), title: Text('تصدير الأجهزة Excel'))),
-              PopupMenuItem(value: 'template', child: ListTile(leading: Icon(Icons.table_chart_outlined), title: Text('تصدير حسب الفلاتر الحالية'))),
+              PopupMenuItem(
+                value: 'import',
+                child: ListTile(
+                  leading: Icon(Icons.file_upload_outlined),
+                  title: Text('استيراد من Excel'),
+                ),
+              ),
+              PopupMenuItem(
+                value: 'export',
+                child: ListTile(
+                  leading: Icon(Icons.file_download_outlined),
+                  title: Text('تصدير الأجهزة Excel'),
+                ),
+              ),
+              PopupMenuItem(
+                value: 'template',
+                child: ListTile(
+                  leading: Icon(Icons.table_chart_outlined),
+                  title: Text('تصدير حسب الفلاتر الحالية'),
+                ),
+              ),
             ],
           ),
         ],
@@ -192,8 +243,10 @@ class _DevicesScreenState extends State<DevicesScreen> {
               children: [
                 TextField(
                   controller: _search,
-                  decoration: fieldDecoration('ابحث بالاسم أو IP أو MAC أو العميل أو النقطة',
-                      icon: Icons.search),
+                  decoration: fieldDecoration(
+                    'ابحث بالاسم أو IP أو MAC أو العميل أو النقطة',
+                    icon: Icons.search,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 SizedBox(
@@ -205,8 +258,14 @@ class _DevicesScreenState extends State<DevicesScreen> {
                         showSelectedIcon: false,
                         segments: const [
                           ButtonSegment(value: null, label: Text('الكل')),
-                          ButtonSegment(value: DeviceKind.broadcast, label: Text('بث')),
-                          ButtonSegment(value: DeviceKind.home, label: Text('منزلية')),
+                          ButtonSegment(
+                            value: DeviceKind.broadcast,
+                            label: Text('بث'),
+                          ),
+                          ButtonSegment(
+                            value: DeviceKind.home,
+                            label: Text('منزلية'),
+                          ),
                         ],
                         selected: {_kind},
                         onSelectionChanged: (s) => setState(() {
@@ -220,7 +279,10 @@ class _DevicesScreenState extends State<DevicesScreen> {
                         hint: const Text('كل الحالات'),
                         underline: const SizedBox(),
                         items: [
-                          const DropdownMenuItem(value: null, child: Text('كل الحالات')),
+                          const DropdownMenuItem(
+                            value: null,
+                            child: Text('كل الحالات'),
+                          ),
                           for (final s in DeviceStatus.values)
                             DropdownMenuItem(value: s, child: Text(s.label)),
                         ],
@@ -236,7 +298,8 @@ class _DevicesScreenState extends State<DevicesScreen> {
                             for (final m in broadcastManufacturers)
                               DropdownMenuItem(value: m, child: Text(m)),
                           ],
-                          onChanged: (v) => setState(() => _manufacturer = v ?? ''),
+                          onChanged: (v) =>
+                              setState(() => _manufacturer = v ?? ''),
                         ),
                       ],
                     ],
@@ -263,9 +326,14 @@ class _DevicesScreenState extends State<DevicesScreen> {
           ),
         ),
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) return const Loading();
+          if (snapshot.connectionState == ConnectionState.waiting)
+            return const Loading();
           if (snapshot.hasError) {
-            return EmptyState(icon: Icons.error_outline, title: 'تعذر تحميل الأجهزة', subtitle: friendlyError(snapshot.error!));
+            return EmptyState(
+              icon: Icons.error_outline,
+              title: 'تعذر تحميل الأجهزة',
+              subtitle: friendlyError(snapshot.error!),
+            );
           }
           final rows = snapshot.data ?? const <DeviceRow>[];
           if (rows.isEmpty) {
@@ -299,6 +367,9 @@ class DeviceTile extends StatelessWidget {
     final device = row.device;
     final context_ = [
       if (row.clientName.isNotEmpty) row.clientName,
+      if (row.broadcastDeviceName.isNotEmpty)
+        'جهاز البث: ${row.broadcastDeviceName}',
+      if (row.areaName.isNotEmpty) row.areaName,
       if (row.pointName.isNotEmpty) row.pointName,
       if (device.manufacturer.isNotEmpty) device.manufacturer,
       if (device.model.isNotEmpty) device.model,
@@ -306,8 +377,11 @@ class DeviceTile extends StatelessWidget {
     ].join(' • ');
     return AppCard(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      onTap: () => Navigator.of(context).push(MaterialPageRoute(
-          builder: (_) => DeviceDetailsScreen(deviceId: device.id!))),
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => DeviceDetailsScreen(deviceId: device.id!),
+        ),
+      ),
       child: Row(
         children: [
           Container(
@@ -325,20 +399,33 @@ class DeviceTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(DeviceService.displayName(device),
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis),
+                Text(
+                  DeviceService.displayName(device),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 if (context_.isNotEmpty)
-                  Text(context_,
-                      style: const TextStyle(color: AppColors.muted, fontSize: 12),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis),
+                  Text(
+                    context_,
+                    style: const TextStyle(
+                      color: AppColors.muted,
+                      fontSize: 12,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
               ],
             ),
           ),
           const SizedBox(width: 8),
-          StatusBadge(text: device.status.label, color: statusColor(device.status)),
+          StatusBadge(
+            text: device.status.label,
+            color: statusColor(device.status),
+          ),
         ],
       ),
     );

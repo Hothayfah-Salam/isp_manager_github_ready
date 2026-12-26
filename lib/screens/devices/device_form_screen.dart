@@ -113,12 +113,10 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
     final client = await ClientService.instance.get(_clientId!);
     if (client != null && mounted) {
       setState(() {
-        if (_clientNameField.text.trim().isEmpty) {
-          _clientNameField.text = client.fullName;
-        }
-        if (_clientPhoneField.text.trim().isEmpty) {
-          _clientPhoneField.text = client.phone;
-        }
+        // The client record is the source of truth. A device may carry an
+        // older copied snapshot; never let it overwrite the client on save.
+        _clientNameField.text = client.fullName;
+        _clientPhoneField.text = client.phone;
         _areaId ??= client.areaId;
       });
     }
@@ -204,7 +202,7 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
         ? null
         : await ClientService.instance.findByPhone(widget.networkId, phone);
     if (byPhone != null) {
-      if (byPhone.fullName != name || byPhone.areaId != _areaId) {
+      if (byPhone.fullName != name) {
         await ClientService.instance.update(
           Client(
             id: byPhone.id,
@@ -213,7 +211,7 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
             fullName: name.isEmpty ? byPhone.fullName : name,
             phone: byPhone.phone,
             altPhone: byPhone.altPhone,
-            areaId: _areaId ?? byPhone.areaId,
+            areaId: byPhone.areaId,
             address: byPhone.address,
             connectionType: byPhone.connectionType,
             notes: byPhone.notes,

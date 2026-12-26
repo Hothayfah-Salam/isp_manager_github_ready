@@ -92,17 +92,64 @@ class DistributionService {
     }
     final db = await _db;
     final id = await db.transaction((txn) async {
+      if (area.parentId != 0) {
+        final parents = await txn.query(
+          'areas',
+          columns: ['areaType'],
+          where: 'id = ? AND networkId = ? AND deletedAt IS NULL',
+          whereArgs: [area.parentId, area.networkId],
+          limit: 1,
+        );
+        if (parents.isEmpty) {
+          throw StateError(
+            'المنطقة الرئيسية المحددة غير موجودة في هذه الشبكة.',
+          );
+        }
+        if (AreaType.parse(parents.first['areaType']?.toString()) !=
+            AreaType.main) {
+          throw StateError('المنطقة الأب يجب أن تكون منطقة رئيسية.');
+        }
+      }
+      if (area.id != null) {
+        final existing = await txn.query(
+          'areas',
+          columns: ['networkId'],
+          where: 'id = ? AND deletedAt IS NULL',
+          whereArgs: [area.id],
+          limit: 1,
+        );
+        if (existing.isEmpty ||
+            asIntOr(existing.first['networkId'], 0) != area.networkId) {
+          throw StateError('المنطقة غير موجودة في هذه الشبكة.');
+        }
+        if (area.areaType == AreaType.sub) {
+          final children =
+              Sqflite.firstIntValue(
+                await txn.rawQuery(
+                  'SELECT COUNT(*) FROM areas WHERE parentId = ? AND deletedAt IS NULL',
+                  [area.id],
+                ),
+              ) ??
+              0;
+          if (children > 0) {
+            throw StateError(
+              'لا يمكن تحويل منطقة رئيسية بها مناطق فرعية إلى منطقة فرعية.',
+            );
+          }
+        }
+      }
       int id;
       if (area.id == null) {
         id = await txn.insert('areas', area.toMap());
       } else {
         id = area.id!;
-        await txn.update(
+        final updated = await txn.update(
           'areas',
           area.toMap(),
           where: 'id = ?',
           whereArgs: [id],
         );
+        if (updated == 0) throw StateError('المنطقة غير موجودة.');
       }
       await Audit.log(
         txn,
@@ -369,12 +416,24 @@ class DistributionService {
         id = await txn.insert('points', effective.toMap());
       } else {
         id = point.id!;
-        await txn.update(
+        final existing = await txn.query(
+          'points',
+          columns: ['networkId'],
+          where: 'id = ? AND deletedAt IS NULL',
+          whereArgs: [id],
+          limit: 1,
+        );
+        if (existing.isEmpty ||
+            asIntOr(existing.first['networkId'], 0) != point.networkId) {
+          throw StateError('النقطة غير موجودة في هذه الشبكة.');
+        }
+        final updated = await txn.update(
           'points',
           point.toMap(),
           where: 'id = ?',
           whereArgs: [id],
         );
+        if (updated == 0) throw StateError('النقطة غير موجودة.');
       }
       await Audit.log(
         txn,
@@ -454,12 +513,30 @@ class DistributionService {
     if (asset.quantity < 0) {
       throw ArgumentError('الكمية لا يمكن أن تكون سالبة.');
     }
+    final db = await _db;
+    // The point and the linked purchase must live in the asset's own network;
+    // otherwise the issue movement would be booked against the wrong network
+    // and the stock ledger would disagree with the point's reports.
+    final pointRows = await db.query(
+      'points',
+      columns: ['networkId'],
+      where: 'id = ? AND deletedAt IS NULL',
+      whereArgs: [asset.pointId],
+      limit: 1,
+    );
+    if (pointRows.isEmpty ||
+        asIntOr(pointRows.first['networkId'], 0) != asset.networkId) {
+      throw StateError('النقطة غير موجودة في هذه الشبكة.');
+    }
     final inventory = InventoryService.instance;
     Purchase? purchase;
     if (asset.purchaseId != null) {
       purchase = await inventory.getPurchase(asset.purchaseId!);
       if (purchase == null) {
         throw ArgumentError('الصنف المرتبط غير موجود في المشتريات.');
+      }
+      if (purchase.networkId != asset.networkId) {
+        throw StateError('الصنف المرتبط لا ينتمي إلى شبكة هذه النقطة.');
       }
       asset = PointAsset.fromMap({
         ...asset.toMap(),
@@ -468,7 +545,6 @@ class DistributionService {
         'isManual': false,
       });
     }
-    final db = await _db;
     final id = await db.transaction((txn) async {
       int id;
       if (asset.id == null) {
@@ -569,6 +645,22 @@ class DistributionService {
     );
     if (rows.isEmpty) return;
     final asset = PointAsset.fromMap(rows.first);
+    // A ready unit deployed through this asset must be uninstalled through
+    // its own flow; deleting the asset would leave its ready record stuck in
+    // the "installed" state with no asset behind it.
+    final deployed =
+        Sqflite.firstIntValue(
+          await txn.rawQuery(
+            "SELECT COUNT(*) FROM ready_devices WHERE assetId = ? AND status = 'installed' AND deletedAt IS NULL",
+            [assetId],
+          ),
+        ) ??
+        0;
+    if (deployed > 0) {
+      throw StateError(
+        'هذا الأصل مرتبط بجهاز جاهز مثبت. أعد الجهاز من شاشة المخزون الجاهز أولًا.',
+      );
+    }
     if (asset.purchaseId != null && asset.quantity > 0) {
       final purchase = await InventoryService.instance.getPurchase(
         asset.purchaseId!,
@@ -635,6 +727,26 @@ class DistributionService {
     }
     final db = await _db;
     final id = await db.transaction((txn) async {
+      // The switch asset must belong to this point and network: a port booked
+      // against another point's switch corrupts both points' port maps.
+      final assetRows = await txn.query(
+        'point_assets',
+        columns: ['networkId', 'pointId', 'assetType'],
+        where: 'id = ? AND deletedAt IS NULL',
+        whereArgs: [port.switchAssetId],
+        limit: 1,
+      );
+      if (assetRows.isEmpty) {
+        throw StateError('السويتش غير موجود.');
+      }
+      final asset = assetRows.first;
+      if (asIntOr(asset['pointId'], 0) != port.pointId ||
+          asIntOr(asset['networkId'], 0) != port.networkId) {
+        throw StateError('السويتش لا ينتمي إلى نقطة هذا المنفذ.');
+      }
+      if (asset['assetType'] != 'switch') {
+        throw StateError('الأصل المحدد ليس سويتشًا.');
+      }
       // Linked device/client must belong to the point's network and area
       // scope: the point itself, or an area at/above the point's area. A
       // missing area on either side is unconstrained (legacy rows may have
@@ -699,9 +811,10 @@ class DistributionService {
           if (!ok && (devPointId != null || devClientId != null)) {
             throw StateError('الجهاز المرتبط خارج نطاق منطقة هذه النقطة.');
           }
-          if (port.clientId != null &&
-              devClientId != null &&
-              devClientId != port.clientId) {
+          // When both a device and a client are named, the client must be
+          // the device's owner; a device with no owner can only be linked
+          // without a client (assign the client to the device first).
+          if (port.clientId != null && devClientId != port.clientId) {
             throw StateError(
               'العميل المحدد لا يطابق عميل الجهاز المرتبط بهذا المنفذ.',
             );

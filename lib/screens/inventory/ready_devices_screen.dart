@@ -18,10 +18,14 @@ class ReadyDevicesScreen extends StatefulWidget {
 
   /// Initial filter: true shows only units still ready in stock.
   final bool readyOnly;
+
+  /// Initial search text (e.g. opened from a global-search result).
+  final String initialSearch;
   const ReadyDevicesScreen({
     super.key,
     required this.networkId,
     this.readyOnly = true,
+    this.initialSearch = '',
   });
 
   @override
@@ -36,6 +40,12 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
   void initState() {
     super.initState();
     _readyOnly = widget.readyOnly;
+    _search.text = widget.initialSearch;
+    if (widget.initialSearch.trim().isNotEmpty) {
+      // Show every unit so the searched one is visible even if already
+      // installed; the search text alone narrows the list to it.
+      _readyOnly = false;
+    }
     AppEvents.changed.addListener(_refresh);
     _search.addListener(_refresh);
   }
