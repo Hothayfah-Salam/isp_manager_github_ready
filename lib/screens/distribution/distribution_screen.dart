@@ -128,8 +128,9 @@ class _DistributionScreenState extends State<DistributionScreen>
               search: _search.text,
             ),
             builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting)
+              if (snapshot.connectionState == ConnectionState.waiting) {
                 return const Loading();
+              }
               final rows = snapshot.data ?? const <PointRow>[];
               if (rows.isEmpty) {
                 return const EmptyState(
@@ -235,8 +236,9 @@ class _DistributionScreenState extends State<DistributionScreen>
     return FutureBuilder<List<AreaRow>>(
       future: DistributionService.instance.areas(widget.networkId),
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting)
+        if (snapshot.connectionState == ConnectionState.waiting) {
           return const Loading();
+        }
         final rows = snapshot.data ?? const <AreaRow>[];
         if (rows.isEmpty) {
           return const EmptyState(
