@@ -396,6 +396,139 @@ class Centered extends StatelessWidget {
   );
 }
 
+/// Keyboard-aware bottom-sheet form shell used by every add/edit form.
+///
+/// Why a sheet instead of AlertDialog: with the soft keyboard open, a
+/// centered dialog is squeezed into the small strip above the keyboard,
+/// clipping its fields and overlapping its actions (seen on the area
+/// form). This shell instead:
+///  * lifts itself by the keyboard height (`viewInsets.bottom`),
+///  * caps its height at 92% of the screen,
+///  * keeps the title (with close button) pinned at the top,
+///  * scrolls the body when content is tall or the font scale is large,
+///  * keeps the action row pinned at the bottom, always visible:
+///    optional [leadingAction] (e.g. delete), then Cancel, then Save —
+///    Cancel/Save each take half the width at a 50px touch height.
+class FormSheet extends StatelessWidget {
+  final String title;
+  final Widget body;
+  final VoidCallback onSave;
+  final String saveLabel;
+  final VoidCallback? onCancel;
+  final Widget? leadingAction;
+  final Color? saveColor;
+  const FormSheet({
+    super.key,
+    required this.title,
+    required this.body,
+    required this.onSave,
+    this.saveLabel = 'حفظ',
+    this.onCancel,
+    this.leadingAction,
+    this.saveColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.only(bottom: keyboard),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.92,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'إغلاق',
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                child: body,
+              ),
+            ),
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+              child: Row(
+                children: [
+                  if (leadingAction != null) ...[
+                    leadingAction!,
+                    const SizedBox(width: 8),
+                  ],
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: onCancel ?? () => Navigator.pop(context),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 50),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      child: const Text('إلغاء'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: onSave,
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 50),
+                        backgroundColor: saveColor,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      child: Text(saveLabel),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Shows [builder] inside a keyboard-aware, scroll-controlled bottom
+/// sheet. Prefer this over `showDialog` for any form with text fields.
+Future<T?> showFormSheet<T>(
+  BuildContext context,
+  Widget Function(BuildContext context) builder,
+) {
+  return showModalBottomSheet<T>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: builder,
+  );
+}
+
 Future<bool> confirmDialog(
   BuildContext context, {
   required String title,

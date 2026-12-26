@@ -7,11 +7,17 @@ import '../utils/app_utils.dart';
 import 'common.dart';
 
 /// Searchable client selection dialog.
-Future<ClientSummary?> pickClient(BuildContext context,
-    {required int networkId, int? selectedId}) {
-  return showDialog<ClientSummary?>(
+Future<ClientSummary?> pickClient(
+  BuildContext context, {
+  required int networkId,
+  int? selectedId,
+}) {
+  return showModalBottomSheet<ClientSummary?>(
     context: context,
-    builder: (context) => _ClientPickerDialog(networkId: networkId, selectedId: selectedId),
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (context) =>
+        _ClientPickerDialog(networkId: networkId, selectedId: selectedId),
   );
 }
 
@@ -29,43 +35,94 @@ class _ClientPickerDialogState extends State<_ClientPickerDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('اختيار العميل'),
-      content: SizedBox(
-        width: 420,
-        height: 420,
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.only(bottom: keyboard),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+        ),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            TextField(
-              autofocus: true,
-              decoration: fieldDecoration('ابحث بالاسم أو الهاتف', icon: Icons.search),
-              onChanged: (v) => setState(() => _query = v),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'اختيار العميل',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'إغلاق',
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: 8),
-            Expanded(
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+              child: TextField(
+                autofocus: true,
+                decoration: fieldDecoration(
+                  'ابحث بالاسم أو الهاتف',
+                  icon: Icons.search,
+                ),
+                onChanged: (v) => setState(() => _query = v),
+              ),
+            ),
+            Flexible(
               child: FutureBuilder<List<ClientSummary>>(
-                future: ClientService.instance.list(widget.networkId, search: _query),
+                future: ClientService.instance.list(
+                  widget.networkId,
+                  search: _query,
+                ),
                 builder: (context, snapshot) {
                   final clients = snapshot.data;
                   if (clients == null) return const Loading();
                   if (clients.isEmpty) {
-                    return const EmptyState(
-                        icon: Icons.people_outline, title: 'لا يوجد عملاء',
-                        subtitle: 'أضف العميل أولًا من شاشة العملاء.');
+                    return const Padding(
+                      padding: EdgeInsets.all(20),
+                      child: EmptyState(
+                        icon: Icons.people_outline,
+                        title: 'لا يوجد عملاء',
+                        subtitle: 'أضف العميل أولًا من شاشة العملاء.',
+                      ),
+                    );
                   }
                   return ListView.builder(
+                    shrinkWrap: true,
                     itemCount: clients.length,
                     itemBuilder: (context, index) {
                       final c = clients[index];
                       return ListTile(
                         selected: c.client.id == widget.selectedId,
-                        leading: const CircleAvatar(child: Icon(Icons.person_outline)),
-                        title: Text(c.client.fullName),
-                        subtitle: Text([
-                          if (c.client.phone.isNotEmpty) c.client.phone,
-                          if (c.areaName.isNotEmpty) c.areaName,
-                          '${c.deviceCount} جهاز',
-                        ].join(' • ')),
+                        leading: const CircleAvatar(
+                          child: Icon(Icons.person_outline),
+                        ),
+                        title: Text(
+                          c.client.fullName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
+                          [
+                            if (c.client.phone.isNotEmpty) c.client.phone,
+                            if (c.areaName.isNotEmpty) c.areaName,
+                            '${c.deviceCount} جهاز',
+                          ].join(' • '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                         onTap: () => Navigator.pop(context, c),
                       );
                     },
@@ -73,12 +130,23 @@ class _ClientPickerDialogState extends State<_ClientPickerDialog> {
                 },
               ),
             ),
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+              child: OutlinedButton(
+                onPressed: () => Navigator.pop(context),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 50),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                child: const Text('إلغاء'),
+              ),
+            ),
           ],
         ),
       ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
-      ],
     );
   }
 }
@@ -113,12 +181,17 @@ class PointPicker extends StatelessWidget {
           decoration: fieldDecoration(label, icon: Icons.location_on_outlined),
           items: [
             if (allowNone)
-              const DropdownMenuItem<int?>(value: null, child: Text('بدون نقطة')),
+              const DropdownMenuItem<int?>(
+                value: null,
+                child: Text('بدون نقطة'),
+              ),
             for (final p in points)
               DropdownMenuItem<int?>(
                 value: p.point.id,
-                child: Text('${p.point.name}${p.areaName.isEmpty ? '' : ' — ${p.areaPath}'}',
-                    overflow: TextOverflow.ellipsis),
+                child: Text(
+                  '${p.point.name}${p.areaName.isEmpty ? '' : ' — ${p.areaPath}'}',
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
           ],
           onChanged: onChanged,
@@ -186,7 +259,9 @@ class _AreaPickerState extends State<AreaPicker> {
           _derive(rows);
         }
         final mains = rows
-            .where((a) => a.area.areaType == AreaType.main || a.area.parentId == 0)
+            .where(
+              (a) => a.area.areaType == AreaType.main || a.area.parentId == 0,
+            )
             .toList();
         final subs = _mainId == null || widget.mainOnly
             ? const <AreaRow>[]
@@ -201,15 +276,24 @@ class _AreaPickerState extends State<AreaPicker> {
               key: ValueKey('area-main-${widget.networkId}-$_mainId'),
               initialValue: mainIds.contains(_mainId) ? _mainId : null,
               isExpanded: true,
-              decoration: fieldDecoration('المنطقة الرئيسية', icon: Icons.map_outlined),
+              decoration: fieldDecoration(
+                'المنطقة الرئيسية',
+                icon: Icons.map_outlined,
+              ),
               items: [
-                const DropdownMenuItem<int?>(value: null, child: Text('بدون منطقة')),
+                const DropdownMenuItem<int?>(
+                  value: null,
+                  child: Text('بدون منطقة'),
+                ),
                 for (final a in mains)
                   DropdownMenuItem<int?>(
                     value: a.area.id,
                     child: Text(
-                        a.area.code.isEmpty ? a.area.name : '${a.area.name} (${a.area.code})',
-                        overflow: TextOverflow.ellipsis),
+                      a.area.code.isEmpty
+                          ? a.area.name
+                          : '${a.area.name} (${a.area.code})',
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
               ],
               onChanged: (v) {
@@ -226,17 +310,24 @@ class _AreaPickerState extends State<AreaPicker> {
                 key: ValueKey('area-sub-$_mainId-$_subId'),
                 initialValue: subIds.contains(_subId) ? _subId : null,
                 isExpanded: true,
-                decoration:
-                    fieldDecoration('المنطقة الفرعية', icon: Icons.subdirectory_arrow_left),
+                decoration: fieldDecoration(
+                  'المنطقة الفرعية',
+                  icon: Icons.subdirectory_arrow_left,
+                ),
                 items: [
                   const DropdownMenuItem<int?>(
-                      value: null, child: Text('كل المناطق الفرعية')),
+                    value: null,
+                    child: Text('كل المناطق الفرعية'),
+                  ),
                   for (final a in subs)
                     DropdownMenuItem<int?>(
                       value: a.area.id,
                       child: Text(
-                          a.area.code.isEmpty ? a.area.name : '${a.area.name} (${a.area.code})',
-                          overflow: TextOverflow.ellipsis),
+                        a.area.code.isEmpty
+                            ? a.area.name
+                            : '${a.area.name} (${a.area.code})',
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                 ],
                 onChanged: (v) {

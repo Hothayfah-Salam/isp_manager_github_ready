@@ -53,27 +53,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _wipe() async {
     final controller = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('حذف جميع البيانات'),
-        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('سيتم حذف كل الشبكات والعملاء والأجهزة والنقاط والمشتريات وحركات المخزون نهائيًا. '
-              'أنشئ نسخة احتياطية أولًا إن أردت الرجوع لاحقًا.'),
-          const SizedBox(height: 12),
-          TextField(
-            controller: controller,
-            decoration: const InputDecoration(hintText: 'اكتب: حذف'),
-          ),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.red),
-            onPressed: () => Navigator.pop(context, controller.text.trim() == 'حذف'),
-            child: const Text('حذف كل شيء'),
-          ),
-        ],
+    final ok = await showFormSheet<bool>(
+      context,
+      (context) => FormSheet(
+        title: 'حذف جميع البيانات',
+        saveLabel: 'حذف كل شيء',
+        saveColor: AppColors.red,
+        onSave: () => Navigator.pop(context, controller.text.trim() == 'حذف'),
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'سيتم حذف كل الشبكات والعملاء والأجهزة والنقاط والمشتريات وحركات المخزون نهائيًا. '
+              'أنشئ نسخة احتياطية أولًا إن أردت الرجوع لاحقًا.',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              autofocus: true,
+              textInputAction: TextInputAction.done,
+              decoration: const InputDecoration(hintText: 'اكتب: حذف'),
+            ),
+          ],
+        ),
       ),
     );
     controller.dispose();
@@ -102,30 +105,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
               title: const Text('النسخ الاحتياطي والاستعادة'),
               subtitle: const Text('نسخة مشفرة بالكامل بكلمة مرور'),
               trailing: const Icon(Icons.arrow_back_ios_new, size: 14),
-              onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const BackupScreen())),
+              onTap: () => Navigator.of(
+                context,
+              ).push(MaterialPageRoute(builder: (_) => const BackupScreen())),
             ),
             ListTile(
               leading: Icon(_lockEnabled ? Icons.lock : Icons.lock_open),
               title: const Text('قفل التطبيق'),
               subtitle: Text(_lockEnabled ? 'مفعّل برمز سري' : 'غير مفعّل'),
               trailing: const Icon(Icons.arrow_back_ios_new, size: 14),
-              onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const SecurityScreen())),
+              onTap: () => Navigator.of(
+                context,
+              ).push(MaterialPageRoute(builder: (_) => const SecurityScreen())),
             ),
             ListTile(
               leading: const Icon(Icons.history),
               title: const Text('سجل النشاط'),
               trailing: const Icon(Icons.arrow_back_ios_new, size: 14),
-              onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const AuditScreen())),
+              onTap: () => Navigator.of(
+                context,
+              ).push(MaterialPageRoute(builder: (_) => const AuditScreen())),
             ),
             const Divider(),
             _header('التنبيهات'),
             SwitchListTile(
               secondary: const Icon(Icons.notifications_active_outlined),
               title: const Text('إشعارات على الهاتف'),
-              subtitle: const Text('تنبيه عند وجود مخزون منخفض أو جهاز يحتاج متابعة'),
+              subtitle: const Text(
+                'تنبيه عند وجود مخزون منخفض أو جهاز يحتاج متابعة',
+              ),
               value: _notifications,
               onChanged: (v) async {
                 await SettingsService.instance.setNotificationsEnabled(v);
@@ -147,7 +155,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   DropdownMenuItem(value: 30, child: Text('30 يومًا')),
                 ],
                 onChanged: (v) async {
-                  if (v != null) await SettingsService.instance.setFollowUpDays(v);
+                  if (v != null) {
+                    await SettingsService.instance.setFollowUpDays(v);
+                  }
                 },
               ),
             ),
@@ -155,14 +165,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
             _header('منطقة الخطر'),
             ListTile(
               leading: const Icon(Icons.delete_forever, color: AppColors.red),
-              title: const Text('حذف جميع البيانات', style: TextStyle(color: AppColors.red)),
+              title: const Text(
+                'حذف جميع البيانات',
+                style: TextStyle(color: AppColors.red),
+              ),
               onTap: _wipe,
             ),
             const Divider(),
             const ListTile(
               leading: Icon(Icons.info_outline),
               title: Text('مكاري سوفت لإدارة الشبكات'),
-              subtitle: Text('الإصدار 2.0.0 — يعمل دون إنترنت، وبياناتك على جهازك فقط'),
+              subtitle: Text(
+                'الإصدار 2.0.0 — يعمل دون إنترنت، وبياناتك على جهازك فقط',
+              ),
             ),
           ],
         ),
@@ -171,8 +186,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _header(String text) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-        child: Text(text,
-            style: const TextStyle(color: AppColors.cyan, fontWeight: FontWeight.bold, fontSize: 13)),
-      );
+    padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+    child: Text(
+      text,
+      style: const TextStyle(
+        color: AppColors.cyan,
+        fontWeight: FontWeight.bold,
+        fontSize: 13,
+      ),
+    ),
+  );
 }

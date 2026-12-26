@@ -17,54 +17,159 @@ class ReportsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final reports = <(String, String, IconData, Color, Future<List<ReportTable>> Function())>[
-      ('كل الأجهزة', 'مع العميل والنقطة والحالة', Icons.devices_other, AppColors.blue,
-          () async => [await ReportService.instance.devices(networkId)]),
-      ('أجهزة البث', 'VBNT وOpenWrt وغيرها', Icons.cell_tower, AppColors.cyan,
-          () async => [await ReportService.instance.devices(networkId, kind: DeviceKind.broadcast)]),
-      ('الأجهزة المنزلية', 'أجهزة العملاء', Icons.router_outlined, AppColors.blue,
-          () async => [await ReportService.instance.devices(networkId, kind: DeviceKind.home)]),
-      ('الأجهزة التي تحتاج متابعة', 'متابعة، متوقفة، تالفة', Icons.build_outlined, AppColors.orange,
-          () async => [
-                await ReportService.instance.devices(networkId, status: DeviceStatus.followUp),
-                await ReportService.instance.devices(networkId, status: DeviceStatus.stopped),
-                await ReportService.instance.devices(networkId, status: DeviceStatus.damaged),
-              ]),
-      ('العملاء', 'مع عدد الأجهزة', Icons.people_outline, AppColors.green,
-          () async => [await ReportService.instance.clients(networkId)]),
-      ('النقاط والمناطق', 'الأجهزة والمخزون لكل نقطة', Icons.location_on_outlined, AppColors.orange,
-          () async => [await ReportService.instance.pointsReport(networkId)]),
-      ('الأجهزة الجاهزة', 'الوحدات المهيأة بالمخزون وحالة تركيبها', Icons.tune, AppColors.cyan,
-          () async => [await ReportService.instance.readyDevices(networkId)]),
-      ('رصيد المخزون', 'المستلم والمصروف والمتبقي', Icons.inventory_2_outlined, AppColors.yellow,
-          () async => [await ReportService.instance.inventory(networkId)]),
-      ('حركات المخزون', 'صرف وإرجاع وتحويل وتسوية', Icons.history, AppColors.cyan,
-          () async {
-            final range = await _pickRange(context);
-            if (range == null) return const [];
-            return [await ReportService.instance.movements(networkId, from: range.$1, to: range.$2)];
-          }),
-      ('المشتريات', 'الإجمالي بكل عملة', Icons.shopping_cart_outlined, AppColors.green,
-          () async {
-            final range = await _pickRange(context);
-            if (range == null) return const [];
-            return [await ReportService.instance.purchases(networkId, from: range.$1, to: range.$2)];
-          }),
-      ('التنبيهات', 'الحالة الحالية', Icons.notifications_active_outlined, AppColors.red,
-          () async {
-            final days = await SettingsService.instance.followUpDays();
-            return [await ReportService.instance.alerts(networkId, followUpDays: days)];
-          }),
-      ('التقرير الشامل', 'كل التقارير في ملف واحد', Icons.summarize_outlined, AppColors.purple,
-          () async => [
-                await ReportService.instance.devices(networkId),
-                await ReportService.instance.clients(networkId),
-                await ReportService.instance.pointsReport(networkId),
-                await ReportService.instance.inventory(networkId),
-                await ReportService.instance.purchases(networkId),
-                await ReportService.instance.movements(networkId),
-              ]),
-    ];
+    final reports =
+        <
+          (
+            String,
+            String,
+            IconData,
+            Color,
+            Future<List<ReportTable>> Function(),
+          )
+        >[
+          (
+            'كل الأجهزة',
+            'مع العميل والنقطة والحالة',
+            Icons.devices_other,
+            AppColors.blue,
+            () async => [await ReportService.instance.devices(networkId)],
+          ),
+          (
+            'أجهزة البث',
+            'VBNT وOpenWrt وغيرها',
+            Icons.cell_tower,
+            AppColors.cyan,
+            () async => [
+              await ReportService.instance.devices(
+                networkId,
+                kind: DeviceKind.broadcast,
+              ),
+            ],
+          ),
+          (
+            'الأجهزة المنزلية',
+            'أجهزة العملاء',
+            Icons.router_outlined,
+            AppColors.blue,
+            () async => [
+              await ReportService.instance.devices(
+                networkId,
+                kind: DeviceKind.home,
+              ),
+            ],
+          ),
+          (
+            'الأجهزة التي تحتاج متابعة',
+            'متابعة، متوقفة، تالفة',
+            Icons.build_outlined,
+            AppColors.orange,
+            () async => [
+              await ReportService.instance.devices(
+                networkId,
+                status: DeviceStatus.followUp,
+              ),
+              await ReportService.instance.devices(
+                networkId,
+                status: DeviceStatus.stopped,
+              ),
+              await ReportService.instance.devices(
+                networkId,
+                status: DeviceStatus.damaged,
+              ),
+            ],
+          ),
+          (
+            'العملاء',
+            'مع عدد الأجهزة',
+            Icons.people_outline,
+            AppColors.green,
+            () async => [await ReportService.instance.clients(networkId)],
+          ),
+          (
+            'النقاط والمناطق',
+            'الأجهزة والمخزون لكل نقطة',
+            Icons.location_on_outlined,
+            AppColors.orange,
+            () async => [await ReportService.instance.pointsReport(networkId)],
+          ),
+          (
+            'الأجهزة الجاهزة',
+            'الوحدات المهيأة بالمخزون وحالة تركيبها',
+            Icons.tune,
+            AppColors.cyan,
+            () async => [await ReportService.instance.readyDevices(networkId)],
+          ),
+          (
+            'رصيد المخزون',
+            'المستلم والمصروف والمتبقي',
+            Icons.inventory_2_outlined,
+            AppColors.yellow,
+            () async => [await ReportService.instance.inventory(networkId)],
+          ),
+          (
+            'حركات المخزون',
+            'صرف وإرجاع وتحويل وتسوية',
+            Icons.history,
+            AppColors.cyan,
+            () async {
+              final range = await _pickRange(context);
+              if (range == null) return const [];
+              return [
+                await ReportService.instance.movements(
+                  networkId,
+                  from: range.$1,
+                  to: range.$2,
+                ),
+              ];
+            },
+          ),
+          (
+            'المشتريات',
+            'الإجمالي بكل عملة',
+            Icons.shopping_cart_outlined,
+            AppColors.green,
+            () async {
+              final range = await _pickRange(context);
+              if (range == null) return const [];
+              return [
+                await ReportService.instance.purchases(
+                  networkId,
+                  from: range.$1,
+                  to: range.$2,
+                ),
+              ];
+            },
+          ),
+          (
+            'التنبيهات',
+            'الحالة الحالية',
+            Icons.notifications_active_outlined,
+            AppColors.red,
+            () async {
+              final days = await SettingsService.instance.followUpDays();
+              return [
+                await ReportService.instance.alerts(
+                  networkId,
+                  followUpDays: days,
+                ),
+              ];
+            },
+          ),
+          (
+            'التقرير الشامل',
+            'كل التقارير في ملف واحد',
+            Icons.summarize_outlined,
+            AppColors.purple,
+            () async => [
+              await ReportService.instance.devices(networkId),
+              await ReportService.instance.clients(networkId),
+              await ReportService.instance.pointsReport(networkId),
+              await ReportService.instance.inventory(networkId),
+              await ReportService.instance.purchases(networkId),
+              await ReportService.instance.movements(networkId),
+            ],
+          ),
+        ];
     return Scaffold(
       appBar: AppBar(title: const Text('التقارير')),
       body: Centered(
@@ -77,25 +182,42 @@ class ReportsScreen extends StatelessWidget {
             return AppCard(
               onTap: () => _open(context, r.$5),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Row(children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: r.$4.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(12),
+              child: Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: r.$4.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(r.$3, color: r.$4),
                   ),
-                  child: Icon(r.$3, color: r.$4),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(r.$1, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                    Text(r.$2, style: const TextStyle(color: AppColors.muted, fontSize: 12)),
-                  ]),
-                ),
-                const Icon(Icons.arrow_back_ios_new, size: 14),
-              ]),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          r.$1,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 15,
+                          ),
+                        ),
+                        Text(
+                          r.$2,
+                          style: const TextStyle(
+                            color: AppColors.muted,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.arrow_back_ios_new, size: 14),
+                ],
+              ),
             );
           },
         ),
@@ -103,57 +225,78 @@ class ReportsScreen extends StatelessWidget {
     );
   }
 
-  Future<void> _open(BuildContext context, Future<List<ReportTable>> Function() loader) async {
+  Future<void> _open(
+    BuildContext context,
+    Future<List<ReportTable>> Function() loader,
+  ) async {
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
     try {
       final tables = await loader();
       if (tables.isEmpty || !context.mounted) return;
       final network = await ReportService.instance.network(networkId);
-      navigator.push(MaterialPageRoute(
+      navigator.push(
+        MaterialPageRoute(
           builder: (_) => ReportPreviewScreen(
-              tables: tables, networkName: network?.name ?? '', networkId: networkId)));
+            tables: tables,
+            networkName: network?.name ?? '',
+            networkId: networkId,
+          ),
+        ),
+      );
     } catch (error) {
-      messenger.showSnackBar(SnackBar(content: Text(friendlyError(error)), backgroundColor: AppColors.red));
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(friendlyError(error)),
+          backgroundColor: AppColors.red,
+        ),
+      );
     }
   }
 }
 
 Future<(String?, String?)?> _pickRange(BuildContext context) async {
-  final from = TextEditingController(text: formatDate(DateTime.now().subtract(const Duration(days: 30))));
+  final from = TextEditingController(
+    text: formatDate(DateTime.now().subtract(const Duration(days: 30))),
+  );
   final to = TextEditingController(text: formatDate(DateTime.now()));
-  final ok = await showDialog<bool>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('الفترة'),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
-        TextField(
-          controller: from,
-          readOnly: true,
-          decoration: fieldDecoration('من', icon: Icons.event),
-          onTap: () async {
-            final d = await pickDate(context, label: 'من');
-            if (d != null) from.text = d;
-          },
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: to,
-          readOnly: true,
-          decoration: fieldDecoration('إلى', icon: Icons.event),
-          onTap: () async {
-            final d = await pickDate(context, label: 'إلى');
-            if (d != null) to.text = d;
-          },
-        ),
-      ]),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('عرض')),
-      ],
+  final ok = await showFormSheet<bool>(
+    context,
+    (context) => FormSheet(
+      title: 'الفترة',
+      saveLabel: 'عرض',
+      onSave: () => Navigator.pop(context, true),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: from,
+            readOnly: true,
+            decoration: fieldDecoration('من', icon: Icons.event),
+            onTap: () async {
+              final d = await pickDate(context, label: 'من');
+              if (d != null) from.text = d;
+            },
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: to,
+            readOnly: true,
+            decoration: fieldDecoration('إلى', icon: Icons.event),
+            onTap: () async {
+              final d = await pickDate(context, label: 'إلى');
+              if (d != null) to.text = d;
+            },
+          ),
+        ],
+      ),
     ),
   );
-  return ok == true ? (from.text, to.text) : null;
+  final result = ok == true ? (from.text, to.text) : null;
+  from.dispose();
+  to.dispose();
+  return result;
 }
 
 class ReportPreviewScreen extends StatefulWidget {
@@ -189,7 +332,10 @@ class _ReportPreviewScreenState extends State<ReportPreviewScreen> {
       final String extension;
       switch (kind) {
         case 'pdf':
-          bytes = await ExportService.instance.toPdf(tables, networkName: widget.networkName);
+          bytes = await ExportService.instance.toPdf(
+            tables,
+            networkName: widget.networkName,
+          );
           extension = 'pdf';
         case 'xlsx':
           bytes = ExportService.instance.toXlsx(tables);
@@ -199,7 +345,8 @@ class _ReportPreviewScreenState extends State<ReportPreviewScreen> {
           extension = 'csv';
       }
       if (!mounted) return;
-      final name = '${widget.networkName.isEmpty ? 'makari' : widget.networkName}_'
+      final name =
+          '${widget.networkName.isEmpty ? 'makari' : widget.networkName}_'
           '${(_table?.title ?? 'report').replaceAll(RegExp(r'[\\/:*?"<>| ]'), '_')}_'
           '${formatDate(DateTime.now())}.$extension';
       if (kind == 'pdf') {
@@ -232,56 +379,81 @@ class _ReportPreviewScreenState extends State<ReportPreviewScreen> {
             enabled: !_busy,
             onSelected: _save,
             itemBuilder: (context) => [
-              const PopupMenuItem(value: 'pdf', child: ListTile(leading: Icon(Icons.picture_as_pdf_outlined), title: Text('PDF ومشاركة'))),
-              const PopupMenuItem(value: 'xlsx', child: ListTile(leading: Icon(Icons.table_chart_outlined), title: Text('Excel'))),
+              const PopupMenuItem(
+                value: 'pdf',
+                child: ListTile(
+                  leading: Icon(Icons.picture_as_pdf_outlined),
+                  title: Text('PDF ومشاركة'),
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'xlsx',
+                child: ListTile(
+                  leading: Icon(Icons.table_chart_outlined),
+                  title: Text('Excel'),
+                ),
+              ),
               if (_table != null)
-                const PopupMenuItem(value: 'csv', child: ListTile(leading: Icon(Icons.text_snippet_outlined), title: Text('CSV'))),
+                const PopupMenuItem(
+                  value: 'csv',
+                  child: ListTile(
+                    leading: Icon(Icons.text_snippet_outlined),
+                    title: Text('CSV'),
+                  ),
+                ),
             ],
           ),
         ],
       ),
-      body: Column(children: [
-        if (_busy) const LinearProgressIndicator(),
-        if (widget.tables.length > 1)
-          SizedBox(
-            height: 46,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              children: [
-                ChoiceChip(
-                  label: const Text('الكل'),
-                  selected: _table == null,
-                  onSelected: (_) => setState(() => _table = null),
+      body: Column(
+        children: [
+          if (_busy) const LinearProgressIndicator(),
+          if (widget.tables.length > 1)
+            SizedBox(
+              height: 46,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
                 ),
-                const SizedBox(width: 8),
-                for (final t in widget.tables)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 8),
-                    child: ChoiceChip(
-                      label: Text(t.title),
-                      selected: _table == t,
-                      onSelected: (_) => setState(() => _table = t),
-                    ),
+                children: [
+                  ChoiceChip(
+                    label: const Text('الكل'),
+                    selected: _table == null,
+                    onSelected: (_) => setState(() => _table = null),
                   ),
-              ],
-            ),
-          ),
-        Expanded(
-          child: table == null
-              ? ListView(
-                  padding: const EdgeInsets.all(12),
-                  children: [
-                    for (final t in widget.tables)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: AppCard(child: Text('${t.title}: ${t.rows.length} سجل')),
+                  const SizedBox(width: 8),
+                  for (final t in widget.tables)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 8),
+                      child: ChoiceChip(
+                        label: Text(t.title),
+                        selected: _table == t,
+                        onSelected: (_) => setState(() => _table = t),
                       ),
-                  ],
-                )
-              : _TableView(table: table),
-        ),
-      ]),
+                    ),
+                ],
+              ),
+            ),
+          Expanded(
+            child: table == null
+                ? ListView(
+                    padding: const EdgeInsets.all(12),
+                    children: [
+                      for (final t in widget.tables)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: AppCard(
+                            child: Text('${t.title}: ${t.rows.length} سجل'),
+                          ),
+                        ),
+                    ],
+                  )
+                : _TableView(table: table),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -293,34 +465,59 @@ class _TableView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (table.rows.isEmpty) {
-      return EmptyState(icon: Icons.inbox_outlined, title: 'لا توجد بيانات', subtitle: table.subtitle);
+      return EmptyState(
+        icon: Icons.inbox_outlined,
+        title: 'لا توجد بيانات',
+        subtitle: table.subtitle,
+      );
     }
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-        child: Text(table.subtitle, style: const TextStyle(color: AppColors.muted, fontSize: 12)),
-      ),
-      Expanded(
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: Text(
+            table.subtitle,
+            style: const TextStyle(color: AppColors.muted, fontSize: 12),
+          ),
+        ),
+        Expanded(
           child: SingleChildScrollView(
-            child: DataTable(
-              headingRowColor: WidgetStatePropertyAll(AppColors.raised),
-              columns: [for (final c in table.columns) DataColumn(label: Text(c, style: const TextStyle(fontWeight: FontWeight.bold)))],
-              rows: [
-                for (final row in table.rows.take(300))
-                  DataRow(cells: [for (final cell in row) DataCell(Text(cell, overflow: TextOverflow.ellipsis))]),
-              ],
+            scrollDirection: Axis.horizontal,
+            child: SingleChildScrollView(
+              child: DataTable(
+                headingRowColor: WidgetStatePropertyAll(AppColors.raised),
+                columns: [
+                  for (final c in table.columns)
+                    DataColumn(
+                      label: Text(
+                        c,
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                ],
+                rows: [
+                  for (final row in table.rows.take(300))
+                    DataRow(
+                      cells: [
+                        for (final cell in row)
+                          DataCell(Text(cell, overflow: TextOverflow.ellipsis)),
+                      ],
+                    ),
+                ],
+              ),
             ),
           ),
         ),
-      ),
-      if (table.rows.length > 300)
-        Padding(
-          padding: const EdgeInsets.all(8),
-          child: Text('المعاينة تعرض 300 سجل؛ التصدير يشمل كل السجلات (${table.rows.length}).',
-              style: const TextStyle(color: AppColors.muted, fontSize: 12)),
-        ),
-    ]);
+        if (table.rows.length > 300)
+          Padding(
+            padding: const EdgeInsets.all(8),
+            child: Text(
+              'المعاينة تعرض 300 سجل؛ التصدير يشمل كل السجلات (${table.rows.length}).',
+              style: const TextStyle(color: AppColors.muted, fontSize: 12),
+            ),
+          ),
+      ],
+    );
   }
 }

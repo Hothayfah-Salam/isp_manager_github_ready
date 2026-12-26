@@ -59,7 +59,9 @@ class _SecurityScreenState extends State<SecurityScreen> {
     final pin = await _ask('أدخل الرمز الجديد (4–12 رقمًا)');
     if (pin == null) return;
     if (!AppLockService.isValidPin(pin)) {
-      if (mounted) showSnack(context, 'الرمز يجب أن يكون من 4 إلى 12 رقمًا', error: true);
+      if (mounted) {
+        showSnack(context, 'الرمز يجب أن يكون من 4 إلى 12 رقمًا', error: true);
+      }
       return;
     }
     final confirm = await _ask('تأكيد الرمز');
@@ -86,23 +88,22 @@ class _SecurityScreenState extends State<SecurityScreen> {
 
   Future<String?> _ask(String title, {bool obscure = false}) async {
     final controller = TextEditingController();
-    final result = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: TextField(
+    final result = await showFormSheet<String>(
+      context,
+      (context) => FormSheet(
+        title: title,
+        saveLabel: 'تأكيد',
+        onSave: () => Navigator.pop(context, controller.text),
+        body: TextField(
           controller: controller,
           autofocus: true,
           obscureText: obscure,
           keyboardType: TextInputType.number,
+          textInputAction: TextInputAction.done,
           maxLength: 12,
           decoration: const InputDecoration(counterText: ''),
           onSubmitted: (v) => Navigator.pop(context, v),
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(context, controller.text), child: const Text('تأكيد')),
-        ],
       ),
     );
     controller.dispose();
@@ -150,14 +151,20 @@ class _SecurityScreenState extends State<SecurityScreen> {
                     DropdownMenuItem(value: 15, child: Text('15 دقيقة')),
                   ],
                   onChanged: (v) async {
-                    if (v != null) await AppLockService.instance.setTimeoutMinutes(v);
+                    if (v != null) {
+                      await AppLockService.instance.setTimeoutMinutes(v);
+                    }
                   },
                 ),
               ),
               SwitchListTile(
                 secondary: const Icon(Icons.fingerprint),
                 title: const Text('فتح بالبصمة'),
-                subtitle: Text(_biometricAvailable ? 'مؤمن ببصمة الجهاز' : 'غير متاح على هذا الجهاز'),
+                subtitle: Text(
+                  _biometricAvailable
+                      ? 'مؤمن ببصمة الجهاز'
+                      : 'غير متاح على هذا الجهاز',
+                ),
                 value: _biometric && _biometricAvailable,
                 onChanged: _biometricAvailable
                     ? (v) => AppLockService.instance.setBiometricEnabled(v)

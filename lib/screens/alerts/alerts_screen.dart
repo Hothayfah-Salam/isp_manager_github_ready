@@ -85,11 +85,14 @@ class _AlertsScreenState extends State<AlertsScreen> {
 
   Future<void> _snooze(AppAlert alert) async {
     final note = TextEditingController();
-    final choice = await showDialog<Duration>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(alert.title),
-        content: Column(
+    final choice = await showFormSheet<Duration>(
+      context,
+      (context) => FormSheet(
+        title: alert.title,
+        saveLabel: 'تأجيل أسبوع',
+        onSave: () => Navigator.pop(context, const Duration(days: 7)),
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
             const Text(
@@ -99,28 +102,37 @@ class _AlertsScreenState extends State<AlertsScreen> {
             const SizedBox(height: 12),
             TextField(
               controller: note,
+              textInputAction: TextInputAction.done,
               decoration: fieldDecoration('سبب التأجيل (اختياري)'),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () =>
+                        Navigator.pop(context, const Duration(days: 1)),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 48),
+                    ),
+                    child: const Text('يوم'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () =>
+                        Navigator.pop(context, const Duration(days: 3)),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 48),
+                    ),
+                    child: const Text('3 أيام'),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('إلغاء'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, const Duration(days: 1)),
-            child: const Text('يوم'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, const Duration(days: 3)),
-            child: const Text('3 أيام'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, const Duration(days: 7)),
-            child: const Text('أسبوع'),
-          ),
-        ],
       ),
     );
     final text = note.text;

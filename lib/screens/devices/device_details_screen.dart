@@ -455,25 +455,19 @@ class _DeviceDetailsScreenState extends State<DeviceDetailsScreen> {
 
   Future<String> _askNote(String title) async {
     final controller = TextEditingController();
-    final result = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: TextField(
+    final result = await showFormSheet<String>(
+      context,
+      (context) => FormSheet(
+        title: title,
+        saveLabel: 'تسجيل',
+        onSave: () => Navigator.pop(context, controller.text),
+        body: TextField(
           controller: controller,
+          autofocus: true,
           maxLines: 3,
+          textInputAction: TextInputAction.done,
           decoration: const InputDecoration(hintText: 'اكتب هنا'),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text),
-            child: const Text('تسجيل'),
-          ),
-        ],
       ),
     );
     controller.dispose();

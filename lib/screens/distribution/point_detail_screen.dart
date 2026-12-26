@@ -677,86 +677,76 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
     final formKey = GlobalKey<FormState>();
     var switchId = switches.first.id!;
     int? deviceId = devices.first.device.id;
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
-          title: const Text('ربط جهاز بث بسويتش'),
-          content: SizedBox(
-            width: 420,
-            child: Form(
-              key: formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  DropdownButtonFormField<int>(
-                    initialValue: switchId,
-                    decoration: fieldDecoration('السويتش'),
-                    items: [
-                      for (final s in switches)
-                        DropdownMenuItem(value: s.id, child: Text(s.name)),
-                    ],
-                    onChanged: (v) => setState(() => switchId = v ?? switchId),
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<int?>(
-                    initialValue: deviceId,
-                    isExpanded: true,
-                    decoration: fieldDecoration('جهاز البث'),
-                    items: [
-                      for (final d in devices)
-                        DropdownMenuItem<int?>(
-                          value: d.device.id,
-                          child: Text(
-                            DeviceService.displayName(d.device),
-                            overflow: TextOverflow.ellipsis,
-                          ),
+    final saved = await showFormSheet<bool>(
+      context,
+      (context) => StatefulBuilder(
+        builder: (context, setState) => FormSheet(
+          title: 'ربط جهاز بث بسويتش',
+          saveLabel: 'حفظ الربط',
+          onSave: () async {
+            if (!formKey.currentState!.validate() || deviceId == null) {
+              return;
+            }
+            try {
+              await DistributionService.instance.saveBroadcastLink(
+                SwitchBroadcastLink(
+                  id: link?.id,
+                  uuid: link?.uuid ?? newUuid(),
+                  networkId: networkId,
+                  pointId: pointId,
+                  switchAssetId: switchId,
+                  deviceId: deviceId!,
+                  notes: notes.text,
+                ),
+              );
+              if (context.mounted) Navigator.pop(context, true);
+            } catch (error) {
+              if (context.mounted) showError(context, error);
+            }
+          },
+          body: Form(
+            key: formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DropdownButtonFormField<int>(
+                  initialValue: switchId,
+                  decoration: fieldDecoration('السويتش'),
+                  items: [
+                    for (final s in switches)
+                      DropdownMenuItem(value: s.id, child: Text(s.name)),
+                  ],
+                  onChanged: (v) => setState(() => switchId = v ?? switchId),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<int?>(
+                  initialValue: deviceId,
+                  isExpanded: true,
+                  decoration: fieldDecoration('جهاز البث'),
+                  items: [
+                    for (final d in devices)
+                      DropdownMenuItem<int?>(
+                        value: d.device.id,
+                        child: Text(
+                          DeviceService.displayName(d.device),
+                          overflow: TextOverflow.ellipsis,
                         ),
-                    ],
-                    onChanged: (v) => setState(() => deviceId = v),
+                      ),
+                  ],
+                  onChanged: (v) => setState(() => deviceId = v),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: notes,
+                  textInputAction: TextInputAction.done,
+                  decoration: fieldDecoration(
+                    'ملاحظات الربط',
+                    icon: Icons.notes,
                   ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: notes,
-                    decoration: fieldDecoration(
-                      'ملاحظات الربط',
-                      icon: Icons.notes,
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('إلغاء'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                if (!formKey.currentState!.validate() || deviceId == null) {
-                  return;
-                }
-                try {
-                  await DistributionService.instance.saveBroadcastLink(
-                    SwitchBroadcastLink(
-                      id: link?.id,
-                      uuid: link?.uuid ?? newUuid(),
-                      networkId: networkId,
-                      pointId: pointId,
-                      switchAssetId: switchId,
-                      deviceId: deviceId!,
-                      notes: notes.text,
-                    ),
-                  );
-                  if (context.mounted) Navigator.pop(context, true);
-                } catch (error) {
-                  if (context.mounted) showError(context, error);
-                }
-              },
-              child: const Text('حفظ الربط'),
-            ),
-          ],
         ),
       ),
     );
@@ -774,151 +764,132 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
     var type = asset?.assetType ?? AssetType.switch_;
     var condition = asset?.conditionStatus ?? AssetCondition.good;
     int? purchaseId = asset?.purchaseId;
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
-          title: Text(asset == null ? 'إضافة أصل للنقطة' : 'تعديل الأصل'),
-          content: SizedBox(
-            width: 440,
-            child: Form(
-              key: formKey,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextFormField(
-                      controller: name,
-                      autofocus: true,
-                      decoration: fieldDecoration(
-                        'اسم الجهاز',
-                        icon: Icons.badge_outlined,
-                      ),
-                      validator: (value) =>
-                          validateRequired(value, field: 'اسم الجهاز'),
-                    ),
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<AssetType>(
-                      initialValue: type,
-                      decoration: fieldDecoration('نوع الأصل'),
-                      items: [
-                        for (final t in AssetType.values)
-                          DropdownMenuItem(value: t, child: Text(t.label)),
-                      ],
-                      onChanged: (v) =>
-                          setState(() => type = v ?? AssetType.other),
-                    ),
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<AssetCondition>(
-                      initialValue: condition,
-                      decoration: fieldDecoration('حالة الأصل'),
-                      items: [
-                        for (final c in AssetCondition.values)
-                          DropdownMenuItem(value: c, child: Text(c.label)),
-                      ],
-                      onChanged: (v) =>
-                          setState(() => condition = v ?? AssetCondition.good),
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: model,
-                      decoration: fieldDecoration(
-                        'الموديل',
-                        icon: Icons.memory_outlined,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: qty,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      decoration: fieldDecoration(
-                        'الكمية',
-                        icon: Icons.numbers,
-                      ),
-                      validator: (value) => v.validateNonNegativeNumber(value),
-                    ),
-                    const SizedBox(height: 12),
-                    FutureBuilder<List<StockItem>>(
-                      future: InventoryService.instance.stock(networkId),
-                      builder: (context, snapshot) {
-                        final items = snapshot.data ?? const <StockItem>[];
-                        final ids = items.map((i) => i.purchase.id).toSet();
-                        return DropdownButtonFormField<int?>(
-                          initialValue: ids.contains(purchaseId)
-                              ? purchaseId
-                              : null,
-                          isExpanded: true,
-                          decoration: fieldDecoration('ربط بالمخزون (اختياري)'),
-                          items: [
-                            const DropdownMenuItem<int?>(
-                              value: null,
-                              child: Text('بدون ربط — جهاز قديم / يدوي'),
-                            ),
-                            for (final item in items)
-                              DropdownMenuItem<int?>(
-                                value: item.purchase.id,
-                                child: Text(
-                                  '${item.purchase.itemName} — المتاح ${formatQuantity(item.balance)}',
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                          ],
-                          onChanged: (value) =>
-                              setState(() => purchaseId = value),
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 6),
-                    const Text(
-                      'عند الربط بالمخزون يُخصم تركيب الجهاز من الرصيد ويُسجَّل كحركة صرف للنقطة.',
-                      style: TextStyle(color: AppColors.muted, fontSize: 11),
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: notes,
-                      maxLines: 2,
-                      decoration: fieldDecoration('ملاحظات', icon: Icons.notes),
-                    ),
-                  ],
+    final saved = await showFormSheet<bool>(
+      context,
+      (context) => StatefulBuilder(
+        builder: (context, setState) => FormSheet(
+          title: asset == null ? 'إضافة أصل للنقطة' : 'تعديل الأصل',
+          onSave: () async {
+            if (!formKey.currentState!.validate()) return;
+            try {
+              await DistributionService.instance.saveAsset(
+                PointAsset(
+                  id: asset?.id,
+                  uuid: asset?.uuid ?? newUuid(),
+                  networkId: networkId,
+                  pointId: pointId,
+                  purchaseId: purchaseId,
+                  name: name.text,
+                  assetType: type,
+                  model: model.text,
+                  quantity: v.parseDecimal(qty.text) ?? 1,
+                  isManual: purchaseId == null,
+                  conditionStatus: condition,
+                  notes: notes.text,
                 ),
-              ),
+              );
+              if (context.mounted) Navigator.pop(context, true);
+            } catch (error) {
+              if (context.mounted) showError(context, error);
+            }
+          },
+          body: Form(
+            key: formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextFormField(
+                  controller: name,
+                  autofocus: true,
+                  decoration: fieldDecoration(
+                    'اسم الجهاز',
+                    icon: Icons.badge_outlined,
+                  ),
+                  validator: (value) =>
+                      validateRequired(value, field: 'اسم الجهاز'),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<AssetType>(
+                  initialValue: type,
+                  decoration: fieldDecoration('نوع الأصل'),
+                  items: [
+                    for (final t in AssetType.values)
+                      DropdownMenuItem(value: t, child: Text(t.label)),
+                  ],
+                  onChanged: (v) => setState(() => type = v ?? AssetType.other),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<AssetCondition>(
+                  initialValue: condition,
+                  decoration: fieldDecoration('حالة الأصل'),
+                  items: [
+                    for (final c in AssetCondition.values)
+                      DropdownMenuItem(value: c, child: Text(c.label)),
+                  ],
+                  onChanged: (v) =>
+                      setState(() => condition = v ?? AssetCondition.good),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: model,
+                  decoration: fieldDecoration(
+                    'الموديل',
+                    icon: Icons.memory_outlined,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: qty,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: fieldDecoration('الكمية', icon: Icons.numbers),
+                  validator: (value) => v.validateNonNegativeNumber(value),
+                ),
+                const SizedBox(height: 12),
+                FutureBuilder<List<StockItem>>(
+                  future: InventoryService.instance.stock(networkId),
+                  builder: (context, snapshot) {
+                    final items = snapshot.data ?? const <StockItem>[];
+                    final ids = items.map((i) => i.purchase.id).toSet();
+                    return DropdownButtonFormField<int?>(
+                      initialValue: ids.contains(purchaseId)
+                          ? purchaseId
+                          : null,
+                      isExpanded: true,
+                      decoration: fieldDecoration('ربط بالمخزون (اختياري)'),
+                      items: [
+                        const DropdownMenuItem<int?>(
+                          value: null,
+                          child: Text('بدون ربط — جهاز قديم / يدوي'),
+                        ),
+                        for (final item in items)
+                          DropdownMenuItem<int?>(
+                            value: item.purchase.id,
+                            child: Text(
+                              '${item.purchase.itemName} — المتاح ${formatQuantity(item.balance)}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (value) => setState(() => purchaseId = value),
+                    );
+                  },
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'عند الربط بالمخزون يُخصم تركيب الجهاز من الرصيد ويُسجَّل كحركة صرف للنقطة.',
+                  style: TextStyle(color: AppColors.muted, fontSize: 11),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: notes,
+                  maxLines: 2,
+                  decoration: fieldDecoration('ملاحظات', icon: Icons.notes),
+                ),
+              ],
             ),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('إلغاء'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                if (!formKey.currentState!.validate()) return;
-                try {
-                  await DistributionService.instance.saveAsset(
-                    PointAsset(
-                      id: asset?.id,
-                      uuid: asset?.uuid ?? newUuid(),
-                      networkId: networkId,
-                      pointId: pointId,
-                      purchaseId: purchaseId,
-                      name: name.text,
-                      assetType: type,
-                      model: model.text,
-                      quantity: v.parseDecimal(qty.text) ?? 1,
-                      isManual: purchaseId == null,
-                      conditionStatus: condition,
-                      notes: notes.text,
-                    ),
-                  );
-                  if (context.mounted) Navigator.pop(context, true);
-                } catch (error) {
-                  if (context.mounted) showError(context, error);
-                }
-              },
-              child: const Text('حفظ'),
-            ),
-          ],
         ),
       ),
     );
@@ -1097,201 +1068,190 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
     bool matches(String text, String q) =>
         q.isEmpty || text.toLowerCase().contains(q.toLowerCase());
 
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
-          title: Text(port == null ? 'إضافة منفذ' : 'تعديل المنفذ'),
-          content: SizedBox(
-            width: 440,
-            child: Form(
-              key: formKey,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    DropdownButtonFormField<int>(
-                      initialValue: switches.any((s) => s.id == switchId)
-                          ? switchId
-                          : switches.first.id,
-                      decoration: fieldDecoration('السويتش'),
-                      items: [
-                        for (final s in switches)
-                          DropdownMenuItem(value: s.id, child: Text(s.name)),
-                      ],
-                      onChanged: (v) =>
-                          setState(() => switchId = v ?? switchId),
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: number,
-                      keyboardType: TextInputType.number,
-                      decoration: fieldDecoration(
-                        'رقم المنفذ',
-                        icon: Icons.numbers,
-                      ),
-                      validator: (value) {
-                        final n = int.tryParse(value ?? '');
-                        if (n == null || n <= 0 || n > 96) {
-                          return 'أدخل رقم منفذ صحيحًا.';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 12),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      value: uplink,
-                      onChanged: (v) => setState(() => uplink = v),
-                      title: const Text('منفذ Uplink / تغذية'),
-                    ),
-                    TextField(
-                      controller: search,
-                      decoration: fieldDecoration(
-                        'ابحث بالاسم أو IP أو MAC أو VLAN',
-                        icon: Icons.search,
-                      ),
-                      onChanged: (_) => setState(() {}),
-                    ),
-                    const SizedBox(height: 12),
-                    const Align(
-                      alignment: Alignment.centerRight,
-                      child: Text(
-                        'العميل على المنفذ',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    DropdownButtonFormField<int?>(
-                      initialValue: clients.any((c) => c.client.id == clientId)
-                          ? clientId
-                          : null,
-                      isExpanded: true,
-                      decoration: fieldDecoration('عميل المنطقة'),
-                      items: [
-                        const DropdownMenuItem<int?>(
-                          value: null,
-                          child: Text('بدون عميل'),
-                        ),
-                        for (final c in clients.where(
-                          (c) => matches(
-                            '${c.client.fullName} ${c.client.phone}',
-                            search.text,
-                          ),
-                        ))
-                          DropdownMenuItem<int?>(
-                            value: c.client.id,
-                            child: Text(
-                              '${c.client.fullName}${c.client.phone.isEmpty ? '' : ' — ${c.client.phone}'}',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                      ],
-                      onChanged: (v) => setState(() => clientId = v),
-                    ),
-                    const SizedBox(height: 12),
-                    const Align(
-                      alignment: Alignment.centerRight,
-                      child: Text(
-                        'الجهاز على المنفذ',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    DropdownButtonFormField<int?>(
-                      initialValue: devices.any((d) => d.device.id == deviceId)
-                          ? deviceId
-                          : null,
-                      isExpanded: true,
-                      decoration: fieldDecoration('جهاز المنطقة / النقطة'),
-                      items: [
-                        const DropdownMenuItem<int?>(
-                          value: null,
-                          child: Text('منفذ حر'),
-                        ),
-                        for (final d in devices.where(
-                          (d) => matches(
-                            '${deviceLabel(d)} ${d.device.deviceType} ${d.device.manufacturer}',
-                            search.text,
-                          ),
-                        ))
-                          DropdownMenuItem<int?>(
-                            value: d.device.id,
-                            child: Text(
-                              deviceLabel(d),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                      ],
-                      onChanged: (v) => setState(() => deviceId = v),
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: customer,
-                      decoration: fieldDecoration(
-                        'اسم العميل على المنفذ',
-                        icon: Icons.person_outline,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: modem,
-                      decoration: fieldDecoration(
-                        'مرجع المودم / الجهاز',
-                        icon: Icons.router_outlined,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: notes,
-                      decoration: fieldDecoration('ملاحظات', icon: Icons.notes),
-                    ),
-                  ],
+    final saved = await showFormSheet<bool>(
+      context,
+      (context) => StatefulBuilder(
+        builder: (context, setState) => FormSheet(
+          title: port == null ? 'إضافة منفذ' : 'تعديل المنفذ',
+          leadingAction: port == null
+              ? null
+              : TextButton(
+                  onPressed: () async {
+                    await DistributionService.instance.deletePort(port);
+                    if (context.mounted) Navigator.pop(context, true);
+                  },
+                  child: const Text(
+                    'حذف المنفذ',
+                    style: TextStyle(color: AppColors.red),
+                  ),
                 ),
-              ),
+          onSave: () async {
+            if (!formKey.currentState!.validate()) return;
+            try {
+              await DistributionService.instance.assignPort(
+                SwitchPort(
+                  id: port?.id,
+                  uuid: port?.uuid ?? newUuid(),
+                  networkId: networkId,
+                  pointId: pointId,
+                  switchAssetId: switchId,
+                  portNumber: int.parse(number.text),
+                  isUplink: uplink,
+                  deviceId: deviceId,
+                  clientId: clientId,
+                  customerName: customer.text,
+                  modemReference: modem.text,
+                  notes: notes.text,
+                ),
+              );
+              if (context.mounted) Navigator.pop(context, true);
+            } catch (error) {
+              if (context.mounted) showError(context, error);
+            }
+          },
+          body: Form(
+            key: formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DropdownButtonFormField<int>(
+                  initialValue: switches.any((s) => s.id == switchId)
+                      ? switchId
+                      : switches.first.id,
+                  decoration: fieldDecoration('السويتش'),
+                  items: [
+                    for (final s in switches)
+                      DropdownMenuItem(value: s.id, child: Text(s.name)),
+                  ],
+                  onChanged: (v) => setState(() => switchId = v ?? switchId),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: number,
+                  keyboardType: TextInputType.number,
+                  decoration: fieldDecoration(
+                    'رقم المنفذ',
+                    icon: Icons.numbers,
+                  ),
+                  validator: (value) {
+                    final n = int.tryParse(value ?? '');
+                    if (n == null || n <= 0 || n > 96) {
+                      return 'أدخل رقم منفذ صحيحًا.';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 12),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: uplink,
+                  onChanged: (v) => setState(() => uplink = v),
+                  title: const Text('منفذ Uplink / تغذية'),
+                ),
+                TextField(
+                  controller: search,
+                  decoration: fieldDecoration(
+                    'ابحث بالاسم أو IP أو MAC أو VLAN',
+                    icon: Icons.search,
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 12),
+                const Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    'العميل على المنفذ',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                DropdownButtonFormField<int?>(
+                  initialValue: clients.any((c) => c.client.id == clientId)
+                      ? clientId
+                      : null,
+                  isExpanded: true,
+                  decoration: fieldDecoration('عميل المنطقة'),
+                  items: [
+                    const DropdownMenuItem<int?>(
+                      value: null,
+                      child: Text('بدون عميل'),
+                    ),
+                    for (final c in clients.where(
+                      (c) => matches(
+                        '${c.client.fullName} ${c.client.phone}',
+                        search.text,
+                      ),
+                    ))
+                      DropdownMenuItem<int?>(
+                        value: c.client.id,
+                        child: Text(
+                          '${c.client.fullName}${c.client.phone.isEmpty ? '' : ' — ${c.client.phone}'}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (v) => setState(() => clientId = v),
+                ),
+                const SizedBox(height: 12),
+                const Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    'الجهاز على المنفذ',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                DropdownButtonFormField<int?>(
+                  initialValue: devices.any((d) => d.device.id == deviceId)
+                      ? deviceId
+                      : null,
+                  isExpanded: true,
+                  decoration: fieldDecoration('جهاز المنطقة / النقطة'),
+                  items: [
+                    const DropdownMenuItem<int?>(
+                      value: null,
+                      child: Text('منفذ حر'),
+                    ),
+                    for (final d in devices.where(
+                      (d) => matches(
+                        '${deviceLabel(d)} ${d.device.deviceType} ${d.device.manufacturer}',
+                        search.text,
+                      ),
+                    ))
+                      DropdownMenuItem<int?>(
+                        value: d.device.id,
+                        child: Text(
+                          deviceLabel(d),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (v) => setState(() => deviceId = v),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: customer,
+                  decoration: fieldDecoration(
+                    'اسم العميل على المنفذ',
+                    icon: Icons.person_outline,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: modem,
+                  decoration: fieldDecoration(
+                    'مرجع المودم / الجهاز',
+                    icon: Icons.router_outlined,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: notes,
+                  decoration: fieldDecoration('ملاحظات', icon: Icons.notes),
+                ),
+              ],
             ),
           ),
-          actions: [
-            if (port != null)
-              TextButton(
-                onPressed: () async {
-                  await DistributionService.instance.deletePort(port);
-                  if (context.mounted) Navigator.pop(context, true);
-                },
-                child: const Text('حذف المنفذ'),
-              ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('إلغاء'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                if (!formKey.currentState!.validate()) return;
-                try {
-                  await DistributionService.instance.assignPort(
-                    SwitchPort(
-                      id: port?.id,
-                      uuid: port?.uuid ?? newUuid(),
-                      networkId: networkId,
-                      pointId: pointId,
-                      switchAssetId: switchId,
-                      portNumber: int.parse(number.text),
-                      isUplink: uplink,
-                      deviceId: deviceId,
-                      clientId: clientId,
-                      customerName: customer.text,
-                      modemReference: modem.text,
-                      notes: notes.text,
-                    ),
-                  );
-                  if (context.mounted) Navigator.pop(context, true);
-                } catch (error) {
-                  if (context.mounted) showError(context, error);
-                }
-              },
-              child: const Text('حفظ'),
-            ),
-          ],
         ),
       ),
     );

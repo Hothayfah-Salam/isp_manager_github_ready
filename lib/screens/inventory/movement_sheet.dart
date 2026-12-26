@@ -21,16 +21,14 @@ Future<void> showMovementSheet(
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     showDragHandle: true,
-    builder: (context) => Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: _MovementForm(
-        networkId: networkId,
-        initialType: type,
-        purchase: purchase,
-        pointId: pointId,
-        clientId: clientId,
-      ),
+    builder: (context) => _MovementForm(
+      networkId: networkId,
+      initialType: type,
+      purchase: purchase,
+      pointId: pointId,
+      clientId: clientId,
     ),
   );
 }
@@ -102,9 +100,11 @@ class _MovementFormState extends State<_MovementForm> {
   Future<void> _pickItem() async {
     final items = await InventoryService.instance.stock(widget.networkId);
     if (!mounted) return;
-    final chosen = await showDialog<StockItem>(
+    final chosen = await showModalBottomSheet<StockItem>(
       context: context,
-      builder: (context) => _ItemPickerDialog(items: items),
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (context) => _ItemPickerSheet(items: items),
     );
     if (chosen != null && mounted) {
       setState(() => _purchase = chosen.purchase);
@@ -113,7 +113,11 @@ class _MovementFormState extends State<_MovementForm> {
   }
 
   Future<void> _pickClient() async {
-    final chosen = await pickClient(context, networkId: widget.networkId, selectedId: _clientId);
+    final chosen = await pickClient(
+      context,
+      networkId: widget.networkId,
+      selectedId: _clientId,
+    );
     if (chosen != null && mounted) {
       setState(() {
         _clientId = chosen.client.id;
@@ -184,50 +188,88 @@ class _MovementFormState extends State<_MovementForm> {
     final isTransfer = _type == MovementType.transferOut;
     final isAdjust = _type == MovementType.adjustment;
     final purchase = _purchase;
-    return SafeArea(
+    return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 720),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-          child: Form(
+        child: FormSheet(
+          title: 'تسجيل حركة مخزون',
+          saveLabel: _saving
+              ? 'جارٍ التسجيل…'
+              : 'تسجيل ${isAdjust ? 'التسوية' : _type.label}',
+          onSave: () {
+            if (!_saving) _save();
+          },
+          body: Form(
             key: _formKey,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text('تسجيل حركة مخزون',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 12),
                 SegmentedButton<MovementType>(
                   showSelectedIcon: false,
                   segments: const [
-                    ButtonSegment(value: MovementType.issue, label: Text('صرف'), icon: Icon(Icons.outbox_outlined)),
-                    ButtonSegment(value: MovementType.return_, label: Text('إرجاع'), icon: Icon(Icons.assignment_return_outlined)),
-                    ButtonSegment(value: MovementType.transferOut, label: Text('تحويل'), icon: Icon(Icons.swap_horiz)),
-                    ButtonSegment(value: MovementType.adjustment, label: Text('تسوية'), icon: Icon(Icons.tune)),
+                    ButtonSegment(
+                      value: MovementType.issue,
+                      label: Text('صرف'),
+                      icon: Icon(Icons.outbox_outlined),
+                    ),
+                    ButtonSegment(
+                      value: MovementType.return_,
+                      label: Text('إرجاع'),
+                      icon: Icon(Icons.assignment_return_outlined),
+                    ),
+                    ButtonSegment(
+                      value: MovementType.transferOut,
+                      label: Text('تحويل'),
+                      icon: Icon(Icons.swap_horiz),
+                    ),
+                    ButtonSegment(
+                      value: MovementType.adjustment,
+                      label: Text('تسوية'),
+                      icon: Icon(Icons.tune),
+                    ),
                   ],
-                  selected: {_type == MovementType.transferIn ? MovementType.transferOut : _type},
+                  selected: {
+                    _type == MovementType.transferIn
+                        ? MovementType.transferOut
+                        : _type,
+                  },
                   onSelectionChanged: (s) => setState(() => _type = s.first),
                 ),
                 const SizedBox(height: 14),
                 AppCard(
                   onTap: _pickItem,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  child: Row(children: [
-                    const Icon(Icons.inventory_2_outlined, color: AppColors.muted),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        purchase == null
-                            ? 'اختر الصنف'
-                            : '${purchase.itemName} (${purchase.category}) — ${formatMoney(purchase.unitPrice, purchase.currency)}',
-                        style: TextStyle(color: purchase == null ? AppColors.muted : null),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.inventory_2_outlined,
+                        color: AppColors.muted,
                       ),
-                    ),
-                    if (_balance != null)
-                      Text('المتاح: ${formatQuantity(_balance!)} ${purchase?.unit ?? ''}',
-                          style: const TextStyle(color: AppColors.cyan, fontSize: 12)),
-                  ]),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          purchase == null
+                              ? 'اختر الصنف'
+                              : '${purchase.itemName} (${purchase.category}) — ${formatMoney(purchase.unitPrice, purchase.currency)}',
+                          style: TextStyle(
+                            color: purchase == null ? AppColors.muted : null,
+                          ),
+                        ),
+                      ),
+                      if (_balance != null)
+                        Text(
+                          'المتاح: ${formatQuantity(_balance!)} ${purchase?.unit ?? ''}',
+                          style: const TextStyle(
+                            color: AppColors.cyan,
+                            fontSize: 12,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 12),
                 if (!isAdjust) ...[
@@ -251,11 +293,20 @@ class _MovementFormState extends State<_MovementForm> {
                     SegmentedButton<bool>(
                       showSelectedIcon: false,
                       segments: const [
-                        ButtonSegment(value: true, label: Text('إلى نقطة'), icon: Icon(Icons.location_on_outlined)),
-                        ButtonSegment(value: false, label: Text('لعميل'), icon: Icon(Icons.person_outline)),
+                        ButtonSegment(
+                          value: true,
+                          label: Text('إلى نقطة'),
+                          icon: Icon(Icons.location_on_outlined),
+                        ),
+                        ButtonSegment(
+                          value: false,
+                          label: Text('لعميل'),
+                          icon: Icon(Icons.person_outline),
+                        ),
                       ],
                       selected: {_target},
-                      onSelectionChanged: (s) => setState(() => _target = s.first),
+                      onSelectionChanged: (s) =>
+                          setState(() => _target = s.first),
                     ),
                     const SizedBox(height: 12),
                     if (_target)
@@ -264,35 +315,57 @@ class _MovementFormState extends State<_MovementForm> {
                         value: _pointId,
                         onChanged: (v) => setState(() => _pointId = v),
                         allowNone: _type == MovementType.return_,
-                        label: _type == MovementType.return_ ? 'النقطة التي تُرجع منها (اختياري)' : 'النقطة',
+                        label: _type == MovementType.return_
+                            ? 'النقطة التي تُرجع منها (اختياري)'
+                            : 'النقطة',
                       )
                     else
                       AppCard(
                         onTap: _pickClient,
-                        child: Row(children: [
-                          const Icon(Icons.person_outline, color: AppColors.muted),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(_clientId == null ? 'اختر العميل' : _clientName,
-                                style: TextStyle(color: _clientId == null ? AppColors.muted : null)),
-                          ),
-                          const Icon(Icons.search),
-                        ]),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.person_outline,
+                              color: AppColors.muted,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                _clientId == null ? 'اختر العميل' : _clientName,
+                                style: TextStyle(
+                                  color: _clientId == null
+                                      ? AppColors.muted
+                                      : null,
+                                ),
+                              ),
+                            ),
+                            const Icon(Icons.search),
+                          ],
+                        ),
                       ),
                   ],
                   const SizedBox(height: 12),
-                  if ((_type == MovementType.issue && !_target && _clientId == null) ||
-                      (_type == MovementType.issue && _target && _pointId == null) ||
-                      (_type == MovementType.transferOut && (_pointId == null || _toPointId == null)))
+                  if ((_type == MovementType.issue &&
+                          !_target &&
+                          _clientId == null) ||
+                      (_type == MovementType.issue &&
+                          _target &&
+                          _pointId == null) ||
+                      (_type == MovementType.transferOut &&
+                          (_pointId == null || _toPointId == null)))
                     const Padding(
                       padding: EdgeInsets.only(bottom: 8),
-                      child: Text('كل حركة يجب أن تكون مرتبطة بنقطة أو عميل.',
-                          style: TextStyle(color: AppColors.red, fontSize: 12)),
+                      child: Text(
+                        'كل حركة يجب أن تكون مرتبطة بنقطة أو عميل.',
+                        style: TextStyle(color: AppColors.red, fontSize: 12),
+                      ),
                     ),
                 ],
                 TextFormField(
                   controller: _qty,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                   decoration: fieldDecoration(
                     isAdjust ? 'الرصيد الصحيح الجديد' : 'الكمية',
                     icon: Icons.numbers,
@@ -300,8 +373,12 @@ class _MovementFormState extends State<_MovementForm> {
                   validator: (value) {
                     final n = v.parseDecimal(value ?? '');
                     if (n == null) return 'أدخل كمية صحيحة.';
-                    if (isAdjust && n < 0) return 'الرصيد لا يمكن أن يكون سالبًا.';
-                    if (!isAdjust && n <= 0) return 'الكمية يجب أن تكون أكبر من صفر.';
+                    if (isAdjust && n < 0) {
+                      return 'الرصيد لا يمكن أن يكون سالبًا.';
+                    }
+                    if (!isAdjust && n <= 0) {
+                      return 'الكمية يجب أن تكون أكبر من صفر.';
+                    }
                     return null;
                   },
                 ),
@@ -310,7 +387,9 @@ class _MovementFormState extends State<_MovementForm> {
                   controller: _note,
                   maxLines: 2,
                   decoration: fieldDecoration(
-                    isAdjust ? 'سبب التسوية (مطلوب: جرد، تلف…)' : 'ملاحظة (ماذا، لمن، أين)',
+                    isAdjust
+                        ? 'سبب التسوية (مطلوب: جرد، تلف…)'
+                        : 'ملاحظة (ماذا، لمن، أين)',
                     icon: Icons.notes,
                   ),
                   validator: (value) {
@@ -319,12 +398,6 @@ class _MovementFormState extends State<_MovementForm> {
                     }
                     return null;
                   },
-                ),
-                const SizedBox(height: 16),
-                FilledButton.icon(
-                  onPressed: _saving ? null : _save,
-                  icon: const Icon(Icons.save_outlined),
-                  label: Text(_saving ? 'جارٍ التسجيل…' : 'تسجيل ${isAdjust ? 'التسوية' : _type.label}'),
                 ),
               ],
             ),
@@ -335,15 +408,15 @@ class _MovementFormState extends State<_MovementForm> {
   }
 }
 
-class _ItemPickerDialog extends StatefulWidget {
+class _ItemPickerSheet extends StatefulWidget {
   final List<StockItem> items;
-  const _ItemPickerDialog({required this.items});
+  const _ItemPickerSheet({required this.items});
 
   @override
-  State<_ItemPickerDialog> createState() => _ItemPickerDialogState();
+  State<_ItemPickerSheet> createState() => _ItemPickerSheetState();
 }
 
-class _ItemPickerDialogState extends State<_ItemPickerDialog> {
+class _ItemPickerSheetState extends State<_ItemPickerSheet> {
   String _query = '';
 
   @override
@@ -353,40 +426,104 @@ class _ItemPickerDialogState extends State<_ItemPickerDialog> {
       if (q.isEmpty) return true;
       return i.purchase.itemName.contains(q) || i.purchase.category.contains(q);
     }).toList();
-    return AlertDialog(
-      title: const Text('اختيار الصنف'),
-      content: SizedBox(
-        width: 420,
-        height: 420,
-        child: Column(children: [
-          TextField(
-            autofocus: true,
-            decoration: fieldDecoration('ابحث عن الصنف', icon: Icons.search),
-            onChanged: (v) => setState(() => _query = v),
-          ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: items.isEmpty
-                ? const EmptyState(icon: Icons.inventory_2_outlined, title: 'لا توجد أصناف')
-                : ListView.builder(
-                    itemCount: items.length,
-                    itemBuilder: (context, index) {
-                      final item = items[index];
-                      return ListTile(
-                        leading: Icon(categoryIcon(item.purchase.category)),
-                        title: Text(item.purchase.itemName),
-                        subtitle: Text('${item.purchase.category} • المتاح ${formatQuantity(item.balance)} ${item.purchase.unit}',
-                            style: TextStyle(color: item.isLow ? AppColors.red : AppColors.muted)),
-                        onTap: () => Navigator.pop(context, item),
-                      );
-                    },
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.only(bottom: keyboard),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'اختيار الصنف',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
-          ),
-        ]),
+                  IconButton(
+                    tooltip: 'إغلاق',
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+              child: TextField(
+                autofocus: true,
+                decoration: fieldDecoration(
+                  'ابحث عن الصنف',
+                  icon: Icons.search,
+                ),
+                onChanged: (v) => setState(() => _query = v),
+              ),
+            ),
+            Flexible(
+              child: items.isEmpty
+                  ? const Padding(
+                      padding: EdgeInsets.all(20),
+                      child: EmptyState(
+                        icon: Icons.inventory_2_outlined,
+                        title: 'لا توجد أصناف',
+                      ),
+                    )
+                  : ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: items.length,
+                      itemBuilder: (context, index) {
+                        final item = items[index];
+                        return ListTile(
+                          leading: Icon(categoryIcon(item.purchase.category)),
+                          title: Text(
+                            item.purchase.itemName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            '${item.purchase.category} • المتاح ${formatQuantity(item.balance)} ${item.purchase.unit}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: item.isLow
+                                  ? AppColors.red
+                                  : AppColors.muted,
+                            ),
+                          ),
+                          onTap: () => Navigator.pop(context, item),
+                        );
+                      },
+                    ),
+            ),
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+              child: OutlinedButton(
+                onPressed: () => Navigator.pop(context),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 50),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                child: const Text('إلغاء'),
+              ),
+            ),
+          ],
+        ),
       ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
-      ],
     );
   }
 }

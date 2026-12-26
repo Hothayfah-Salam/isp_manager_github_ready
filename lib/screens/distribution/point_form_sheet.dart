@@ -285,6 +285,42 @@ class _PointFormScreenState extends State<PointFormScreen> {
       appBar: AppBar(
         title: Text(_editing ? 'تعديل نقطة البث' : 'إضافة نقطة بث جديدة'),
       ),
+      bottomNavigationBar: Material(
+        elevation: 8,
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 50),
+                    ),
+                    child: const Text('إلغاء'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: _saving ? null : _save,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 50),
+                    ),
+                    icon: const Icon(Icons.check),
+                    label: Text(
+                      _saving
+                          ? 'جارٍ الحفظ…'
+                          : (_editing ? 'حفظ التعديلات' : 'حفظ وإضافة النقطة'),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
       body: !_loaded
           ? const Center(child: CircularProgressIndicator())
           : Form(
@@ -304,7 +340,13 @@ class _PointFormScreenState extends State<PointFormScreen> {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        Text('الشبكة: ${_network?.name ?? ''}'),
+                        Expanded(
+                          child: Text(
+                            'الشبكة: ${_network?.name ?? ''}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -612,22 +654,7 @@ class _PointFormScreenState extends State<PointFormScreen> {
                     maxLines: 3,
                     decoration: fieldDecoration('ملاحظات الوصول والتركيب'),
                   ),
-                  const SizedBox(height: 20),
-                  SizedBox(
-                    height: 50,
-                    child: FilledButton.icon(
-                      onPressed: _saving ? null : _save,
-                      icon: const Icon(Icons.check),
-                      label: Text(
-                        _saving ? 'جارٍ الحفظ…' : 'حفظ وإضافة النقطة',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  OutlinedButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('إلغاء'),
-                  ),
+                  const SizedBox(height: 24),
                 ],
               ),
             ),
