@@ -66,20 +66,37 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      # Warm the Gradle/NDK caches BEFORE the emulator starts. Building the
+      # test APK while the emulator idles on the same host starved the VM
+      # service and flaked with VmServiceDisappearedException (runs
+      # 51876156532, 51878354597); the pre-build keeps that heavy work outside
+      # the emulator's lifetime so the integration build is incremental.
+      - name: تدفئة كاش بناء Android قبل تشغيل المحاكي
+        run: flutter build apk --debug
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
           profile: pixel_6
-          disk-size: 4096M
-          ram-size: 2048M
-          cores: 2
-          emulator-boot-timeout: 900
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disk-size: 6144M
+          ram-size: 4096M
+          cores: 4
+          emulator-boot-timeout: 1200
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
           disable-animations: true
           pre-emulator-launch-script: sdkmanager --install 'platforms;android-37.0'
-          script: flutter test integration_test/sqlcipher_smoke_test.dart -d emulator-5554
+          # One retry absorbs transient emulator/VM-service hiccups; a real
+          # test failure fails both attempts and still turns the job red.
+          script: |
+            for attempt in 1 2; do
+              if flutter test integration_test/sqlcipher_smoke_test.dart -d emulator-5554; then
+                exit 0
+              fi
+              echo "Integration test attempt $attempt failed; retrying once after a short wait..."
+              sleep 15
+            done
+            exit 1
 
   android-release:
     name: بناء Android للإصدار
