@@ -91,15 +91,12 @@ jobs:
           pre-emulator-launch-script: sdkmanager --install 'platforms;android-37.0'
           # One retry absorbs transient emulator/VM-service hiccups; a real
           # test failure fails both attempts and still turns the job red.
-          script: |
-            for attempt in 1 2; do
-              if flutter test integration_test/sqlcipher_smoke_test.dart -d emulator-5554; then
-                exit 0
-              fi
-              echo "Integration test attempt $attempt failed; retrying once after a short wait..."
-              sleep 15
-            done
-            exit 1
+          # IMPORTANT: keep this a single line. android-emulator-runner
+          # executes the script via `sh -c "<script>"` on one line, so a
+          # multi-line for/do/done loop fails immediately with
+          # "Syntax error: end of file unexpected (expecting done)"
+          # (run 52010115512 attempt 2, right after the emulator booted OK).
+          script: flutter test integration_test/sqlcipher_smoke_test.dart -d emulator-5554 || (sleep 15 && flutter test integration_test/sqlcipher_smoke_test.dart -d emulator-5554)
 
   android-release:
     name: بناء Android للإصدار
