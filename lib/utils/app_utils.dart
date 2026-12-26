@@ -18,20 +18,21 @@ class AppColors {
 }
 
 ThemeData buildAppTheme() {
-  final scheme = ColorScheme.fromSeed(
-    seedColor: AppColors.blue,
-    brightness: Brightness.dark,
-  ).copyWith(
-    primary: AppColors.blue,
-    secondary: AppColors.cyan,
-    surface: AppColors.card,
-    error: AppColors.red,
-  );
+  final scheme =
+      ColorScheme.fromSeed(
+        seedColor: AppColors.blue,
+        brightness: Brightness.dark,
+      ).copyWith(
+        primary: AppColors.blue,
+        secondary: AppColors.cyan,
+        surface: AppColors.card,
+        error: AppColors.red,
+      );
 
   OutlineInputBorder border(Color c, [double w = 1]) => OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: c, width: w),
-      );
+    borderRadius: BorderRadius.circular(12),
+    borderSide: BorderSide(color: c, width: w),
+  );
 
   return ThemeData(
     useMaterial3: true,
@@ -64,14 +65,31 @@ ThemeData buildAppTheme() {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
     ),
     dialogTheme: const DialogThemeData(backgroundColor: AppColors.card),
-    bottomSheetTheme:
-        const BottomSheetThemeData(backgroundColor: AppColors.card),
+    bottomSheetTheme: const BottomSheetThemeData(
+      backgroundColor: AppColors.card,
+    ),
+    // Bottom navigation labels must stay on one line at a readable size.
+    // The bar itself only ever shows four destinations (see
+    // NetworkHomeScreen), so each label gets roughly a quarter of the
+    // screen width and never needs to wrap.
+    navigationBarTheme: const NavigationBarThemeData(
+      backgroundColor: AppColors.card,
+      height: 68,
+      labelTextStyle: WidgetStatePropertyAll(
+        TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+      ),
+      iconTheme: WidgetStatePropertyAll(IconThemeData(size: 22)),
+    ),
     dividerTheme: const DividerThemeData(color: AppColors.border, space: 1),
   );
 }
 
-InputDecoration fieldDecoration(String label,
-    {IconData? icon, Widget? suffix, String? hint}) {
+InputDecoration fieldDecoration(
+  String label, {
+  IconData? icon,
+  Widget? suffix,
+  String? hint,
+}) {
   return InputDecoration(
     labelText: label,
     hintText: hint,
@@ -281,17 +299,10 @@ const List<String> purchaseCategories = [
 ];
 
 /// Wire types offered for the «أسلاك» purchase category.
-const List<String> wireTypes = [
-  'كهرباء',
-  'بيانات FTP',
-  'بيانات SFTP',
-];
+const List<String> wireTypes = ['كهرباء', 'بيانات FTP', 'بيانات SFTP'];
 
 /// Switch speed classes offered for the «سويتشات» purchase category.
-const List<String> switchSpeeds = [
-  'على 100',
-  'على 1000',
-];
+const List<String> switchSpeeds = ['على 100', 'على 1000'];
 
 String deviceSubtitle(Device device) {
   final parts = <String>[
@@ -316,10 +327,14 @@ String friendlyError(Object error) {
   ]) {
     if (text.startsWith(prefix)) text = text.substring(prefix.length);
   }
-  if (text.contains('UNIQUE constraint failed: devices.networkId, devices.ipAddress')) {
+  if (text.contains(
+    'UNIQUE constraint failed: devices.networkId, devices.ipAddress',
+  )) {
     return 'عنوان IP مستخدم بالفعل في هذه الشبكة.';
   }
-  if (text.contains('UNIQUE constraint failed: devices.networkId, devices.macAddress')) {
+  if (text.contains(
+    'UNIQUE constraint failed: devices.networkId, devices.macAddress',
+  )) {
     return 'عنوان MAC مستخدم بالفعل في هذه الشبكة.';
   }
   if (text.contains('UNIQUE constraint failed: switch_ports')) {

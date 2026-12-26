@@ -1,4 +1,3 @@
-
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,18 +9,23 @@ import '../utils/app_utils.dart';
 void showSnack(BuildContext context, String message, {bool error = false}) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(
-      content: Text(message),
-      backgroundColor: error ? AppColors.red : AppColors.raised,
-      duration: Duration(seconds: error ? 6 : 3),
-    ));
+    ..showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: error ? AppColors.red : AppColors.raised,
+        duration: Duration(seconds: error ? 6 : 3),
+      ),
+    );
 }
 
 void showError(BuildContext context, Object error) =>
     showSnack(context, friendlyError(error), error: true);
 
-Future<void> runAction(BuildContext context, Future<void> Function() action,
-    {String? success}) async {
+Future<void> runAction(
+  BuildContext context,
+  Future<void> Function() action, {
+  String? success,
+}) async {
   try {
     await action();
     if (success != null && context.mounted) showSnack(context, success);
@@ -72,7 +76,12 @@ class StatusBadge extends StatelessWidget {
   final String text;
   final Color color;
   final IconData? icon;
-  const StatusBadge({super.key, required this.text, required this.color, this.icon});
+  const StatusBadge({
+    super.key,
+    required this.text,
+    required this.color,
+    this.icon,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -90,13 +99,23 @@ class StatusBadge extends StatelessWidget {
             Icon(icon, size: 14, color: color),
             const SizedBox(width: 4),
           ] else ...[
-            Container(width: 7, height: 7, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
             const SizedBox(width: 6),
           ],
           Flexible(
-            child: Text(text,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600)),
+            child: Text(
+              text,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: color,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ),
         ],
       ),
@@ -109,7 +128,13 @@ class EmptyState extends StatelessWidget {
   final String title;
   final String? subtitle;
   final Widget? action;
-  const EmptyState({super.key, required this.icon, required this.title, this.subtitle, this.action});
+  const EmptyState({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.subtitle,
+    this.action,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -121,14 +146,18 @@ class EmptyState extends StatelessWidget {
           children: [
             Icon(icon, size: 56, color: AppColors.muted.withValues(alpha: 0.7)),
             const SizedBox(height: 12),
-            Text(title,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+            ),
             if (subtitle != null) ...[
               const SizedBox(height: 6),
-              Text(subtitle!,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: AppColors.muted)),
+              Text(
+                subtitle!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AppColors.muted),
+              ),
             ],
             if (action != null) ...[const SizedBox(height: 16), action!],
           ],
@@ -182,14 +211,21 @@ class MetricCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(value,
-                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis),
-                Text(label,
-                    style: const TextStyle(color: AppColors.muted, fontSize: 12),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis),
+                Text(
+                  value,
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  label,
+                  style: const TextStyle(color: AppColors.muted, fontSize: 12),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ],
             ),
           ),
@@ -220,7 +256,7 @@ class SectionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return AppCard(
       onTap: onTap,
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -228,32 +264,47 @@ class SectionCard extends StatelessWidget {
           Row(
             children: [
               Container(
-                width: 46,
-                height: 46,
+                width: 42,
+                height: 42,
                 decoration: BoxDecoration(
                   color: color.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                child: Icon(icon, color: color, size: 24),
+                child: Icon(icon, color: color, size: 22),
               ),
               const Spacer(),
               if (badge != null && badge! > 0)
                 StatusBadge(text: '$badge', color: AppColors.red)
               else
-                const Icon(Icons.arrow_back_ios_new, size: 14, color: AppColors.muted),
+                const Icon(
+                  Icons.arrow_back_ios_new,
+                  size: 14,
+                  color: AppColors.muted,
+                ),
             ],
           ),
-          const SizedBox(height: 12),
-          Text(title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 10),
+          Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          ),
           if (subtitle != null) ...[
-            const SizedBox(height: 2),
-            Text(subtitle!,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+            const SizedBox(height: 3),
+            Text(
+              subtitle!,
+              // Never clip the subtitle: allow up to three lines and let
+              // the adaptive grid grow the tile, so every phone width
+              // renders the full text without an ellipsis cut.
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: AppColors.muted,
+                fontSize: 12.5,
+                height: 1.35,
+              ),
+            ),
           ],
         ],
       ),
@@ -262,29 +313,40 @@ class SectionCard extends StatelessWidget {
 }
 
 /// Grid of section cards that adapts from one column on phones to four on
-/// laptops.
+/// laptops. Tiles size themselves to their content (no fixed aspect ratio),
+/// so long Arabic subtitles are never clipped on narrow screens.
 class ResponsiveGrid extends StatelessWidget {
   final List<Widget> children;
   final double minTile;
-  final double aspectRatio;
+  final double spacing;
   const ResponsiveGrid({
     super.key,
     required this.children,
     this.minTile = 170,
-    this.aspectRatio = 1.35,
+    this.spacing = 12,
   });
 
   @override
   Widget build(BuildContext context) {
-    final columns = Breakpoints.columns(context, tile: minTile);
-    return GridView.count(
-      crossAxisCount: columns,
-      childAspectRatio: aspectRatio,
-      mainAxisSpacing: 12,
-      crossAxisSpacing: 12,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      children: children,
+    // Measure with a LayoutBuilder instead of MediaQuery: on wide screens
+    // the grid sits inside Centered(maxWidth: 1200), so the real available
+    // width is the constraint width, not the full screen width.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        final columns = (width / minTile).floor().clamp(1, 4);
+        final tileWidth = (width - spacing * (columns - 1)) / columns;
+        return Wrap(
+          spacing: spacing,
+          runSpacing: spacing,
+          children: [
+            for (final child in children)
+              SizedBox(width: tileWidth, child: child),
+          ],
+        );
+      },
     );
   }
 }
@@ -295,15 +357,25 @@ class MetricsGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final columns = Breakpoints.columns(context, tile: 220);
-    return GridView.count(
-      crossAxisCount: columns,
-      childAspectRatio: 2.6,
-      mainAxisSpacing: 10,
-      crossAxisSpacing: 10,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      children: children,
+    // Same adaptive approach as ResponsiveGrid: intrinsic tile heights, so
+    // metric cards never overflow on small screens or large font scales.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        const spacing = 10.0;
+        final columns = (width / 220).floor().clamp(1, 4);
+        final tileWidth = (width - spacing * (columns - 1)) / columns;
+        return Wrap(
+          spacing: spacing,
+          runSpacing: spacing,
+          children: [
+            for (final child in children)
+              SizedBox(width: tileWidth, child: child),
+          ],
+        );
+      },
     );
   }
 }
@@ -316,12 +388,12 @@ class Centered extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: maxWidth),
-          child: child,
-        ),
-      );
+    alignment: Alignment.topCenter,
+    child: ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth),
+      child: child,
+    ),
+  );
 }
 
 Future<bool> confirmDialog(
@@ -337,7 +409,10 @@ Future<bool> confirmDialog(
       title: Text(title),
       content: Text(message),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('إلغاء'),
+        ),
         FilledButton(
           style: destructive
               ? FilledButton.styleFrom(backgroundColor: AppColors.red)
@@ -351,7 +426,11 @@ Future<bool> confirmDialog(
   return result ?? false;
 }
 
-Future<String?> pickDate(BuildContext context, {DateTime? initial, String? label}) async {
+Future<String?> pickDate(
+  BuildContext context, {
+  DateTime? initial,
+  String? label,
+}) async {
   final now = DateTime.now();
   final date = await showDatePicker(
     context: context,
@@ -393,7 +472,13 @@ class AttachmentsSection extends StatelessWidget {
                   children: [
                     const Icon(Icons.photo_library_outlined, size: 20),
                     const SizedBox(width: 8),
-                    Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
+                    ),
                     const Spacer(),
                     IconButton(
                       tooltip: 'إضافة صورة',
@@ -405,8 +490,10 @@ class AttachmentsSection extends StatelessWidget {
                 if (items.isEmpty)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 8),
-                    child: Text('لا توجد صور. أضف صور الجهاز أو الفاتورة.',
-                        style: TextStyle(color: AppColors.muted)),
+                    child: Text(
+                      'لا توجد صور. أضف صور الجهاز أو الفاتورة.',
+                      style: TextStyle(color: AppColors.muted),
+                    ),
                   )
                 else
                   SizedBox(
@@ -436,7 +523,11 @@ class AttachmentsSection extends StatelessWidget {
   Future<void> _add(BuildContext context) async {
     try {
       final picker = ImagePicker();
-      final XFile? file = await picker.pickImage(source: ImageSource.gallery, maxWidth: 1600, imageQuality: 80);
+      final XFile? file = await picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1600,
+        imageQuality: 80,
+      );
       if (file == null) return;
       final bytes = await file.readAsBytes();
       await DeviceService.instance.addAttachment(
@@ -448,7 +539,9 @@ class AttachmentsSection extends StatelessWidget {
       );
       if (context.mounted) showSnack(context, 'تمت إضافة الصورة (مشفرة)');
     } on PlatformException catch (error) {
-      if (context.mounted) showError(context, error.message ?? 'تعذر اختيار الصورة');
+      if (context.mounted) {
+        showError(context, error.message ?? 'تعذر اختيار الصورة');
+      }
     } catch (error) {
       if (context.mounted) showError(context, error);
     }
@@ -459,7 +552,11 @@ class _AttachmentTile extends StatelessWidget {
   final Attachment attachment;
   final int networkId;
   final VoidCallback onDeleted;
-  const _AttachmentTile({required this.attachment, required this.networkId, required this.onDeleted});
+  const _AttachmentTile({
+    required this.attachment,
+    required this.networkId,
+    required this.onDeleted,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -472,7 +569,9 @@ class _AttachmentTile extends StatelessWidget {
           if (snapshot.hasError) {
             return const SizedBox(
               width: 110,
-              child: Center(child: Icon(Icons.broken_image, color: AppColors.red)),
+              child: Center(
+                child: Icon(Icons.broken_image, color: AppColors.red),
+              ),
             );
           }
           final bytes = snapshot.data;
@@ -483,8 +582,18 @@ class _AttachmentTile extends StatelessWidget {
               height: 110,
               color: AppColors.raised,
               child: bytes == null
-                  ? const Center(child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)))
-                  : Image.memory(bytes, fit: BoxFit.cover, gaplessPlayback: true),
+                  ? const Center(
+                      child: SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  : Image.memory(
+                      bytes,
+                      fit: BoxFit.cover,
+                      gaplessPlayback: true,
+                    ),
             ),
           );
         },
@@ -498,11 +607,8 @@ class _AttachmentTile extends StatelessWidget {
       if (!context.mounted) return;
       await showDialog<void>(
         context: context,
-        builder: (context) => Dialog(
-          child: InteractiveViewer(
-            child: Image.memory(bytes),
-          ),
-        ),
+        builder: (context) =>
+            Dialog(child: InteractiveViewer(child: Image.memory(bytes))),
       );
     } catch (error) {
       if (context.mounted) showError(context, error);
@@ -510,14 +616,21 @@ class _AttachmentTile extends StatelessWidget {
   }
 
   Future<void> _delete(BuildContext context) async {
-    final ok = await confirmDialog(context,
-        title: 'حذف الصورة',
-        message: 'هل تريد حذف هذه الصورة نهائيًا؟',
-        confirmText: 'حذف',
-        destructive: true);
+    final ok = await confirmDialog(
+      context,
+      title: 'حذف الصورة',
+      message: 'هل تريد حذف هذه الصورة نهائيًا؟',
+      confirmText: 'حذف',
+      destructive: true,
+    );
     if (!ok || !context.mounted) return;
-    await runAction(context,
-        () => DeviceService.instance.deleteAttachment(attachment.id, networkId: networkId),
-        success: 'تم حذف الصورة');
+    await runAction(
+      context,
+      () => DeviceService.instance.deleteAttachment(
+        attachment.id,
+        networkId: networkId,
+      ),
+      success: 'تم حذف الصورة',
+    );
   }
 }

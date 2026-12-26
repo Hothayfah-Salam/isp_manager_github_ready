@@ -90,6 +90,54 @@ class _NetworkHomeScreenState extends State<NetworkHomeScreen> {
     }
   }
 
+  /// Bottom sheet listing every section that does not fit in the
+  /// four-destination bottom bar. Each row shows the same icon, title and
+  /// live badge as the dashboard cards, so nothing is ever hidden.
+  void _showMoreSections(BuildContext context) {
+    final entries = <(IconData, String, int?, _Dest?)>[
+      (Icons.cell_tower, 'أجهزة البث', null, _Dest.broadcast),
+      (Icons.router_outlined, 'الأجهزة المنزلية', null, _Dest.home),
+      (Icons.account_tree_outlined, 'نقاط البث والتوزيع', null, _Dest.points),
+      (Icons.tune, 'المخزون الجاهز', null, _Dest.readyDevices),
+      (Icons.inventory_2_outlined, 'المخزون', _stats.lowStock, _Dest.inventory),
+      (Icons.bar_chart, 'التقارير', null, _Dest.reports),
+      (Icons.search, 'البحث الشامل', null, null), // null dest => search
+    ];
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(8, 4, 8, 16),
+          children: [
+            for (final (icon, title, badge, dest) in entries)
+              ListTile(
+                leading: Icon(icon),
+                title: Text(title),
+                trailing: (badge != null && badge > 0)
+                    ? StatusBadge(text: '$badge', color: AppColors.red)
+                    : null,
+                onTap: () {
+                  Navigator.of(context).pop();
+                  if (dest == null) {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            SearchScreen(networkId: widget.networkId),
+                      ),
+                    );
+                  } else {
+                    _open(dest);
+                  }
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _open(_Dest dest) {
     final Widget screen = switch (dest) {
       _Dest.dashboard => const SizedBox.shrink(),
@@ -193,50 +241,55 @@ class _NetworkHomeScreenState extends State<NetworkHomeScreen> {
           ? null
           : NavigationBar(
               selectedIndex: 0,
-              onDestinationSelected: (i) => _open(_Dest.values[i]),
-              destinations: const [
-                NavigationDestination(
+              onDestinationSelected: (i) {
+                // Explicit mapping: the bar order (dashboard, alerts,
+                // purchases, more) differs from the _Dest enum order, so
+                // index-based lookup would open the wrong sections.
+                switch (i) {
+                  case 0:
+                    break; // already on the dashboard
+                  case 1:
+                    _open(_Dest.alerts);
+                  case 2:
+                    _open(_Dest.purchases);
+                  case 3:
+                    _showMoreSections(context);
+                }
+              },
+              destinations: [
+                const NavigationDestination(
                   icon: Icon(Icons.dashboard_outlined),
                   label: 'الرئيسية',
                 ),
                 NavigationDestination(
-                  icon: Icon(Icons.cell_tower),
-                  label: 'أجهزة البث',
+                  icon: Badge(
+                    isLabelVisible: _alerts > 0,
+                    label: Text('$_alerts'),
+                    child: const Icon(Icons.notifications_none),
+                  ),
+                  label: 'التنبيهات',
                 ),
-                NavigationDestination(
-                  icon: Icon(Icons.router_outlined),
-                  label: 'المنزلية',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.location_on_outlined),
-                  label: 'النقاط',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.tune),
-                  label: 'المخزون الجاهز',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.inventory_2_outlined),
-                  label: 'المخزون',
-                ),
-                NavigationDestination(
+                const NavigationDestination(
                   icon: Icon(Icons.shopping_cart_outlined),
                   label: 'المشتريات',
                 ),
                 NavigationDestination(
-                  icon: Icon(Icons.bar_chart),
-                  label: 'التقارير',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.notifications_none),
-                  label: 'التنبيهات',
+                  icon: const Icon(Icons.more_horiz),
+                  label: 'المزيد',
+                  tooltip: 'كل الأقسام',
+                  // Keep the "more" affordance reachable at any text scale.
+                  enabled: true,
                 ),
               ],
             ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => showAddChooser(context, networkId: widget.networkId),
-        icon: const Icon(Icons.add),
-        label: const Text('إضافة'),
+      floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
+      floatingActionButton: Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: FloatingActionButton.extended(
+          onPressed: () => showAddChooser(context, networkId: widget.networkId),
+          icon: const Icon(Icons.add),
+          label: const Text('إضافة'),
+        ),
       ),
       body: wide
           ? Row(
@@ -315,7 +368,7 @@ class _Dashboard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Centered(
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 170),
         children: [
           if (network != null && network!.owner.isNotEmpty)
             Padding(
