@@ -66,22 +66,22 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      # Warm the Gradle/NDK caches BEFORE the emulator starts. Building the
-      # test APK while the emulator idles on the same host starved the VM
-      # service and flaked with VmServiceDisappearedException (runs
-      # 51876156532, 51878354597); the pre-build keeps that heavy work outside
-      # the emulator's lifetime so the integration build is incremental.
-      - name: تدفئة كاش بناء Android قبل تشغيل المحاكي
-        run: flutter build apk --debug
+      # NOTE: do NOT pre-build the APK before launching the emulator. That
+      # was tried (commit e9d250c) and backfired: the Gradle/NDK pre-build
+      # consumed so much disk that the emulator died instantly with
+      # "FATAL | Not enough space to create userdata partition. Available:
+      # 2609 MB, need 7372 MB" (runs 51999638664, 52003568892). Without the
+      # pre-build the disk check passed in runs 51874098946/51878354597.
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
           profile: pixel_6
-          # Keep disk-size at the proven 4096M: with 6144M the emulator needed
-          # 7372.80 MB for the userdata partition while only 2625.82 MB was
-          # free after the pre-build, so it never booted (run 51999638664).
+          # Proven values from runs 51874098946/51878354597 (disk check passed,
+          # emulator booted). The earlier 6144M/4096M bump (e9d250c) was reverted
+          # in 2095212 because the emulator then needed 7372.80 MB for the
+          # userdata partition while only ~2.6 GB was free after the pre-build.
           disk-size: 4096M
           ram-size: 2048M
           cores: 4
