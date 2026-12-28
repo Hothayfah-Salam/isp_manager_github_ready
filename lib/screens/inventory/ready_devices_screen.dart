@@ -10,9 +10,10 @@ import '../../widgets/common.dart';
 import '../../widgets/pickers.dart';
 import '../devices/device_details_screen.dart';
 
-/// Configured units held in stock, ready to install. Preparing one reserves
-/// a unit of its purchase; installing it creates the point asset (issuing
-/// the unit through the ledger) and a device record.
+/// Configured units held in stock, ready to install. Preparing a unit
+/// linked to a purchase deducts one unit from that purchase immediately;
+/// a standalone unit needs no purchase. Installing creates the point asset
+/// (linked units) and a device record.
 class ReadyDevicesScreen extends StatefulWidget {
   final int networkId;
 
@@ -126,8 +127,8 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
               icon: Icons.tune,
               title: 'لا توجد أجهزة جاهزة',
               subtitle:
-                  'جهّز جهازًا من المخزون (IP وMAC وVLAN) ليكون جاهزًا للتركيب '
-                  'في أي نقطة، ويُخصم من الرصيد عند التركيب فقط.',
+                  'جهّز جهازًا مبرمجًا (IP وMAC وVLAN) ليكون جاهزًا للتركيب '
+                  'في أي نقطة — مرتبطًا ببند شراء يُخصم فورًا، أو مستقلًا بدونه.',
               action: FilledButton.icon(
                 onPressed: () => _edit(context, null),
                 icon: const Icon(Icons.add),
@@ -263,7 +264,11 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
     final ok = await confirmDialog(
       context,
       title: 'حذف الجهاز الجاهز',
-      message: 'ستعود وحدته إلى الرصيد المتاح في المخزون.',
+      message: ready.purchaseId == null
+          ? 'سيُحذف هذا الجهاز المستقل من المخزون الجاهز.'
+          : (ready.stockDeducted
+                ? 'ستعود الوحدة التي خُصمت عند التجهيز إلى رصيد المشتريات.'
+                : 'سيتحرر الحجز عن وحدة من رصيد المشتريات.'),
       confirmText: 'حذف',
       destructive: true,
     );
@@ -281,6 +286,9 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
     final vlan = TextEditingController(text: ready?.vlanId ?? '');
     final location = TextEditingController(text: ready?.location ?? '');
     final notes = TextEditingController(text: ready?.notes ?? '');
+    final deviceLabel = TextEditingController(text: ready?.deviceLabel ?? '');
+    final manufacturer = TextEditingController(text: ready?.manufacturer ?? '');
+    final model = TextEditingController(text: ready?.model ?? '');
     final formKey = GlobalKey<FormState>();
     final broadcastText = TextEditingController(
       text: ready?.broadcastTypeText ?? '',
@@ -300,7 +308,10 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
                   ReadyDevice(
                     uuid: newUuid(),
                     networkId: widget.networkId,
-                    purchaseId: purchaseId!,
+                    purchaseId: purchaseId,
+                    deviceLabel: deviceLabel.text,
+                    manufacturer: manufacturer.text,
+                    model: model.text,
                     ipAddress: ip.text,
                     macAddress: mac.text,
                     vlanId: vlan.text,
@@ -317,6 +328,9 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
                     uuid: ready.uuid,
                     networkId: widget.networkId,
                     purchaseId: ready.purchaseId,
+                    deviceLabel: deviceLabel.text,
+                    manufacturer: manufacturer.text,
+                    model: model.text,
                     ipAddress: ip.text,
                     macAddress: mac.text,
                     vlanId: vlan.text,
@@ -365,10 +379,17 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
                           : null,
                       isExpanded: true,
                       decoration: fieldDecoration(
-                        'بند الشراء *',
+                        'بند الشراء (اختياري)',
                         icon: Icons.inventory_2_outlined,
                       ),
                       items: [
+                        const DropdownMenuItem<int?>(
+                          value: null,
+                          child: Text(
+                            'بدون بند شراء — جهاز جاهز مستقل',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                         for (final item in items)
                           DropdownMenuItem<int?>(
                             value: item.purchase.id,
@@ -378,14 +399,41 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
                             ),
                           ),
                       ],
-                      validator: (val) =>
-                          val == null ? 'اختر الصنف من المخزون.' : null,
                       onChanged: ready == null
                           ? (val) => setState(() => purchaseId = val)
                           : null,
                     );
                   },
                 ),
+                if (purchaseId == null) ...[
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: deviceLabel,
+                    decoration: fieldDecoration(
+                      'وصف الجهاز المستقل *',
+                      icon: Icons.devices_other_outlined,
+                    ),
+                    validator: (val) => (val == null || val.trim().isEmpty)
+                        ? 'اكتب وصف الجهاز المستقل.'
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: manufacturer,
+                    decoration: fieldDecoration(
+                      'الشركة المصنّعة (اختياري)',
+                      icon: Icons.factory_outlined,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: model,
+                    decoration: fieldDecoration(
+                      'الموديل (اختياري)',
+                      icon: Icons.model_training_outlined,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: ip,
@@ -439,9 +487,11 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
                   decoration: fieldDecoration('ملاحظات', icon: Icons.notes),
                 ),
                 const SizedBox(height: 8),
-                const Text(
-                  'التجهيز يحجز وحدة من الرصيد دون خصمها؛ يُخصم الاستلام فعليًا عند التركيب في النقطة.',
-                  style: TextStyle(color: AppColors.muted, fontSize: 11),
+                Text(
+                  purchaseId == null
+                      ? 'جهاز مستقل بلا بند شراء: لن يتغير أي رصيد مخزون، وعند التركيب سيُسجَّل جهازًا عاديًا في النقطة.'
+                      : 'عند الربط ببند شراء يُخصم جهاز واحد من رصيد المشتريات فور التجهيز، ويُعاد تلقائيًا إذا حُذف الجهاز الجاهز قبل تركيبه.',
+                  style: const TextStyle(color: AppColors.muted, fontSize: 11),
                 ),
               ],
             ),
@@ -463,7 +513,7 @@ Future<void> showReadyDeploySheet(
   required int networkId,
   required ReadyDevice ready,
 }) async {
-  final name = TextEditingController();
+  final name = TextEditingController(text: ready.deviceLabel);
   final formKey = GlobalKey<FormState>();
   var kind = DeviceKind.broadcast;
   int? pointId;
@@ -515,9 +565,11 @@ Future<void> showReadyDeploySheet(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
-                'سيُنشأ أصل في النقطة ويُخصم من المخزون، ويُسجَّل جهاز جديد بإعدادات هذا الجهاز الجاهز.',
-                style: TextStyle(color: AppColors.muted, fontSize: 12),
+              Text(
+                ready.purchaseId == null
+                    ? 'جهاز مستقل بلا بند شراء: سيُسجَّل جهازًا في النقطة دون أي حركة مخزون.'
+                    : 'سيُنشأ أصل في النقطة ويُسجَّل جهاز جديد بإعدادات هذا الجهاز الجاهز (الوحدة خُصمت من المشتريات عند التجهيز).',
+                style: const TextStyle(color: AppColors.muted, fontSize: 12),
               ),
               const SizedBox(height: 12),
               PointPicker(

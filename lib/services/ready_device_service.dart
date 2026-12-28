@@ -7,7 +7,9 @@ import '../utils/app_utils.dart' as u;
 import '../utils/validators.dart' as v;
 import 'inventory_service.dart';
 
-/// A ready unit together with the item it was taken from.
+/// A ready unit together with the item it was taken from. For a standalone
+/// unit (no purchase) [itemName] is its typed label and [category] is
+/// «جهاز جاهز مستقل».
 class ReadyDeviceRow {
   final ReadyDevice ready;
   final String itemName;
@@ -15,33 +17,40 @@ class ReadyDeviceRow {
   const ReadyDeviceRow(this.ready, this.itemName, this.category);
 }
 
-/// Configured units kept ready in stock (merged from the reference build,
-/// adapted to the ledger). A ready row only *reserves* one unit of its
-/// purchase: availability is `ledger balance − ready (not yet installed)
-/// units`. Deploying a unit creates the point asset and issues one unit
-/// through the ledger inside the same transaction, plus a device record,
-/// so stock, points and devices always reconcile.
+/// Configured units kept ready in stock. A unit linked to a purchase
+/// deducts one unit from that purchase's ledger balance the moment it is
+/// prepared (an adjustment movement explained in its note), so the stock
+/// screens show the shelf quantity immediately; deploying it then creates
+/// the point asset without touching the ledger again. Deleting a prepared
+/// unit refunds the deducted unit. Legacy rows prepared before this policy
+/// ([ReadyDevice.stockDeducted] false) only reserve stock: they are issued
+/// at deploy time and refunded never. A standalone unit has no purchase:
+/// it never touches the ledger and installs as a plain device record.
 class ReadyDeviceService {
   ReadyDeviceService._();
   static final instance = ReadyDeviceService._();
 
   Future<Database> get _db => MakariDb.instance.database;
 
-  Future<int> _readyCount(DatabaseExecutor txn, int purchaseId) async {
+  /// Legacy (not yet deducted) ready units reserving [purchaseId] stock.
+  Future<int> _reservedCount(DatabaseExecutor txn, int purchaseId) async {
     final rows = await txn.rawQuery(
-      "SELECT COUNT(*) FROM ready_devices WHERE purchaseId = ? AND status = 'ready' AND deletedAt IS NULL",
+      "SELECT COUNT(*) FROM ready_devices WHERE purchaseId = ? AND status = 'ready' "
+      "AND deletedAt IS NULL AND stockDeducted = 0",
       [purchaseId],
     );
     return Sqflite.firstIntValue(rows) ?? 0;
   }
 
   /// Units of [purchaseId] that can still be prepared as ready devices.
+  /// Deducted units already left the ledger balance, so only legacy
+  /// reservations reduce availability further.
   Future<double> availableForReady(int purchaseId) async {
     final item = await InventoryService.instance.stockItem(purchaseId);
     if (item == null) return 0;
     final db = await _db;
-    final ready = await _readyCount(db, purchaseId);
-    return item.balance - ready;
+    final reserved = await _reservedCount(db, purchaseId);
+    return item.balance - reserved;
   }
 
   Future<List<ReadyDeviceRow>> list(
@@ -57,25 +66,31 @@ class ReadyDeviceService {
     if (q.isNotEmpty) {
       where.add(
         '(r.ipAddress LIKE ? OR r.macAddress LIKE ? OR r.location LIKE ? '
-        'OR p.itemName LIKE ? OR p.category LIKE ? OR r.notes LIKE ?)',
+        'OR p.itemName LIKE ? OR p.category LIKE ? OR r.deviceLabel LIKE ? '
+        'OR r.manufacturer LIKE ? OR r.model LIKE ? OR r.notes LIKE ?)',
       );
-      args.addAll(List.filled(6, '%$q%'));
+      args.addAll(List.filled(9, '%$q%'));
     }
     final rows = await db.rawQuery('''
       SELECT r.*, p.itemName AS itemName, p.category AS category
-      FROM ready_devices r JOIN purchases p ON p.id = r.purchaseId
+      FROM ready_devices r LEFT JOIN purchases p ON p.id = r.purchaseId
       WHERE ${where.join(' AND ')}
       ORDER BY r.status, r.id DESC
     ''', args);
-    return rows
-        .map(
-          (r) => ReadyDeviceRow(
-            ReadyDevice.fromMap(r),
-            (r['itemName'] ?? '').toString(),
-            (r['category'] ?? '').toString(),
-          ),
-        )
-        .toList();
+    return rows.map((r) {
+      final ready = ReadyDevice.fromMap(r);
+      final itemName = (r['itemName'] ?? '').toString().trim();
+      final category = (r['category'] ?? '').toString().trim();
+      return ReadyDeviceRow(
+        ready,
+        itemName.isNotEmpty
+            ? itemName
+            : (ready.deviceLabel.trim().isNotEmpty
+                  ? ready.deviceLabel.trim()
+                  : 'جهاز جاهز مستقل'),
+        category.isNotEmpty ? category : 'جهاز جاهز مستقل',
+      );
+    }).toList();
   }
 
   Future<ReadyDevice?> get(int id) async {
@@ -89,7 +104,6 @@ class ReadyDeviceService {
     return rows.isEmpty ? null : ReadyDevice.fromMap(rows.first);
   }
 
-  /// Reserves one unit of the purchase as a configured, ready device.
   /// Purchase categories ready devices are prepared from. «أجهزة بث» is the
   /// pre-v2 category name kept so older purchases stay usable here.
   static const String broadcastCategory = 'أجهزة البث';
@@ -111,37 +125,53 @@ class ReadyDeviceService {
     return (ip, mac);
   }
 
+  /// Prepares one ready unit. With a purchase link it must be a broadcast
+  /// purchase with a free unit, and one unit is deducted from its ledger
+  /// balance right away. Without a link ([ReadyDevice.purchaseId] null) the
+  /// unit is standalone: [ReadyDevice.deviceLabel] is required and no stock
+  /// is touched.
   Future<int> create(ReadyDevice ready) async {
-    final purchase = await InventoryService.instance.getPurchase(
-      ready.purchaseId,
-    );
-    if (purchase == null) {
-      throw StateError('الصنف المرتبط غير موجود في المشتريات.');
-    }
-    if (!isBroadcastCategory(purchase.category)) {
-      throw StateError(
-        'الأجهزة المبرمجة الجاهزة تُجهَّز من بنود شراء «أجهزة البث» فقط.',
-      );
+    final linked = ready.purchaseId != null;
+    Purchase? purchase;
+    if (linked) {
+      purchase = await InventoryService.instance.getPurchase(ready.purchaseId!);
+      if (purchase == null) {
+        throw StateError('الصنف المرتبط غير موجود في المشتريات.');
+      }
+      if (!isBroadcastCategory(purchase.category)) {
+        throw StateError(
+          'الأجهزة المبرمجة الجاهزة تُجهَّز من بنود شراء «أجهزة البث» فقط.',
+        );
+      }
+    } else if (ready.deviceLabel.trim().isEmpty) {
+      throw ArgumentError('اكتب وصف الجهاز المستقل (اسمه أو نوعه).');
     }
     final (ip, mac) = _normalizeTechnical(ready);
     final db = await _db;
     final id = await db.transaction((txn) async {
-      final balanceRows = await txn.rawQuery(
-        'SELECT COALESCE(SUM(quantity),0) AS b FROM stock_movements WHERE purchaseId = ?',
-        [ready.purchaseId],
-      );
-      final balance = asDouble(balanceRows.first['b']);
-      final reserved = await _readyCount(txn, ready.purchaseId);
-      if (balance - reserved < 1 - 0.0001) {
-        throw StateError(
-          'الرصيد المتاح من «${purchase.itemName}» لا يكفي لتجهيز جهاز آخر. '
-          'المتاح فعليًا: ${balance - reserved}.',
+      if (linked) {
+        final balanceRows = await txn.rawQuery(
+          'SELECT COALESCE(SUM(quantity),0) AS b FROM stock_movements WHERE purchaseId = ?',
+          [ready.purchaseId],
         );
+        final balance = asDouble(balanceRows.first['b']);
+        final reserved = await _reservedCount(txn, ready.purchaseId!);
+        if (balance - reserved < 1 - 0.0001) {
+          throw StateError(
+            'الرصيد المتاح من «${purchase!.itemName}» لا يكفي لتجهيز جهاز آخر. '
+            'المتاح فعليًا: ${balance - reserved}.',
+          );
+        }
       }
       final map = ReadyDevice.fromMap({
         ...ready.toMap(),
         'uuid': ready.uuid.isEmpty ? newUuid() : ready.uuid,
-        'networkId': purchase.networkId,
+        'networkId': purchase?.networkId ?? ready.networkId,
+        'purchaseId': ready.purchaseId,
+        'deviceLabel': linked ? '' : ready.deviceLabel.trim(),
+        'manufacturer': linked ? '' : ready.manufacturer.trim(),
+        'model': linked ? '' : ready.model.trim(),
+        'stockDeducted': linked,
         'ipAddress': ip,
         'macAddress': mac,
         'status': 'ready',
@@ -150,15 +180,28 @@ class ReadyDeviceService {
         'deviceId': null,
       }).toMap();
       final id = await txn.insert('ready_devices', map);
+      if (linked) {
+        // Deduct the unit now so purchase/stock balances drop immediately;
+        // deploy() must not issue it again (stockDeducted guards that).
+        await InventoryService.instance.recordInTransaction(
+          txn,
+          purchase: purchase!,
+          type: MovementType.adjustment,
+          quantity: -1,
+          note: 'تجهيز جهاز جاهز بالمخزون (${purchase.itemName})',
+        );
+      }
       await Audit.log(
         txn,
-        networkId: purchase.networkId,
+        networkId: purchase?.networkId ?? ready.networkId,
         action: 'create',
         entity: 'ready_device',
         entityId: id,
-        summary:
-            'تجهيز جهاز جاهز من ${purchase.itemName}'
-            '${ip.isEmpty ? '' : ' ($ip)'}',
+        summary: linked
+            ? 'تجهيز جهاز جاهز من ${purchase!.itemName}'
+                  '${ip.isEmpty ? '' : ' ($ip)'} — خُصمت وحدة من الرصيد'
+            : 'تجهيز جهاز جاهز مستقل: ${ready.deviceLabel.trim()}'
+                  '${ip.isEmpty ? '' : ' ($ip)'}',
       );
       return id;
     });
@@ -166,7 +209,9 @@ class ReadyDeviceService {
     return id;
   }
 
-  /// Edits the configuration of a ready (not yet installed) unit.
+  /// Edits the configuration of a ready (not yet installed) unit. The
+  /// purchase link itself cannot change here: a linked unit keeps its
+  /// deduction, a standalone unit keeps its typed label/manufacturer/model.
   Future<void> update(ReadyDevice ready) async {
     final id = ready.id;
     if (id == null) throw ArgumentError('الجهاز الجاهز غير محفوظ.');
@@ -184,6 +229,10 @@ class ReadyDeviceService {
       if (current.status != ReadyStatus.ready) {
         throw StateError('لا يمكن تعديل جهاز جاهز سبق تركيبه.');
       }
+      final standalone = current.purchaseId == null;
+      if (standalone && ready.deviceLabel.trim().isEmpty) {
+        throw ArgumentError('اكتب وصف الجهاز المستقل (اسمه أو نوعه).');
+      }
       await txn.update(
         'ready_devices',
         {
@@ -194,6 +243,11 @@ class ReadyDeviceService {
           'broadcastTypeLabel': ready.broadcastTypeLabel.trim(),
           'location': ready.location.trim(),
           'notes': ready.notes.trim(),
+          if (standalone) ...{
+            'deviceLabel': ready.deviceLabel.trim(),
+            'manufacturer': ready.manufacturer.trim(),
+            'model': ready.model.trim(),
+          },
           'updatedAt': nowIso(),
         },
         where: 'id = ?',
@@ -211,9 +265,12 @@ class ReadyDeviceService {
     AppEvents.notify();
   }
 
-  /// Installs a ready unit at a point: creates the stock-linked point asset
-  /// (issuing one unit through the ledger) and a device record, then marks
-  /// the ready row as installed. All steps run in one transaction.
+  /// Installs a ready unit at a point and returns the new device id.
+  /// Linked units get a stock-linked point asset; the unit was already
+  /// deducted at prepare time ([ReadyDevice.stockDeducted]) so no second
+  /// issue is recorded — legacy reserved units (not deducted) are issued
+  /// here instead. Standalone units install as a plain device record with
+  /// no asset and no ledger movement. All steps run in one transaction.
   Future<int> deploy({
     required int readyId,
     required int pointId,
@@ -235,14 +292,18 @@ class ReadyDeviceService {
       if (ready.status != ReadyStatus.ready) {
         throw StateError('هذا الجهاز الجاهز مركّب بالفعل.');
       }
-      final purchaseRows = await txn.query(
-        'purchases',
-        where: 'id = ? AND deletedAt IS NULL',
-        whereArgs: [ready.purchaseId],
-        limit: 1,
-      );
-      if (purchaseRows.isEmpty) throw StateError('الصنف المرتبط غير موجود.');
-      final purchase = Purchase.fromMap(purchaseRows.first);
+      final linked = ready.purchaseId != null;
+      Purchase? purchase;
+      if (linked) {
+        final purchaseRows = await txn.query(
+          'purchases',
+          where: 'id = ? AND deletedAt IS NULL',
+          whereArgs: [ready.purchaseId],
+          limit: 1,
+        );
+        if (purchaseRows.isEmpty) throw StateError('الصنف المرتبط غير موجود.');
+        purchase = Purchase.fromMap(purchaseRows.first);
+      }
 
       final pointRows = await txn.query(
         'points',
@@ -255,34 +316,43 @@ class ReadyDeviceService {
         throw StateError('النقطة لا تنتمي إلى شبكة هذا الجهاز.');
       }
 
-      // Point asset linked to the purchase, inserted inline so the whole
-      // deployment stays in this transaction; the ledger issue below is
-      // exactly what DistributionService.saveAsset would record.
-      final asset = PointAsset(
-        uuid: newUuid(),
-        networkId: ready.networkId,
-        pointId: pointId,
-        purchaseId: ready.purchaseId,
-        name: deviceName.trim().isEmpty ? purchase.itemName : deviceName.trim(),
-        assetType: _assetTypeFor(purchase),
-        model: purchase.model,
-        quantity: 1,
-        isManual: false,
-        notes: ready.location.isEmpty
-            ? 'تركيب من الأجهزة الجاهزة'
-            : 'تركيب من الأجهزة الجاهزة — ${ready.location}',
-      );
-      final assetId = await txn.insert('point_assets', asset.toMap());
-      // recordInTransaction throws StateError on insufficient balance, which
-      // rolls the whole deployment back.
-      await InventoryService.instance.recordInTransaction(
-        txn,
-        purchase: purchase,
-        type: MovementType.issue,
-        quantity: 1,
-        pointId: pointId,
-        note: 'تركيب ${asset.name} في النقطة (من الأجهزة الجاهزة)',
-      );
+      final fallbackName = linked
+          ? purchase!.itemName
+          : (ready.deviceLabel.trim().isNotEmpty
+                ? ready.deviceLabel.trim()
+                : 'جهاز جاهز');
+      int? assetId;
+      if (linked) {
+        // Point asset linked to the purchase, inserted inline so the whole
+        // deployment stays in this transaction.
+        final asset = PointAsset(
+          uuid: newUuid(),
+          networkId: ready.networkId,
+          pointId: pointId,
+          purchaseId: ready.purchaseId,
+          name: deviceName.trim().isEmpty ? fallbackName : deviceName.trim(),
+          assetType: _assetTypeFor(purchase!),
+          model: purchase.model,
+          quantity: 1,
+          isManual: false,
+          notes: ready.location.isEmpty
+              ? 'تركيب من الأجهزة الجاهزة'
+              : 'تركيب من الأجهزة الجاهزة — ${ready.location}',
+        );
+        assetId = await txn.insert('point_assets', asset.toMap());
+        if (!ready.stockDeducted) {
+          // Legacy reserved unit: issue the unit now (throws StateError on
+          // insufficient balance, rolling the whole deployment back).
+          await InventoryService.instance.recordInTransaction(
+            txn,
+            purchase: purchase,
+            type: MovementType.issue,
+            quantity: 1,
+            pointId: pointId,
+            note: 'تركيب ${asset.name} في النقطة (من الأجهزة الجاهزة)',
+          );
+        }
+      }
 
       // Device record, validated against this transaction's reads.
       if (kind == DeviceKind.home && clientId == null) {
@@ -310,9 +380,13 @@ class ReadyDeviceService {
         kind: kind,
         clientId: kind == DeviceKind.home ? clientId : null,
         pointId: pointId,
-        name: deviceName,
-        manufacturer: purchase.category,
-        model: purchase.model.isEmpty ? purchase.itemName : purchase.model,
+        name: deviceName.trim().isEmpty ? fallbackName : deviceName.trim(),
+        manufacturer: linked ? purchase!.category : ready.manufacturer.trim(),
+        model: linked
+            ? (purchase!.model.isEmpty ? purchase.itemName : purchase.model)
+            : (ready.model.trim().isNotEmpty
+                  ? ready.model.trim()
+                  : fallbackName),
         macAddress: mac,
         ipAddress: ip,
         vlanId: ready.vlanId,
@@ -350,15 +424,20 @@ class ReadyDeviceService {
         action: 'deploy',
         entity: 'ready_device',
         entityId: readyId,
-        summary: 'تركيب جهاز جاهز (${purchase.itemName}) في النقطة',
+        summary: linked
+            ? 'تركيب جهاز جاهز (${purchase!.itemName}) في النقطة'
+            : 'تركيب جهاز جاهز مستقل (${ready.deviceLabel.trim()}) في النقطة',
       );
     });
     AppEvents.notify();
     return deviceId;
   }
 
-  /// Returns a ready unit to free stock. Installed units cannot be deleted
-  /// here: removing the point asset returns the quantity to the warehouse.
+  /// Deletes a not-yet-installed ready unit. A unit whose stock was
+  /// deducted at prepare time refunds one unit to its purchase balance;
+  /// legacy reserved and standalone units refund nothing. Installed units
+  /// cannot be deleted here: removing the point asset returns the quantity
+  /// to the warehouse.
   Future<void> delete(int id) async {
     final db = await _db;
     await db.transaction((txn) async {
@@ -375,6 +454,21 @@ class ReadyDeviceService {
           'هذا الجهاز مركّب في نقطة. احذف الأصل من النقطة ليعود إلى المخزون.',
         );
       }
+      if (ready.stockDeducted && ready.purchaseId != null) {
+        final purchase = await InventoryService.instance.getPurchase(
+          ready.purchaseId!,
+        );
+        if (purchase != null) {
+          await InventoryService.instance.recordInTransaction(
+            txn,
+            purchase: purchase,
+            type: MovementType.adjustment,
+            quantity: 1,
+            note:
+                'حذف جهاز جاهز بالمخزون (${purchase.itemName}) — إرجاع الوحدة',
+          );
+        }
+      }
       await txn.delete('ready_devices', where: 'id = ?', whereArgs: [id]);
       await Audit.log(
         txn,
@@ -382,7 +476,9 @@ class ReadyDeviceService {
         action: 'delete',
         entity: 'ready_device',
         entityId: id,
-        summary: 'حذف جهاز جاهز وإرجاع وحدته للمخزون المتاح',
+        summary: ready.stockDeducted
+            ? 'حذف جهاز جاهز وإرجاع وحدته لرصيد المشتريات'
+            : 'حذف جهاز جاهز',
       );
     });
     AppEvents.notify();

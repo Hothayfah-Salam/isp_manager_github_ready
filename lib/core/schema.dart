@@ -1,3 +1,9 @@
+/// Schema v6: ready devices may stand alone without a purchase — the
+/// `purchaseId` column becomes nullable (table rebuilt during the v5 -> v6
+/// upgrade) and standalone label/manufacturer/model columns plus the
+/// `stockDeducted` flag are added. Linked ready units now deduct one unit
+/// from the purchase ledger at prepare time instead of only reserving it.
+///
 /// Schema v5: adds the missing `alerts_state.fingerprint` column to databases
 /// that were already upgraded to v4 (the v4 migration added every other v4
 /// column, but the fingerprint column was only added to fresh installs, so
@@ -13,7 +19,7 @@
 /// switch/broadcast links) plus the free-text area code.
 /// Databases from the 1.x line are intentionally not reused: the owner asked
 /// to start with a clean database.
-const int schemaVersion = 5;
+const int schemaVersion = 6;
 // The file name deliberately stays on the v3 name: an existing v3 database is
 // upgraded in place (columns only) instead of the app starting over empty.
 const String databaseFileName = 'makari_networks_v3.db';
@@ -206,6 +212,10 @@ const Map<String, List<String>> syncedTables = {
     'uuid',
     'networkId',
     'purchaseId',
+    'deviceLabel',
+    'manufacturer',
+    'model',
+    'stockDeducted',
     'ipAddress',
     'macAddress',
     'vlanId',
@@ -337,6 +347,18 @@ const Map<String, List<(String, String)>> schemaV5AddedColumns = {
   'alerts_state': [('fingerprint', "TEXT NOT NULL DEFAULT ''")],
 };
 
+/// Columns added by the v5 -> v6 upgrade. The v6 upgrade additionally
+/// rebuilds `ready_devices` so `purchaseId` becomes nullable (SQLite cannot
+/// drop NOT NULL/FK in place); that rebuild lives in MakariDb._upgrade.
+const Map<String, List<(String, String)>> schemaV6AddedColumns = {
+  'ready_devices': [
+    ('deviceLabel', "TEXT NOT NULL DEFAULT ''"),
+    ('manufacturer', "TEXT NOT NULL DEFAULT ''"),
+    ('model', "TEXT NOT NULL DEFAULT ''"),
+    ('stockDeducted', 'INTEGER NOT NULL DEFAULT 0'),
+  ],
+};
+
 /// Tables created by the v1 -> v2 upgrade (also part of [createSchemaSql]).
 const String createSchemaV2TablesSql = '''
 CREATE TABLE IF NOT EXISTS switch_broadcast_links (
@@ -356,7 +378,11 @@ CREATE TABLE IF NOT EXISTS ready_devices (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   uuid TEXT NOT NULL UNIQUE,
   networkId INTEGER NOT NULL REFERENCES networks(id) ON DELETE CASCADE,
-  purchaseId INTEGER NOT NULL REFERENCES purchases(id) ON DELETE RESTRICT,
+  purchaseId INTEGER REFERENCES purchases(id) ON DELETE RESTRICT,
+  deviceLabel TEXT NOT NULL DEFAULT '',
+  manufacturer TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '',
+  stockDeducted INTEGER NOT NULL DEFAULT 0,
   ipAddress TEXT NOT NULL DEFAULT '',
   macAddress TEXT NOT NULL DEFAULT '',
   vlanId TEXT NOT NULL DEFAULT '',
@@ -590,7 +616,11 @@ CREATE TABLE IF NOT EXISTS ready_devices (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   uuid TEXT NOT NULL UNIQUE,
   networkId INTEGER NOT NULL REFERENCES networks(id) ON DELETE CASCADE,
-  purchaseId INTEGER NOT NULL REFERENCES purchases(id) ON DELETE RESTRICT,
+  purchaseId INTEGER REFERENCES purchases(id) ON DELETE RESTRICT,
+  deviceLabel TEXT NOT NULL DEFAULT '',
+  manufacturer TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '',
+  stockDeducted INTEGER NOT NULL DEFAULT 0,
   ipAddress TEXT NOT NULL DEFAULT '',
   macAddress TEXT NOT NULL DEFAULT '',
   vlanId TEXT NOT NULL DEFAULT '',

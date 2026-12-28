@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:makari_networks/core/credential_vault.dart';
 import 'package:makari_networks/core/db.dart';
+import 'package:makari_networks/core/schema.dart';
 import 'package:makari_networks/models/entities.dart';
 import 'package:makari_networks/services/client_service.dart';
 import 'package:makari_networks/services/device_excel_service.dart';
@@ -110,7 +111,7 @@ void main() {
   );
 
   test(
-    'ready devices reserve stock and deploy into a point asset + device',
+    'ready devices deduct stock at prepare and deploy into asset + device',
     () async {
       final purchaseId = await newPurchase('مودم ONU جاهز', 3);
       final pointId = await DistributionService.instance.savePoint(
@@ -128,21 +129,26 @@ void main() {
           location: 'صندوق النقطة',
         ),
       );
-      // One unit is reserved, but the ledger balance is still 3.
+      // One unit is deducted from the purchase ledger at prepare time:
+      // balance drops 3 -> 2 immediately (and only once, see below).
       expect(
         await ReadyDeviceService.instance.availableForReady(purchaseId),
         2,
       );
       expect(
         (await InventoryService.instance.stockItem(purchaseId))?.balance,
-        3,
+        2,
       );
+      final prepared = await ReadyDeviceService.instance.get(readyId);
+      expect(prepared?.stockDeducted, isTrue);
+      expect(prepared?.purchaseId, purchaseId);
 
       final deviceId = await ReadyDeviceService.instance.deploy(
         readyId: readyId,
         pointId: pointId,
         kind: DeviceKind.broadcast,
       );
+      // Deploying must NOT deduct a second time.
       expect(
         (await InventoryService.instance.stockItem(purchaseId))?.balance,
         2,
@@ -178,6 +184,84 @@ void main() {
         ),
       ),
       throwsA(isA<StateError>()),
+    );
+  });
+
+  test('deleting a prepared linked ready unit refunds its unit', () async {
+    final purchaseId = await newPurchase('وحدة تُعاد', 2);
+    final readyId = await ReadyDeviceService.instance.create(
+      ReadyDevice(
+        uuid: newUuid(),
+        networkId: networkId,
+        purchaseId: purchaseId,
+        macAddress: 'AA:BB:CC:DD:EE:04',
+      ),
+    );
+    expect((await InventoryService.instance.stockItem(purchaseId))?.balance, 1);
+    await ReadyDeviceService.instance.delete(readyId);
+    expect((await InventoryService.instance.stockItem(purchaseId))?.balance, 2);
+    expect(await ReadyDeviceService.instance.get(readyId), isNull);
+  });
+
+  test(
+    'a standalone ready device needs no purchase and deploys cleanly',
+    () async {
+      final pointId = await DistributionService.instance.savePoint(
+        Point(uuid: newUuid(), networkId: networkId, name: 'نقطة المستقل'),
+      );
+      final readyId = await ReadyDeviceService.instance.create(
+        ReadyDevice(
+          uuid: newUuid(),
+          networkId: networkId,
+          deviceLabel: 'لاقط مستقل يدوي',
+          manufacturer: 'Ubiquiti',
+          model: 'NanoStation M5',
+          ipAddress: '192.168.20.7',
+          macAddress: 'AA:BB:CC:DD:EE:05',
+          vlanId: '20',
+          location: 'سطح العميل',
+        ),
+      );
+      final ready = await ReadyDeviceService.instance.get(readyId);
+      expect(ready?.purchaseId, isNull);
+      expect(ready?.stockDeducted, isFalse);
+      expect(ready?.deviceLabel, 'لاقط مستقل يدوي');
+
+      final rows = await ReadyDeviceService.instance.list(networkId);
+      final row = rows.singleWhere((r) => r.ready.id == readyId);
+      expect(row.itemName, 'لاقط مستقل يدوي');
+      expect(row.category, 'جهاز جاهز مستقل');
+
+      final deviceId = await ReadyDeviceService.instance.deploy(
+        readyId: readyId,
+        pointId: pointId,
+        kind: DeviceKind.broadcast,
+      );
+      final device = await DeviceService.instance.get(deviceId);
+      expect(device?.pointId, pointId);
+      expect(device?.name, 'لاقط مستقل يدوي');
+      expect(device?.manufacturer, 'Ubiquiti');
+      expect(device?.model, 'NanoStation M5');
+      expect(device?.ipAddress, '192.168.20.7');
+      // No point asset and no stock movement for a standalone unit.
+      expect(await DistributionService.instance.assets(pointId), isEmpty);
+      final installed = await ReadyDeviceService.instance.get(readyId);
+      expect(installed?.status, ReadyStatus.installed);
+      expect(installed?.assetId, isNull);
+      expect(installed?.deviceId, deviceId);
+    },
+  );
+
+  test('a standalone ready device requires a label', () async {
+    await expectLater(
+      ReadyDeviceService.instance.create(
+        ReadyDevice(
+          uuid: newUuid(),
+          networkId: networkId,
+          macAddress: 'AA:BB:CC:DD:EE:06',
+        ),
+      ),
+      throwsA(isA<ArgumentError>()),
     );
   });
 
@@ -775,6 +859,91 @@ void main() {
       containsAll(['broadcastDeviceId', 'clientName', 'clientPhone']),
     );
   });
+
+  test(
+    'a v5 database is upgraded to v6: nullable purchase and new columns',
+    () async {
+      final legacyFile = File('${dir.path}/v5.db');
+      final legacy = await databaseFactoryFfi.openDatabase(
+        legacyFile.path,
+        options: OpenDatabaseOptions(
+          version: 5,
+          onCreate: (db, version) async {
+            // Reproduce a real v5 database: current tables but with the old
+            // NOT NULL ready_devices.purchaseId and without the v6 columns.
+            var sql = createSchemaSql
+                .replaceAll(
+                  'purchaseId INTEGER REFERENCES purchases(id) ON DELETE RESTRICT,',
+                  'purchaseId INTEGER NOT NULL REFERENCES purchases(id) ON DELETE RESTRICT,',
+                )
+                .replaceAll("  deviceLabel TEXT NOT NULL DEFAULT '',\n", '')
+                .replaceAll("  manufacturer TEXT NOT NULL DEFAULT '',\n", '')
+                .replaceAll("  model TEXT NOT NULL DEFAULT '',\n", '')
+                .replaceAll(
+                  '  stockDeducted INTEGER NOT NULL DEFAULT 0,\n',
+                  '',
+                );
+            await db.execute(sql);
+            await db.execute(syncTriggersSql());
+            await db.insert('meta', {'key': 'schema_version', 'value': '5'});
+            await db.insert('networks', {
+              'uuid': 'v5-network',
+              'name': 'شبكة v5',
+              'createdAt': DateTime.utc(2025).toIso8601String(),
+              'updatedAt': DateTime.utc(2025).toIso8601String(),
+            });
+            await db.insert('purchases', {
+              'uuid': 'v5-purchase',
+              'networkId': 1,
+              'category': 'أجهزة البث',
+              'itemName': 'لاقط v5',
+              'quantity': 5,
+              'unit': 'قطعة',
+              'unitPrice': 100,
+              'currency': 'YER',
+              'purchaseDate': '2025-01-01',
+              'createdAt': DateTime.utc(2025).toIso8601String(),
+              'updatedAt': DateTime.utc(2025).toIso8601String(),
+            });
+            await db.insert('ready_devices', {
+              'uuid': 'v5-ready',
+              'networkId': 1,
+              'purchaseId': 1,
+              'updatedAt': DateTime.utc(2025).toIso8601String(),
+            });
+          },
+        ),
+      );
+      await legacy.close();
+
+      final upgraded = await MakariDb.instance.openForTesting(legacyFile.path);
+      await MakariDb.verifyCurrentSchema(upgraded);
+      final cols = (await upgraded.rawQuery(
+        'PRAGMA table_info(ready_devices)',
+      )).toList();
+      expect(
+        cols,
+        containsAll([
+          isA<Map<String, Object?>>().having(
+            (r) => r['name'],
+            'name',
+            'deviceLabel',
+          ),
+        ]),
+      );
+      final byName = {for (final c in cols) c['name'].toString(): c};
+      expect(byName['purchaseId']?['notnull'], 0);
+      expect(byName['stockDeducted']?['dflt_value'].toString(), '0');
+      final rows = await upgraded.query('ready_devices');
+      expect(rows.single['uuid'], 'v5-ready');
+      expect(rows.single['purchaseId'], 1);
+      expect(rows.single['deviceLabel'], '');
+      final version =
+          (await upgraded.rawQuery('PRAGMA user_version')).first.values.first
+              as int;
+      expect(version, schemaVersion);
+    },
+  );
 
   test('ready devices accept the legacy broadcast purchase category', () async {
     final legacyId = await InventoryService.instance.createPurchase(

@@ -579,15 +579,17 @@ enum ReadyStatus {
       values.firstWhere((e) => e.db == value, orElse: () => ReadyStatus.ready);
 }
 
-/// One configured unit taken from a purchase and kept in stock until it is
-/// installed. Deploying it creates the point asset (which issues the stock
-/// movement) and a device record, so the ledger stays the single source of
-/// truth for quantities.
+/// One configured unit kept in stock until it is installed. When linked to
+/// a purchase ([purchaseId] != null), preparing it deducts one unit from
+/// the purchase ledger immediately (see ReadyDeviceService.create), so the
+/// purchase balance always matches what is on the shelf. A standalone unit
+/// has no purchase and never touches the stock ledger. Deploying creates a
+/// point asset (linked ones only) and a device record.
 class ReadyDevice {
   final int? id;
   final String uuid;
   final int networkId;
-  final int purchaseId;
+  final int? purchaseId;
   final String ipAddress;
   final String macAddress;
   final String vlanId;
@@ -604,11 +606,31 @@ class ReadyDevice {
   final String createdAt;
   final String notes;
 
+  /// Standalone-unit description used when [purchaseId] is null (shown in
+  /// lists instead of a purchase item name) and reused as the device name
+  /// when the unit is installed.
+  final String deviceLabel;
+
+  /// Manufacturer / model typed for a standalone unit; for linked units
+  /// these stay empty and the purchase values are used at deploy time.
+  final String manufacturer;
+  final String model;
+
+  /// True when one unit was already deducted from [purchaseId] at prepare
+  /// time. Legacy rows prepared before that policy was introduced have
+  /// this false: they only reserve stock, so deployment still issues the
+  /// unit (and deleting them does not refund anything).
+  final bool stockDeducted;
+
   const ReadyDevice({
     this.id,
     required this.uuid,
     required this.networkId,
-    required this.purchaseId,
+    this.purchaseId,
+    this.deviceLabel = '',
+    this.manufacturer = '',
+    this.model = '',
+    this.stockDeducted = false,
     this.ipAddress = '',
     this.macAddress = '',
     this.vlanId = '',
@@ -634,7 +656,11 @@ class ReadyDevice {
     id: asInt(m['id']),
     uuid: (m['uuid'] ?? newUuid()).toString(),
     networkId: asIntOr(m['networkId'], 1),
-    purchaseId: asIntOr(m['purchaseId'], 0),
+    purchaseId: asInt(m['purchaseId']),
+    deviceLabel: (m['deviceLabel'] ?? '').toString(),
+    manufacturer: (m['manufacturer'] ?? '').toString(),
+    model: (m['model'] ?? '').toString(),
+    stockDeducted: asBool(m['stockDeducted']),
     ipAddress: (m['ipAddress'] ?? '').toString(),
     macAddress: (m['macAddress'] ?? '').toString(),
     vlanId: (m['vlanId'] ?? '').toString(),
@@ -665,6 +691,10 @@ class ReadyDevice {
     'deviceId': deviceId,
     'createdAt': createdAt.isEmpty ? nowIso() : createdAt,
     'notes': notes.trim(),
+    'deviceLabel': deviceLabel.trim(),
+    'manufacturer': manufacturer.trim(),
+    'model': model.trim(),
+    'stockDeducted': stockDeducted ? 1 : 0,
     'updatedAt': nowIso(),
   };
 }

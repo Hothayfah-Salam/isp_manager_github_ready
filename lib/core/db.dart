@@ -149,7 +149,7 @@ class MakariDb {
   /// indexes and sync triggers), so
   /// existing rows, the stock ledger and encrypted columns stay untouched.
   static Future<void> _upgrade(Database db, int from, int to) async {
-    if ((from != 1 && from != 2 && from != 3 && from != 4) ||
+    if ((from != 1 && from != 2 && from != 3 && from != 4 && from != 5) ||
         to != schemaVersion) {
       throw StateError(
         'إصدار قاعدة البيانات $from غير معروف لهذا الإصدار من التطبيق.',
@@ -179,6 +179,10 @@ class MakariDb {
     if (from <= 2) await addColumns(schemaV3AddedColumns);
     await addColumns(schemaV4AddedColumns);
     if (from <= 4) await addColumns(schemaV5AddedColumns);
+    if (from <= 5) {
+      await addColumns(schemaV6AddedColumns);
+      await _rebuildReadyDevicesTable(db);
+    }
     await db.execute(
       "CREATE UNIQUE INDEX IF NOT EXISTS idx_areas_code "
       "ON areas(networkId, code) WHERE code <> '' AND deletedAt IS NULL",
@@ -248,6 +252,100 @@ class MakariDb {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
+  /// Rebuilds `ready_devices` with a nullable `purchaseId` (schema v6):
+  /// standalone ready units have no purchase. SQLite cannot drop NOT NULL
+  /// or a foreign key in place, so the table is recreated and its rows are
+  /// copied over. Sync triggers for the table are dropped first and
+  /// recreated by the caller (the rebuild runs before triggers are
+  /// refreshed in both upgrade branches), so no sync rows are written for
+  /// the copy. Foreign keys stay ON throughout: the new table references
+  /// the same parents, and rows whose purchase was soft-deleted still
+  /// point at an existing purchases row.
+  static Future<void> _rebuildReadyDevicesTable(Database db) async {
+    final info = await db.rawQuery('PRAGMA table_info(ready_devices)');
+    final purchaseColumn = info.firstWhere(
+      (r) => r['name'] == 'purchaseId',
+      orElse: () => const {},
+    );
+    // Fresh v6 installs already have the nullable column.
+    if (purchaseColumn['notnull'] == 0) return;
+    for (final op in const ['insert', 'update', 'delete']) {
+      await db.execute('DROP TRIGGER IF EXISTS trg_ready_devices_$op');
+    }
+    await db.execute('''
+      CREATE TABLE ready_devices_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        uuid TEXT NOT NULL UNIQUE,
+        networkId INTEGER NOT NULL REFERENCES networks(id) ON DELETE CASCADE,
+        purchaseId INTEGER REFERENCES purchases(id) ON DELETE RESTRICT,
+        deviceLabel TEXT NOT NULL DEFAULT '',
+        manufacturer TEXT NOT NULL DEFAULT '',
+        model TEXT NOT NULL DEFAULT '',
+        stockDeducted INTEGER NOT NULL DEFAULT 0,
+        ipAddress TEXT NOT NULL DEFAULT '',
+        macAddress TEXT NOT NULL DEFAULT '',
+        vlanId TEXT NOT NULL DEFAULT '',
+        broadcastType TEXT NOT NULL DEFAULT 'home',
+        broadcastTypeLabel TEXT NOT NULL DEFAULT '',
+        location TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'ready',
+        pointId INTEGER REFERENCES points(id) ON DELETE SET NULL,
+        assetId INTEGER REFERENCES point_assets(id) ON DELETE SET NULL,
+        deviceId INTEGER REFERENCES devices(id) ON DELETE SET NULL,
+        createdAt TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT '',
+        updatedAt TEXT NOT NULL,
+        deletedAt TEXT
+      )
+    ''');
+    final existing = info.map((r) => r['name'].toString()).toSet();
+    final columns = <String>[
+      'id',
+      'uuid',
+      'networkId',
+      'purchaseId',
+      'deviceLabel',
+      'manufacturer',
+      'model',
+      'stockDeducted',
+      'ipAddress',
+      'macAddress',
+      'vlanId',
+      'broadcastType',
+      'broadcastTypeLabel',
+      'location',
+      'status',
+      'pointId',
+      'assetId',
+      'deviceId',
+      'createdAt',
+      'notes',
+      'updatedAt',
+      'deletedAt',
+    ].where(existing.contains).toList();
+    final list = columns.join(', ');
+    await db.execute(
+      'INSERT INTO ready_devices_new ($list) SELECT $list FROM ready_devices',
+    );
+    await db.execute('DROP TABLE ready_devices');
+    await db.execute('ALTER TABLE ready_devices_new RENAME TO ready_devices');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_ready_network ON ready_devices(networkId, deletedAt)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_ready_purchase ON ready_devices(purchaseId, status, deletedAt)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_ready_point ON ready_devices(pointId)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_ready_asset ON ready_devices(assetId)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_ready_device ON ready_devices(deviceId)',
+    );
+  }
+
   /// Checks integrity, application tables and schema version on an open DB.
   /// When [checkForeignKeys] is true (backup validation and restore), orphaned
   /// references additionally reject the database; the daily open path passes
@@ -305,7 +403,8 @@ class MakariDb {
     if ((version == 1 && isSchemaV1(tables)) ||
         (version == 2 && isApplicationSchema(tables)) ||
         (version == 3 && isApplicationSchema(tables)) ||
-        (version == 4 && isApplicationSchema(tables))) {
+        (version == 4 && isApplicationSchema(tables)) ||
+        (version == 5 && isApplicationSchema(tables))) {
       await _upgrade(db, version, schemaVersion);
       await db.execute('PRAGMA user_version = $schemaVersion');
       await verifyCurrentSchema(db);
@@ -473,7 +572,8 @@ class MakariDb {
       if ((version == 1 && isSchemaV1(tables)) ||
           (version == 2 && isApplicationSchema(tables)) ||
           (version == 3 && isApplicationSchema(tables)) ||
-          (version == 4 && isApplicationSchema(tables))) {
+          (version == 4 && isApplicationSchema(tables)) ||
+          (version == 5 && isApplicationSchema(tables))) {
         return;
       }
       rethrow;

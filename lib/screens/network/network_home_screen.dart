@@ -96,7 +96,6 @@ class _NetworkHomeScreenState extends State<NetworkHomeScreen> {
   void _showMoreSections(BuildContext context) {
     final entries = <(IconData, String, int?, _Dest?)>[
       (Icons.cell_tower, 'أجهزة البث', null, _Dest.broadcast),
-      (Icons.router_outlined, 'الأجهزة المنزلية', null, _Dest.home),
       (Icons.account_tree_outlined, 'نقاط البث والتوزيع', null, _Dest.points),
       (Icons.tune, 'المخزون الجاهز', null, _Dest.readyDevices),
       (Icons.inventory_2_outlined, 'المخزون', _stats.lowStock, _Dest.inventory),
@@ -297,7 +296,23 @@ class _NetworkHomeScreenState extends State<NetworkHomeScreen> {
                 NavigationRail(
                   selectedIndex: 0,
                   labelType: NavigationRailLabelType.all,
-                  onDestinationSelected: (i) => _open(_Dest.values[i]),
+                  onDestinationSelected: (i) {
+                    // Explicit mapping: the rail order below differs from
+                    // the _Dest enum order (no home destination: the home
+                    // devices section stays reachable via search, not from
+                    // this main screen), so index lookup would be wrong.
+                    const railDestinations = [
+                      _Dest.dashboard,
+                      _Dest.broadcast,
+                      _Dest.points,
+                      _Dest.readyDevices,
+                      _Dest.inventory,
+                      _Dest.purchases,
+                      _Dest.reports,
+                      _Dest.alerts,
+                    ];
+                    _open(railDestinations[i]);
+                  },
                   destinations: const [
                     NavigationRailDestination(
                       icon: Icon(Icons.dashboard_outlined),
@@ -306,10 +321,6 @@ class _NetworkHomeScreenState extends State<NetworkHomeScreen> {
                     NavigationRailDestination(
                       icon: Icon(Icons.cell_tower),
                       label: Text('أجهزة البث'),
-                    ),
-                    NavigationRailDestination(
-                      icon: Icon(Icons.router_outlined),
-                      label: Text('المنزلية'),
                     ),
                     NavigationRailDestination(
                       icon: Icon(Icons.location_on_outlined),
@@ -422,13 +433,6 @@ class _Dashboard extends StatelessWidget {
                 subtitle: 'UBNT، OpenWrt، D-Link، TP-Link، Netis',
                 color: AppColors.cyan,
                 onTap: () => onOpen(_Dest.broadcast),
-              ),
-              SectionCard(
-                icon: Icons.router_outlined,
-                title: 'الأجهزة المنزلية',
-                subtitle: 'مرتبطة بالعميل والنقطة',
-                color: AppColors.blue,
-                onTap: () => onOpen(_Dest.home),
               ),
               SectionCard(
                 icon: Icons.account_tree_outlined,
