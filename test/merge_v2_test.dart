@@ -884,7 +884,55 @@ void main() {
                   '',
                 );
             await db.execute(sql);
-            await db.execute(syncTriggersSql());
+            // Triggers for a real v5 database referenced only the v5
+            // columns; build them from the v5 column map (current map
+            // minus the v6 ready_devices columns) instead of the current
+            // syncTriggersSql(), whose NEW.model etc. do not exist yet.
+            final v5Tables = {
+              for (final e in syncedTables.entries)
+                e.key: [
+                  for (final c in e.value)
+                    if (!{
+                          'deviceLabel',
+                          'manufacturer',
+                          'model',
+                          'stockDeducted',
+                        }.contains(c) ||
+                        e.key != 'ready_devices')
+                      c,
+                ],
+            };
+            final triggerBuffer = StringBuffer();
+            v5Tables.forEach((table, columns) {
+              final columnList = columns.map((c) => "'$c', NEW.$c").join(', ');
+              final oldColumnList = columns
+                  .map((c) => "'$c', OLD.$c")
+                  .join(', ');
+              for (final op in const ['INSERT', 'UPDATE', 'DELETE']) {
+                final isDelete = op == 'DELETE';
+                final ref = isDelete ? 'OLD' : 'NEW';
+                final columnsForOp = isDelete ? oldColumnList : columnList;
+                final networkRef = table == 'networks'
+                    ? '$ref.id'
+                    : '$ref.networkId';
+                triggerBuffer.writeln('''
+CREATE TRIGGER IF NOT EXISTS trg_${table}_${op.toLowerCase()}
+AFTER $op ON $table
+BEGIN
+  INSERT INTO sync_changes(networkId, entity, entityUuid, operation, payload, changedAt)
+  VALUES (
+    $networkRef,
+    '$table',
+    $ref.uuid,
+    ${isDelete ? "'delete'" : "'upsert'"},
+    json_object($columnsForOp),
+    strftime('%Y-%m-%dT%H:%M:%fZ','now')
+  );
+END;
+''');
+              }
+            });
+            await db.execute(triggerBuffer.toString());
             await db.insert('meta', {'key': 'schema_version', 'value': '5'});
             await db.insert('networks', {
               'uuid': 'v5-network',
