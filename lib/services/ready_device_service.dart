@@ -455,9 +455,18 @@ class ReadyDeviceService {
         );
       }
       if (ready.stockDeducted && ready.purchaseId != null) {
-        final purchase = await InventoryService.instance.getPurchase(
-          ready.purchaseId!,
+        // Read through the transaction executor: querying the database
+        // through a separate connection while this transaction holds the
+        // write lock would block until the busy timeout fires.
+        final purchaseRows = await txn.query(
+          'purchases',
+          where: 'id = ?',
+          whereArgs: [ready.purchaseId],
+          limit: 1,
         );
+        final purchase = purchaseRows.isEmpty
+            ? null
+            : Purchase.fromMap(purchaseRows.first);
         if (purchase != null) {
           await InventoryService.instance.recordInTransaction(
             txn,
