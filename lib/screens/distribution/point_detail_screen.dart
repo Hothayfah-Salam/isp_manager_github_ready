@@ -401,31 +401,17 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
         _sectionHeader(
           Icons.devices_other,
           'الأجهزة المثبتة',
-          action: PopupMenuButton<DeviceKind>(
+          action: IconButton(
             icon: const Icon(Icons.add),
             tooltip: 'إضافة جهاز',
-            onSelected: (kind) => Navigator.of(context).push(
+            onPressed: () => Navigator.of(context).push(
               MaterialPageRoute(
-                builder: (_) =>
-                    DeviceFormScreen(networkId: networkId, kind: kind),
+                builder: (_) => DeviceFormScreen(
+                  networkId: networkId,
+                  kind: DeviceKind.broadcast,
+                ),
               ),
             ),
-            itemBuilder: (context) => const [
-              PopupMenuItem(
-                value: DeviceKind.broadcast,
-                child: ListTile(
-                  leading: Icon(Icons.cell_tower),
-                  title: Text('إضافة جهاز بث'),
-                ),
-              ),
-              PopupMenuItem(
-                value: DeviceKind.home,
-                child: ListTile(
-                  leading: Icon(Icons.router_outlined),
-                  title: Text('إضافة جهاز منزلي'),
-                ),
-              ),
-            ],
           ),
         ),
         FutureBuilder<List<DeviceRow>>(

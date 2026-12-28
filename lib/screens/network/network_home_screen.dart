@@ -419,7 +419,7 @@ class _Dashboard extends StatelessWidget {
               SectionCard(
                 icon: Icons.cell_tower,
                 title: 'أجهزة البث',
-                subtitle: 'VBNT، OpenWrt، D-Link، TP-Link، Netis',
+                subtitle: 'UBNT، OpenWrt، D-Link، TP-Link، Netis',
                 color: AppColors.cyan,
                 onTap: () => onOpen(_Dest.broadcast),
               ),

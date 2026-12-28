@@ -5,7 +5,6 @@ import '../../models/entities.dart';
 import '../../services/distribution_service.dart';
 import '../../utils/app_utils.dart';
 import '../../widgets/common.dart';
-import '../add/add_chooser.dart';
 import 'area_form_sheet.dart';
 import 'point_detail_screen.dart';
 import 'point_form_sheet.dart';
@@ -86,6 +85,39 @@ class _DistributionScreenState extends State<DistributionScreen>
     );
   }
 
+  /// Contextual add for this section only: area or point.
+  Future<void> _showAddOptions() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.map_outlined),
+              title: const Text('إضافة منطقة'),
+              subtitle: const Text('منطقة رئيسية أو فرعية'),
+              onTap: () {
+                Navigator.of(context).pop();
+                showAreaForm(context, networkId: widget.networkId);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.location_on_outlined),
+              title: const Text('إضافة نقطة'),
+              subtitle: const Text('برج أو عمود أو منزل يُركّب عليه التوزيع'),
+              onTap: () {
+                Navigator.of(context).pop();
+                showPointForm(context, networkId: widget.networkId);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -100,7 +132,7 @@ class _DistributionScreenState extends State<DistributionScreen>
         ),
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => showAddChooser(context, networkId: widget.networkId),
+        onPressed: _showAddOptions,
         icon: const Icon(Icons.add),
         label: const Text('إضافة'),
       ),

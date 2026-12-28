@@ -151,7 +151,7 @@ void main() {
         networkId: networkId,
         kind: DeviceKind.broadcast,
         name: 'لاقط البرج',
-        model: 'VBNT X1',
+        model: 'UBNT X1',
         ipAddress: '192.168.60.1',
       ),
     );

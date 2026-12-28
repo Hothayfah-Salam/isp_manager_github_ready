@@ -18,6 +18,11 @@ class DeviceFormScreen extends StatefulWidget {
   /// Prefilled customer name/phone copied onto the device (home devices).
   final String? clientName;
   final String? clientPhone;
+
+  /// When true the form always records a broadcast device (used by the
+  /// home form's "add a new broadcast device" shortcut), so the nature
+  /// picker is hidden and streets/broadcast is preselected.
+  final bool lockToBroadcast;
   const DeviceFormScreen({
     super.key,
     required this.networkId,
@@ -26,6 +31,7 @@ class DeviceFormScreen extends StatefulWidget {
     this.clientId,
     this.clientName,
     this.clientPhone,
+    this.lockToBroadcast = false,
   });
 
   @override
@@ -66,7 +72,29 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
   bool _saving = false;
 
   bool get _editing => widget.device != null;
-  bool get _isBroadcast => widget.kind == DeviceKind.broadcast;
+
+  /// General "add device" entry (no fixed kind, no client context): the
+  /// owner picks the broadcast nature first — منزلي records a home device
+  /// with the customer form, شوارع records a broadcast device with the
+  /// technical form.
+  bool get _chooseByNature =>
+      widget.device == null &&
+      widget.kind == DeviceKind.broadcast &&
+      widget.clientId == null &&
+      widget.clientName == null &&
+      !widget.lockToBroadcast;
+
+  DeviceKind get _effectiveKind {
+    if (widget.device != null) return widget.device!.kind;
+    if (_chooseByNature) {
+      return _broadcastType == BroadcastType.home
+          ? DeviceKind.home
+          : DeviceKind.broadcast;
+    }
+    return widget.kind;
+  }
+
+  bool get _isBroadcast => _effectiveKind == DeviceKind.broadcast;
 
   @override
   void initState() {
@@ -93,13 +121,17 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
     );
     _broadcastSearch = TextEditingController();
     _broadcastType = d?.broadcastType ?? BroadcastType.home;
+    if (widget.lockToBroadcast) _broadcastType = BroadcastType.streets;
     _status = d?.status ?? DeviceStatus.monitoring;
     _pointId = d?.pointId;
     _clientId = d?.clientId ?? widget.clientId;
     _broadcastDeviceId = d?.broadcastDeviceId;
     if (d != null && d.manufacturer.isNotEmpty) {
-      _manufacturerChoice = broadcastManufacturers.contains(d.manufacturer)
-          ? d.manufacturer
+      final storedManufacturer = d.manufacturer == 'VBNT'
+          ? 'UBNT'
+          : d.manufacturer;
+      _manufacturerChoice = broadcastManufacturers.contains(storedManufacturer)
+          ? storedManufacturer
           : 'other';
       if (_manufacturerChoice == 'other') {
         _customManufacturer.text = d.manufacturer;
@@ -160,6 +192,7 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
         builder: (_) => DeviceFormScreen(
           networkId: widget.networkId,
           kind: DeviceKind.broadcast,
+          lockToBroadcast: true,
         ),
       ),
     );
@@ -236,7 +269,7 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
     setState(() => _saving = true);
     try {
       final int savedId;
-      if (_isBroadcast) {
+      if (_effectiveKind == DeviceKind.broadcast) {
         final manufacturer = _manufacturerChoice == 'other'
             ? _customManufacturer.text
             : (_manufacturerChoice ?? '');
@@ -284,7 +317,9 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
           macAddress: old?.macAddress ?? '',
           ipAddress: old?.ipAddress ?? '',
           vlanId: old?.vlanId ?? '',
-          broadcastType: old?.broadcastType ?? BroadcastType.home,
+          broadcastType: _chooseByNature
+              ? _broadcastType
+              : (old?.broadcastType ?? BroadcastType.home),
           username: old?.username ?? '',
           password: old?.password ?? '',
           location: old?.location ?? '',
@@ -327,11 +362,51 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
         key: _formKey,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
-          children: _isBroadcast ? _broadcastFields() : _homeFields(),
+          children: [
+            if (_chooseByNature) ...[
+              _natureSection(),
+              const SizedBox(height: 20),
+            ],
+            ...(_isBroadcast ? _broadcastFields() : _homeFields()),
+          ],
         ),
       ),
     );
   }
+
+  /// Nature picker shown by the general add-device entry: منزلي records a
+  /// home device (customer form), شوارع records a broadcast device
+  /// (technical form).
+  Widget _natureSection() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _section('طبيعة البث'),
+      SegmentedButton<BroadcastType>(
+        showSelectedIcon: false,
+        segments: const [
+          ButtonSegment(
+            value: BroadcastType.home,
+            label: Text('منزلي'),
+            icon: Icon(Icons.home_outlined),
+          ),
+          ButtonSegment(
+            value: BroadcastType.streets,
+            label: Text('شوارع'),
+            icon: Icon(Icons.cell_tower),
+          ),
+        ],
+        selected: {_broadcastType},
+        onSelectionChanged: (s) => setState(() => _broadcastType = s.first),
+      ),
+      const SizedBox(height: 8),
+      Text(
+        _broadcastType == BroadcastType.home
+            ? 'سيُسجَّل كجهاز منزلي ويظهر في «الأجهزة المنزلية» — تظهر الآن حقول بيانات العميل.'
+            : 'سيُسجَّل كجهاز بث ويظهر في «أجهزة البث» — تظهر الآن الحقول الفنية للجهاز.',
+        style: const TextStyle(color: AppColors.muted, fontSize: 12),
+      ),
+    ],
+  );
 
   /// Home device: only the customer name, phone, area and the linked
   /// broadcast device (owner request).
@@ -404,17 +479,19 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
         validator: (val) => validateRequired(val, field: 'نوع الجهاز'),
       ),
     ],
-    const SizedBox(height: 12),
-    DropdownButtonFormField<BroadcastType>(
-      initialValue: _broadcastType,
-      decoration: fieldDecoration('طبيعة البث'),
-      items: [
-        for (final t in BroadcastType.values)
-          DropdownMenuItem(value: t, child: Text(t.label)),
-      ],
-      onChanged: (v) =>
-          setState(() => _broadcastType = v ?? BroadcastType.home),
-    ),
+    if (!_chooseByNature) ...[
+      const SizedBox(height: 12),
+      DropdownButtonFormField<BroadcastType>(
+        initialValue: _broadcastType,
+        decoration: fieldDecoration('طبيعة البث'),
+        items: [
+          for (final t in BroadcastType.values)
+            DropdownMenuItem(value: t, child: Text(t.label)),
+        ],
+        onChanged: (v) =>
+            setState(() => _broadcastType = v ?? BroadcastType.home),
+      ),
+    ],
     const SizedBox(height: 12),
     TextFormField(
       controller: _name,

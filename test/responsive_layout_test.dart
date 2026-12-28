@@ -13,7 +13,7 @@ import 'package:makari_networks/widgets/common.dart';
 /// that no render overflow is reported and the full subtitle text exists.
 void main() {
   const subtitles = <String>[
-    'VBNT، OpenWrt، D-Link، TP-Link، Netis',
+    'UBNT، OpenWrt، D-Link، TP-Link، Netis',
     'الأصول والمنافذ والمخزون في كل نقطة',
     'الوارد وسعره بالريال اليمني أو السعودي أو الدولار',
     'الأجهزة المبرمجة الجاهزة والمركّبة',
@@ -27,9 +27,9 @@ void main() {
       theme: buildAppTheme(),
       locale: const Locale('ar'),
       builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(
-          textScaler: TextScaler.linear(textScale),
-        ),
+        data: MediaQuery.of(
+          context,
+        ).copyWith(textScaler: TextScaler.linear(textScale)),
         child: Directionality(textDirection: TextDirection.rtl, child: child!),
       ),
       home: Scaffold(
@@ -63,15 +63,22 @@ void main() {
   ];
 
   for (final size in sizes) {
-    testWidgets('cards render fully at ${size.width}x${size.height}',
-        (tester) async {
+    testWidgets('cards render fully at ${size.width}x${size.height}', (
+      tester,
+    ) async {
       await tester.pumpWidget(dashboard(tester, size, 1.0));
       await tester.pump();
-      expect(tester.takeException(), isNull,
-          reason: 'layout overflow at ${size.width}px wide');
+      expect(
+        tester.takeException(),
+        isNull,
+        reason: 'layout overflow at ${size.width}px wide',
+      );
       for (final subtitle in subtitles) {
-        expect(find.text(subtitle), findsWidgets,
-            reason: 'subtitle must be present (not clipped away)');
+        expect(
+          find.text(subtitle),
+          findsWidgets,
+          reason: 'subtitle must be present (not clipped away)',
+        );
       }
     });
   }
@@ -79,12 +86,16 @@ void main() {
   testWidgets('cards survive 1.3x accessibility text scale', (tester) async {
     await tester.pumpWidget(dashboard(tester, const Size(360, 800), 1.3));
     await tester.pump();
-    expect(tester.takeException(), isNull,
-        reason: 'overflow at large text scale');
+    expect(
+      tester.takeException(),
+      isNull,
+      reason: 'overflow at large text scale',
+    );
   });
 
-  testWidgets('metrics grid survives narrow width and large text',
-      (tester) async {
+  testWidgets('metrics grid survives narrow width and large text', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(320, 640);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -92,8 +103,9 @@ void main() {
       MaterialApp(
         theme: buildAppTheme(),
         builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(textScaler: const TextScaler.linear(1.3)),
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: const TextScaler.linear(1.3)),
           child: child!,
         ),
         home: Scaffold(
@@ -120,8 +132,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('four-destination navigation bar labels stay single-line',
-      (tester) async {
+  testWidgets('four-destination navigation bar labels stay single-line', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(320, 640);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);

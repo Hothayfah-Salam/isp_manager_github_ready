@@ -80,55 +80,54 @@ class Network {
     String? area,
     String? location,
     String? notes,
-  }) =>
-      Network(
-        id: id ?? this.id,
-        uuid: uuid,
-        name: name ?? this.name,
-        code: code ?? this.code,
-        colorHex: colorHex ?? this.colorHex,
-        isActive: isActive ?? this.isActive,
-        owner: owner ?? this.owner,
-        phone: phone ?? this.phone,
-        area: area ?? this.area,
-        location: location ?? this.location,
-        notes: notes ?? this.notes,
-        createdAt: createdAt,
-        updatedAt: updatedAt,
-        deletedAt: deletedAt,
-      );
+  }) => Network(
+    id: id ?? this.id,
+    uuid: uuid,
+    name: name ?? this.name,
+    code: code ?? this.code,
+    colorHex: colorHex ?? this.colorHex,
+    isActive: isActive ?? this.isActive,
+    owner: owner ?? this.owner,
+    phone: phone ?? this.phone,
+    area: area ?? this.area,
+    location: location ?? this.location,
+    notes: notes ?? this.notes,
+    createdAt: createdAt,
+    updatedAt: updatedAt,
+    deletedAt: deletedAt,
+  );
 
   factory Network.fromMap(Map<String, Object?> m) => Network(
-        id: asInt(m['id']),
-        uuid: (m['uuid'] ?? newUuid()).toString(),
-        name: (m['name'] ?? '').toString(),
-        code: (m['code'] ?? '').toString().trim().toUpperCase(),
-        colorHex: (m['colorHex'] ?? '#0d9488').toString(),
-        isActive: m['isActive'] == null ? true : asBool(m['isActive']),
-        owner: (m['owner'] ?? '').toString(),
-        phone: (m['phone'] ?? '').toString(),
-        area: (m['area'] ?? '').toString(),
-        location: (m['location'] ?? '').toString(),
-        notes: (m['notes'] ?? '').toString(),
-        createdAt: (m['createdAt'] ?? '').toString(),
-        updatedAt: (m['updatedAt'] ?? '').toString(),
-        deletedAt: m['deletedAt']?.toString(),
-      );
+    id: asInt(m['id']),
+    uuid: (m['uuid'] ?? newUuid()).toString(),
+    name: (m['name'] ?? '').toString(),
+    code: (m['code'] ?? '').toString().trim().toUpperCase(),
+    colorHex: (m['colorHex'] ?? '#0d9488').toString(),
+    isActive: m['isActive'] == null ? true : asBool(m['isActive']),
+    owner: (m['owner'] ?? '').toString(),
+    phone: (m['phone'] ?? '').toString(),
+    area: (m['area'] ?? '').toString(),
+    location: (m['location'] ?? '').toString(),
+    notes: (m['notes'] ?? '').toString(),
+    createdAt: (m['createdAt'] ?? '').toString(),
+    updatedAt: (m['updatedAt'] ?? '').toString(),
+    deletedAt: m['deletedAt']?.toString(),
+  );
 
   Map<String, Object?> toMap() => {
-        'uuid': uuid,
-        'name': name.trim(),
-        'code': code.trim().toUpperCase(),
-        'colorHex': colorHex.trim().isEmpty ? '#0d9488' : colorHex.trim(),
-        'isActive': isActive ? 1 : 0,
-        'owner': owner.trim(),
-        'phone': phone.trim(),
-        'area': area.trim(),
-        'location': location.trim(),
-        'notes': notes.trim(),
-        'createdAt': createdAt.isEmpty ? nowIso() : createdAt,
-        'updatedAt': nowIso(),
-      };
+    'uuid': uuid,
+    'name': name.trim(),
+    'code': code.trim().toUpperCase(),
+    'colorHex': colorHex.trim().isEmpty ? '#0d9488' : colorHex.trim(),
+    'isActive': isActive ? 1 : 0,
+    'owner': owner.trim(),
+    'phone': phone.trim(),
+    'area': area.trim(),
+    'location': location.trim(),
+    'notes': notes.trim(),
+    'createdAt': createdAt.isEmpty ? nowIso() : createdAt,
+    'updatedAt': nowIso(),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -169,26 +168,26 @@ class Area {
   });
 
   factory Area.fromMap(Map<String, Object?> m) => Area(
-        id: asInt(m['id']),
-        uuid: (m['uuid'] ?? newUuid()).toString(),
-        networkId: asIntOr(m['networkId'], 1),
-        name: (m['name'] ?? '').toString(),
-        code: (m['code'] ?? '').toString().trim().toUpperCase(),
-        parentId: asIntOr(m['parentId'], 0),
-        areaType: AreaType.parse(m['areaType']?.toString()),
-        notes: (m['notes'] ?? '').toString(),
-      );
+    id: asInt(m['id']),
+    uuid: (m['uuid'] ?? newUuid()).toString(),
+    networkId: asIntOr(m['networkId'], 1),
+    name: (m['name'] ?? '').toString(),
+    code: (m['code'] ?? '').toString().trim().toUpperCase(),
+    parentId: asIntOr(m['parentId'], 0),
+    areaType: AreaType.parse(m['areaType']?.toString()),
+    notes: (m['notes'] ?? '').toString(),
+  );
 
   Map<String, Object?> toMap() => {
-        'uuid': uuid,
-        'networkId': networkId,
-        'name': name.trim(),
-        'code': code.trim().toUpperCase(),
-        'parentId': areaType == AreaType.main ? 0 : parentId,
-        'areaType': areaType.db,
-        'notes': notes.trim(),
-        'updatedAt': nowIso(),
-      };
+    'uuid': uuid,
+    'networkId': networkId,
+    'name': name.trim(),
+    'code': code.trim().toUpperCase(),
+    'parentId': areaType == AreaType.main ? 0 : parentId,
+    'areaType': areaType.db,
+    'notes': notes.trim(),
+    'updatedAt': nowIso(),
+  };
 }
 
 enum PlaceType {
@@ -258,6 +257,7 @@ class Point {
   final String pointNumber;
   final String name;
   final PlaceType placeType;
+
   /// Free-text place type written when [placeType] is [PlaceType.other].
   final String placeTypeLabel;
   final String location;
@@ -305,8 +305,8 @@ class Point {
   bool get hasGps => latitude.trim().isNotEmpty && longitude.trim().isNotEmpty;
 
   /// Human-readable place type: the free text when "أخرى" was chosen.
-  String get placeTypeText => placeType == PlaceType.other &&
-          placeTypeLabel.trim().isNotEmpty
+  String get placeTypeText =>
+      placeType == PlaceType.other && placeTypeLabel.trim().isNotEmpty
       ? placeTypeLabel.trim()
       : placeType.label;
 
@@ -314,56 +314,56 @@ class Point {
       pointNumber.trim().isNotEmpty ? pointNumber.trim() : name;
 
   factory Point.fromMap(Map<String, Object?> m) => Point(
-        id: asInt(m['id']),
-        uuid: (m['uuid'] ?? newUuid()).toString(),
-        networkId: asIntOr(m['networkId'], 1),
-        areaId: asInt(m['areaId']),
-        pointNumber: (m['pointNumber'] ?? '').toString(),
-        name: (m['name'] ?? '').toString(),
-        placeType: PlaceType.parse(m['placeType']?.toString()),
-        placeTypeLabel: (m['placeTypeLabel'] ?? '').toString(),
-        location: (m['location'] ?? '').toString(),
-        status: PointStatus.parse(m['status']?.toString()),
-        ownerName: (m['ownerName'] ?? '').toString(),
-        ownerPhone: (m['ownerPhone'] ?? '').toString(),
-        powerSourceType: (m['powerSourceType'] ?? '').toString(),
-        powerSourceNote: (m['powerSourceNote'] ?? '').toString(),
-        netSourceType: (m['netSourceType'] ?? '').toString(),
-        netSourceNote: (m['netSourceNote'] ?? '').toString(),
-        netSourcePointId: asInt(m['netSourcePointId']),
-        powerSourcePointId: asInt(m['powerSourcePointId']),
-        powerSourceAreaId: asInt(m['powerSourceAreaId']),
-        netSourceAreaId: asInt(m['netSourceAreaId']),
-        latitude: (m['latitude'] ?? '').toString(),
-        longitude: (m['longitude'] ?? '').toString(),
-        notes: (m['notes'] ?? '').toString(),
-      );
+    id: asInt(m['id']),
+    uuid: (m['uuid'] ?? newUuid()).toString(),
+    networkId: asIntOr(m['networkId'], 1),
+    areaId: asInt(m['areaId']),
+    pointNumber: (m['pointNumber'] ?? '').toString(),
+    name: (m['name'] ?? '').toString(),
+    placeType: PlaceType.parse(m['placeType']?.toString()),
+    placeTypeLabel: (m['placeTypeLabel'] ?? '').toString(),
+    location: (m['location'] ?? '').toString(),
+    status: PointStatus.parse(m['status']?.toString()),
+    ownerName: (m['ownerName'] ?? '').toString(),
+    ownerPhone: (m['ownerPhone'] ?? '').toString(),
+    powerSourceType: (m['powerSourceType'] ?? '').toString(),
+    powerSourceNote: (m['powerSourceNote'] ?? '').toString(),
+    netSourceType: (m['netSourceType'] ?? '').toString(),
+    netSourceNote: (m['netSourceNote'] ?? '').toString(),
+    netSourcePointId: asInt(m['netSourcePointId']),
+    powerSourcePointId: asInt(m['powerSourcePointId']),
+    powerSourceAreaId: asInt(m['powerSourceAreaId']),
+    netSourceAreaId: asInt(m['netSourceAreaId']),
+    latitude: (m['latitude'] ?? '').toString(),
+    longitude: (m['longitude'] ?? '').toString(),
+    notes: (m['notes'] ?? '').toString(),
+  );
 
   Map<String, Object?> toMap() => {
-        'uuid': uuid,
-        'networkId': networkId,
-        'areaId': areaId,
-        'pointNumber': pointNumber.trim(),
-        'name': name.trim(),
-        'placeType': placeType.db,
-        'placeTypeLabel': placeTypeLabel.trim(),
-        'location': location.trim(),
-        'status': status.db,
-        'ownerName': ownerName.trim(),
-        'ownerPhone': ownerPhone.trim(),
-        'powerSourceType': powerSourceType.trim(),
-        'powerSourceNote': powerSourceNote.trim(),
-        'netSourceType': netSourceType.trim(),
-        'netSourceNote': netSourceNote.trim(),
-        'netSourcePointId': netSourcePointId,
-        'powerSourcePointId': powerSourcePointId,
-        'powerSourceAreaId': powerSourceAreaId,
-        'netSourceAreaId': netSourceAreaId,
-        'latitude': latitude.trim(),
-        'longitude': longitude.trim(),
-        'notes': notes.trim(),
-        'updatedAt': nowIso(),
-      };
+    'uuid': uuid,
+    'networkId': networkId,
+    'areaId': areaId,
+    'pointNumber': pointNumber.trim(),
+    'name': name.trim(),
+    'placeType': placeType.db,
+    'placeTypeLabel': placeTypeLabel.trim(),
+    'location': location.trim(),
+    'status': status.db,
+    'ownerName': ownerName.trim(),
+    'ownerPhone': ownerPhone.trim(),
+    'powerSourceType': powerSourceType.trim(),
+    'powerSourceNote': powerSourceNote.trim(),
+    'netSourceType': netSourceType.trim(),
+    'netSourceNote': netSourceNote.trim(),
+    'netSourcePointId': netSourcePointId,
+    'powerSourcePointId': powerSourcePointId,
+    'powerSourceAreaId': powerSourceAreaId,
+    'netSourceAreaId': netSourceAreaId,
+    'latitude': latitude.trim(),
+    'longitude': longitude.trim(),
+    'notes': notes.trim(),
+    'updatedAt': nowIso(),
+  };
 }
 
 enum AssetType {
@@ -391,8 +391,10 @@ enum AssetCondition {
   final String label;
   const AssetCondition(this.db, this.label);
 
-  static AssetCondition parse(String? value) =>
-      values.firstWhere((e) => e.db == value, orElse: () => AssetCondition.good);
+  static AssetCondition parse(String? value) => values.firstWhere(
+    (e) => e.db == value,
+    orElse: () => AssetCondition.good,
+  );
 }
 
 /// Equipment installed at a point. When [purchaseId] is set the asset consumes
@@ -428,34 +430,34 @@ class PointAsset {
   });
 
   factory PointAsset.fromMap(Map<String, Object?> m) => PointAsset(
-        id: asInt(m['id']),
-        uuid: (m['uuid'] ?? newUuid()).toString(),
-        networkId: asIntOr(m['networkId'], 1),
-        pointId: asIntOr(m['pointId'], 0),
-        purchaseId: asInt(m['purchaseId']),
-        name: (m['name'] ?? '').toString(),
-        assetType: AssetType.parse(m['assetType']?.toString()),
-        model: (m['model'] ?? '').toString(),
-        quantity: asDouble(m['quantity']),
-        isManual: asBool(m['isManual']),
-        conditionStatus: AssetCondition.parse(m['conditionStatus']?.toString()),
-        notes: (m['notes'] ?? '').toString(),
-      );
+    id: asInt(m['id']),
+    uuid: (m['uuid'] ?? newUuid()).toString(),
+    networkId: asIntOr(m['networkId'], 1),
+    pointId: asIntOr(m['pointId'], 0),
+    purchaseId: asInt(m['purchaseId']),
+    name: (m['name'] ?? '').toString(),
+    assetType: AssetType.parse(m['assetType']?.toString()),
+    model: (m['model'] ?? '').toString(),
+    quantity: asDouble(m['quantity']),
+    isManual: asBool(m['isManual']),
+    conditionStatus: AssetCondition.parse(m['conditionStatus']?.toString()),
+    notes: (m['notes'] ?? '').toString(),
+  );
 
   Map<String, Object?> toMap() => {
-        'uuid': uuid,
-        'networkId': networkId,
-        'pointId': pointId,
-        'purchaseId': purchaseId,
-        'name': name.trim(),
-        'assetType': assetType.db,
-        'model': model.trim(),
-        'quantity': quantity,
-        'isManual': isManual ? 1 : 0,
-        'conditionStatus': conditionStatus.db,
-        'notes': notes.trim(),
-        'updatedAt': nowIso(),
-      };
+    'uuid': uuid,
+    'networkId': networkId,
+    'pointId': pointId,
+    'purchaseId': purchaseId,
+    'name': name.trim(),
+    'assetType': assetType.db,
+    'model': model.trim(),
+    'quantity': quantity,
+    'isManual': isManual ? 1 : 0,
+    'conditionStatus': conditionStatus.db,
+    'notes': notes.trim(),
+    'updatedAt': nowIso(),
+  };
 }
 
 class SwitchPort {
@@ -493,34 +495,34 @@ class SwitchPort {
       deviceId != null || clientId != null || customerName.trim().isNotEmpty;
 
   factory SwitchPort.fromMap(Map<String, Object?> m) => SwitchPort(
-        id: asInt(m['id']),
-        uuid: (m['uuid'] ?? newUuid()).toString(),
-        networkId: asIntOr(m['networkId'], 1),
-        pointId: asIntOr(m['pointId'], 0),
-        switchAssetId: asIntOr(m['switchAssetId'], 0),
-        portNumber: asIntOr(m['portNumber'], 0),
-        isUplink: asBool(m['isUplink']),
-        deviceId: asInt(m['deviceId']),
-        clientId: asInt(m['clientId']),
-        customerName: (m['customerName'] ?? '').toString(),
-        modemReference: (m['modemReference'] ?? '').toString(),
-        notes: (m['notes'] ?? '').toString(),
-      );
+    id: asInt(m['id']),
+    uuid: (m['uuid'] ?? newUuid()).toString(),
+    networkId: asIntOr(m['networkId'], 1),
+    pointId: asIntOr(m['pointId'], 0),
+    switchAssetId: asIntOr(m['switchAssetId'], 0),
+    portNumber: asIntOr(m['portNumber'], 0),
+    isUplink: asBool(m['isUplink']),
+    deviceId: asInt(m['deviceId']),
+    clientId: asInt(m['clientId']),
+    customerName: (m['customerName'] ?? '').toString(),
+    modemReference: (m['modemReference'] ?? '').toString(),
+    notes: (m['notes'] ?? '').toString(),
+  );
 
   Map<String, Object?> toMap() => {
-        'uuid': uuid,
-        'networkId': networkId,
-        'pointId': pointId,
-        'switchAssetId': switchAssetId,
-        'portNumber': portNumber,
-        'isUplink': isUplink ? 1 : 0,
-        'deviceId': deviceId,
-        'clientId': clientId,
-        'customerName': customerName.trim(),
-        'modemReference': modemReference.trim(),
-        'notes': notes.trim(),
-        'updatedAt': nowIso(),
-      };
+    'uuid': uuid,
+    'networkId': networkId,
+    'pointId': pointId,
+    'switchAssetId': switchAssetId,
+    'portNumber': portNumber,
+    'isUplink': isUplink ? 1 : 0,
+    'deviceId': deviceId,
+    'clientId': clientId,
+    'customerName': customerName.trim(),
+    'modemReference': modemReference.trim(),
+    'notes': notes.trim(),
+    'updatedAt': nowIso(),
+  };
 }
 
 /// Links a broadcast device to the switch port (asset) feeding it at a point.
@@ -555,14 +557,14 @@ class SwitchBroadcastLink {
       );
 
   Map<String, Object?> toMap() => {
-        'uuid': uuid,
-        'networkId': networkId,
-        'pointId': pointId,
-        'switchAssetId': switchAssetId,
-        'deviceId': deviceId,
-        'notes': notes.trim(),
-        'updatedAt': nowIso(),
-      };
+    'uuid': uuid,
+    'networkId': networkId,
+    'pointId': pointId,
+    'switchAssetId': switchAssetId,
+    'deviceId': deviceId,
+    'notes': notes.trim(),
+    'updatedAt': nowIso(),
+  };
 }
 
 enum ReadyStatus {
@@ -590,6 +592,7 @@ class ReadyDevice {
   final String macAddress;
   final String vlanId;
   final BroadcastType broadcastType;
+
   /// Free-text broadcast type used on the ready-stock screen; when empty the
   /// [broadcastType] enum label is displayed instead.
   final String broadcastTypeLabel;
@@ -628,42 +631,42 @@ class ReadyDevice {
       : broadcastType.label;
 
   factory ReadyDevice.fromMap(Map<String, Object?> m) => ReadyDevice(
-        id: asInt(m['id']),
-        uuid: (m['uuid'] ?? newUuid()).toString(),
-        networkId: asIntOr(m['networkId'], 1),
-        purchaseId: asIntOr(m['purchaseId'], 0),
-        ipAddress: (m['ipAddress'] ?? '').toString(),
-        macAddress: (m['macAddress'] ?? '').toString(),
-        vlanId: (m['vlanId'] ?? '').toString(),
-        broadcastType: BroadcastType.parse(m['broadcastType']?.toString()),
-        broadcastTypeLabel: (m['broadcastTypeLabel'] ?? '').toString(),
-        location: (m['location'] ?? '').toString(),
-        status: ReadyStatus.parse(m['status']?.toString()),
-        pointId: asInt(m['pointId']),
-        assetId: asInt(m['assetId']),
-        deviceId: asInt(m['deviceId']),
-        createdAt: (m['createdAt'] ?? '').toString(),
-        notes: (m['notes'] ?? '').toString(),
-      );
+    id: asInt(m['id']),
+    uuid: (m['uuid'] ?? newUuid()).toString(),
+    networkId: asIntOr(m['networkId'], 1),
+    purchaseId: asIntOr(m['purchaseId'], 0),
+    ipAddress: (m['ipAddress'] ?? '').toString(),
+    macAddress: (m['macAddress'] ?? '').toString(),
+    vlanId: (m['vlanId'] ?? '').toString(),
+    broadcastType: BroadcastType.parse(m['broadcastType']?.toString()),
+    broadcastTypeLabel: (m['broadcastTypeLabel'] ?? '').toString(),
+    location: (m['location'] ?? '').toString(),
+    status: ReadyStatus.parse(m['status']?.toString()),
+    pointId: asInt(m['pointId']),
+    assetId: asInt(m['assetId']),
+    deviceId: asInt(m['deviceId']),
+    createdAt: (m['createdAt'] ?? '').toString(),
+    notes: (m['notes'] ?? '').toString(),
+  );
 
   Map<String, Object?> toMap() => {
-        'uuid': uuid,
-        'networkId': networkId,
-        'purchaseId': purchaseId,
-        'ipAddress': ipAddress.trim(),
-        'macAddress': macAddress.trim(),
-        'vlanId': vlanId.trim(),
-        'broadcastType': broadcastType.db,
-        'broadcastTypeLabel': broadcastTypeLabel.trim(),
-        'location': location.trim(),
-        'status': status.db,
-        'pointId': pointId,
-        'assetId': assetId,
-        'deviceId': deviceId,
-        'createdAt': createdAt.isEmpty ? nowIso() : createdAt,
-        'notes': notes.trim(),
-        'updatedAt': nowIso(),
-      };
+    'uuid': uuid,
+    'networkId': networkId,
+    'purchaseId': purchaseId,
+    'ipAddress': ipAddress.trim(),
+    'macAddress': macAddress.trim(),
+    'vlanId': vlanId.trim(),
+    'broadcastType': broadcastType.db,
+    'broadcastTypeLabel': broadcastTypeLabel.trim(),
+    'location': location.trim(),
+    'status': status.db,
+    'pointId': pointId,
+    'assetId': assetId,
+    'deviceId': deviceId,
+    'createdAt': createdAt.isEmpty ? nowIso() : createdAt,
+    'notes': notes.trim(),
+    'updatedAt': nowIso(),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -679,8 +682,10 @@ enum ConnectionType {
   final String label;
   const ConnectionType(this.db, this.label);
 
-  static ConnectionType parse(String? value) =>
-      values.firstWhere((e) => e.db == value, orElse: () => ConnectionType.wireless);
+  static ConnectionType parse(String? value) => values.firstWhere(
+    (e) => e.db == value,
+    orElse: () => ConnectionType.wireless,
+  );
 }
 
 class Client {
@@ -709,30 +714,30 @@ class Client {
   });
 
   factory Client.fromMap(Map<String, Object?> m) => Client(
-        id: asInt(m['id']),
-        uuid: (m['uuid'] ?? newUuid()).toString(),
-        networkId: asIntOr(m['networkId'], 1),
-        fullName: (m['fullName'] ?? '').toString(),
-        phone: (m['phone'] ?? '').toString(),
-        altPhone: (m['altPhone'] ?? '').toString(),
-        areaId: asInt(m['areaId']),
-        address: (m['address'] ?? '').toString(),
-        connectionType: ConnectionType.parse(m['connectionType']?.toString()),
-        notes: (m['notes'] ?? '').toString(),
-      );
+    id: asInt(m['id']),
+    uuid: (m['uuid'] ?? newUuid()).toString(),
+    networkId: asIntOr(m['networkId'], 1),
+    fullName: (m['fullName'] ?? '').toString(),
+    phone: (m['phone'] ?? '').toString(),
+    altPhone: (m['altPhone'] ?? '').toString(),
+    areaId: asInt(m['areaId']),
+    address: (m['address'] ?? '').toString(),
+    connectionType: ConnectionType.parse(m['connectionType']?.toString()),
+    notes: (m['notes'] ?? '').toString(),
+  );
 
   Map<String, Object?> toMap() => {
-        'uuid': uuid,
-        'networkId': networkId,
-        'fullName': fullName.trim(),
-        'phone': phone.trim(),
-        'altPhone': altPhone.trim(),
-        'areaId': areaId,
-        'address': address.trim(),
-        'connectionType': connectionType.db,
-        'notes': notes.trim(),
-        'updatedAt': nowIso(),
-      };
+    'uuid': uuid,
+    'networkId': networkId,
+    'fullName': fullName.trim(),
+    'phone': phone.trim(),
+    'altPhone': altPhone.trim(),
+    'areaId': areaId,
+    'address': address.trim(),
+    'connectionType': connectionType.db,
+    'notes': notes.trim(),
+    'updatedAt': nowIso(),
+  };
 }
 
 enum DeviceKind {
@@ -752,15 +757,17 @@ enum DeviceStatus {
   active('نشط / شغال', 'يعمل حسب آخر متابعة ميدانية.'),
   monitoring('تحت المراقبة', 'حالته غير مؤكدة ويحتاج فحصًا.'),
   stopped('واقف / متوقف', 'متوقف حسب الفحص اليدوي.'),
-  followUp('محتاج متابعة وسحب', 'يحتاج التواصل مع العميل أو سحب الجهاز.'),
+  followUp('متابعة وسحب', 'يحتاج التواصل مع العميل أو سحب الجهاز.'),
   damaged('تالف', 'الجهاز تالف ويحتاج إصلاحًا أو استبدالًا.');
 
   final String label;
   final String description;
   const DeviceStatus(this.label, this.description);
 
-  static DeviceStatus parse(String? value) =>
-      values.firstWhere((e) => e.name == value, orElse: () => DeviceStatus.monitoring);
+  static DeviceStatus parse(String? value) => values.firstWhere(
+    (e) => e.name == value,
+    orElse: () => DeviceStatus.monitoring,
+  );
 }
 
 enum BroadcastType {
@@ -778,7 +785,7 @@ enum BroadcastType {
 /// Manufacturers offered when adding a broadcast device. `other` lets the
 /// owner type a manufacturer that is not listed.
 const List<String> broadcastManufacturers = [
-  'VBNT',
+  'UBNT',
   'OpenWrt',
   'D-Link',
   'TP-Link',
@@ -792,10 +799,13 @@ class Device {
   final DeviceKind kind;
   final int? clientId;
   final int? pointId;
+
   /// Broadcast device this home device is linked to (home devices only).
   final int? broadcastDeviceId;
+
   /// Customer name copied onto the linked device (home devices only).
   final String clientName;
+
   /// Customer phone copied onto the linked device (home devices only).
   final String clientPhone;
   final String name;
@@ -844,58 +854,58 @@ class Device {
   bool get isBroadcast => kind == DeviceKind.broadcast;
 
   factory Device.fromMap(Map<String, Object?> m) => Device(
-        id: asInt(m['id']),
-        uuid: (m['uuid'] ?? newUuid()).toString(),
-        networkId: asIntOr(m['networkId'], 1),
-        kind: DeviceKind.parse(m['kind']?.toString()),
-        clientId: asInt(m['clientId']),
-        pointId: asInt(m['pointId']),
-        broadcastDeviceId: asInt(m['broadcastDeviceId']),
-        clientName: (m['clientName'] ?? '').toString(),
-        clientPhone: (m['clientPhone'] ?? '').toString(),
-        name: (m['name'] ?? '').toString(),
-        manufacturer: (m['manufacturer'] ?? '').toString(),
-        deviceType: (m['deviceType'] ?? '').toString(),
-        model: (m['model'] ?? '').toString(),
-        macAddress: (m['macAddress'] ?? '').toString(),
-        ipAddress: (m['ipAddress'] ?? '').toString(),
-        vlanId: (m['vlanId'] ?? '').toString(),
-        broadcastType: BroadcastType.parse(m['broadcastType']?.toString()),
-        username: (m['username'] ?? '').toString(),
-        password: (m['password'] ?? '').toString(),
-        location: (m['location'] ?? '').toString(),
-        installDate: (m['installDate'] ?? '').toString(),
-        status: DeviceStatus.parse(m['status']?.toString()),
-        lastCheckDate: (m['lastCheckDate'] ?? '').toString(),
-        notes: (m['notes'] ?? '').toString(),
-      );
+    id: asInt(m['id']),
+    uuid: (m['uuid'] ?? newUuid()).toString(),
+    networkId: asIntOr(m['networkId'], 1),
+    kind: DeviceKind.parse(m['kind']?.toString()),
+    clientId: asInt(m['clientId']),
+    pointId: asInt(m['pointId']),
+    broadcastDeviceId: asInt(m['broadcastDeviceId']),
+    clientName: (m['clientName'] ?? '').toString(),
+    clientPhone: (m['clientPhone'] ?? '').toString(),
+    name: (m['name'] ?? '').toString(),
+    manufacturer: (m['manufacturer'] ?? '').toString(),
+    deviceType: (m['deviceType'] ?? '').toString(),
+    model: (m['model'] ?? '').toString(),
+    macAddress: (m['macAddress'] ?? '').toString(),
+    ipAddress: (m['ipAddress'] ?? '').toString(),
+    vlanId: (m['vlanId'] ?? '').toString(),
+    broadcastType: BroadcastType.parse(m['broadcastType']?.toString()),
+    username: (m['username'] ?? '').toString(),
+    password: (m['password'] ?? '').toString(),
+    location: (m['location'] ?? '').toString(),
+    installDate: (m['installDate'] ?? '').toString(),
+    status: DeviceStatus.parse(m['status']?.toString()),
+    lastCheckDate: (m['lastCheckDate'] ?? '').toString(),
+    notes: (m['notes'] ?? '').toString(),
+  );
 
   Map<String, Object?> toMap() => {
-        'uuid': uuid,
-        'networkId': networkId,
-        'kind': kind.db,
-        'clientId': clientId,
-        'pointId': pointId,
-        'broadcastDeviceId': broadcastDeviceId,
-        'clientName': clientName.trim(),
-        'clientPhone': clientPhone.trim(),
-        'name': name.trim(),
-        'manufacturer': manufacturer.trim(),
-        'deviceType': deviceType.trim(),
-        'model': model.trim(),
-        'macAddress': macAddress.trim(),
-        'ipAddress': ipAddress.trim(),
-        'vlanId': vlanId.trim(),
-        'broadcastType': broadcastType.db,
-        'username': username,
-        'password': password,
-        'location': location.trim(),
-        'installDate': installDate.trim(),
-        'status': status.name,
-        'lastCheckDate': lastCheckDate.trim(),
-        'notes': notes.trim(),
-        'updatedAt': nowIso(),
-      };
+    'uuid': uuid,
+    'networkId': networkId,
+    'kind': kind.db,
+    'clientId': clientId,
+    'pointId': pointId,
+    'broadcastDeviceId': broadcastDeviceId,
+    'clientName': clientName.trim(),
+    'clientPhone': clientPhone.trim(),
+    'name': name.trim(),
+    'manufacturer': manufacturer.trim(),
+    'deviceType': deviceType.trim(),
+    'model': model.trim(),
+    'macAddress': macAddress.trim(),
+    'ipAddress': ipAddress.trim(),
+    'vlanId': vlanId.trim(),
+    'broadcastType': broadcastType.db,
+    'username': username,
+    'password': password,
+    'location': location.trim(),
+    'installDate': installDate.trim(),
+    'status': status.name,
+    'lastCheckDate': lastCheckDate.trim(),
+    'notes': notes.trim(),
+    'updatedAt': nowIso(),
+  };
 
   Device copyWith({
     int? id,
@@ -905,34 +915,34 @@ class Device {
     bool clearBroadcast = false,
     String? clientName,
     String? clientPhone,
-  }) =>
-      Device(
-        id: id ?? this.id,
-        uuid: uuid,
-        networkId: networkId,
-        kind: kind,
-        clientId: clearClient ? null : (clientId ?? this.clientId),
-        pointId: pointId,
-        broadcastDeviceId:
-            clearBroadcast ? null : (broadcastDeviceId ?? this.broadcastDeviceId),
-        clientName: clientName ?? this.clientName,
-        clientPhone: clientPhone ?? this.clientPhone,
-        name: name,
-        manufacturer: manufacturer,
-        deviceType: deviceType,
-        model: model,
-        macAddress: macAddress,
-        ipAddress: ipAddress,
-        vlanId: vlanId,
-        broadcastType: broadcastType,
-        username: username,
-        password: password,
-        location: location,
-        installDate: installDate,
-        status: status,
-        lastCheckDate: lastCheckDate,
-        notes: notes,
-      );
+  }) => Device(
+    id: id ?? this.id,
+    uuid: uuid,
+    networkId: networkId,
+    kind: kind,
+    clientId: clearClient ? null : (clientId ?? this.clientId),
+    pointId: pointId,
+    broadcastDeviceId: clearBroadcast
+        ? null
+        : (broadcastDeviceId ?? this.broadcastDeviceId),
+    clientName: clientName ?? this.clientName,
+    clientPhone: clientPhone ?? this.clientPhone,
+    name: name,
+    manufacturer: manufacturer,
+    deviceType: deviceType,
+    model: model,
+    macAddress: macAddress,
+    ipAddress: ipAddress,
+    vlanId: vlanId,
+    broadcastType: broadcastType,
+    username: username,
+    password: password,
+    location: location,
+    installDate: installDate,
+    status: status,
+    lastCheckDate: lastCheckDate,
+    notes: notes,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -951,9 +961,9 @@ enum Currency {
   const Currency(this.code, this.label, this.symbol, this.decimals);
 
   static Currency parse(String? value) => values.firstWhere(
-        (e) => e.code == value || e.name == value,
-        orElse: () => Currency.yer,
-      );
+    (e) => e.code == value || e.name == value,
+    orElse: () => Currency.yer,
+  );
 }
 
 class Purchase {
@@ -996,44 +1006,44 @@ class Purchase {
   });
 
   factory Purchase.fromMap(Map<String, Object?> m) => Purchase(
-        id: asInt(m['id']),
-        uuid: (m['uuid'] ?? newUuid()).toString(),
-        networkId: asIntOr(m['networkId'], 1),
-        category: (m['category'] ?? '').toString(),
-        itemName: (m['itemName'] ?? '').toString(),
-        type: (m['type'] ?? '').toString(),
-        model: (m['model'] ?? '').toString(),
-        quantity: asDouble(m['quantity']),
-        unit: (m['unit'] ?? 'قطعة').toString(),
-        unitPrice: asDouble(m['unitPrice']),
-        currency: Currency.parse(m['currency']?.toString()),
-        minQuantity: asDouble(m['minQuantity']),
-        invoiceNumber: (m['invoiceNumber'] ?? '').toString(),
-        supplier: (m['supplier'] ?? '').toString(),
-        purchaseDate: (m['purchaseDate'] ?? '').toString(),
-        notes: (m['notes'] ?? '').toString(),
-        isDemo: asBool(m['isDemo']),
-      );
+    id: asInt(m['id']),
+    uuid: (m['uuid'] ?? newUuid()).toString(),
+    networkId: asIntOr(m['networkId'], 1),
+    category: (m['category'] ?? '').toString(),
+    itemName: (m['itemName'] ?? '').toString(),
+    type: (m['type'] ?? '').toString(),
+    model: (m['model'] ?? '').toString(),
+    quantity: asDouble(m['quantity']),
+    unit: (m['unit'] ?? 'قطعة').toString(),
+    unitPrice: asDouble(m['unitPrice']),
+    currency: Currency.parse(m['currency']?.toString()),
+    minQuantity: asDouble(m['minQuantity']),
+    invoiceNumber: (m['invoiceNumber'] ?? '').toString(),
+    supplier: (m['supplier'] ?? '').toString(),
+    purchaseDate: (m['purchaseDate'] ?? '').toString(),
+    notes: (m['notes'] ?? '').toString(),
+    isDemo: asBool(m['isDemo']),
+  );
 
   Map<String, Object?> toMap() => {
-        'uuid': uuid,
-        'networkId': networkId,
-        'category': category.trim(),
-        'itemName': itemName.trim(),
-        'type': type.trim(),
-        'model': model.trim(),
-        'quantity': quantity,
-        'unit': unit.trim(),
-        'unitPrice': unitPrice,
-        'currency': currency.code,
-        'minQuantity': minQuantity,
-        'invoiceNumber': invoiceNumber.trim(),
-        'supplier': supplier.trim(),
-        'purchaseDate': purchaseDate.trim(),
-        'notes': notes.trim(),
-        'isDemo': isDemo ? 1 : 0,
-        'updatedAt': nowIso(),
-      };
+    'uuid': uuid,
+    'networkId': networkId,
+    'category': category.trim(),
+    'itemName': itemName.trim(),
+    'type': type.trim(),
+    'model': model.trim(),
+    'quantity': quantity,
+    'unit': unit.trim(),
+    'unitPrice': unitPrice,
+    'currency': currency.code,
+    'minQuantity': minQuantity,
+    'invoiceNumber': invoiceNumber.trim(),
+    'supplier': supplier.trim(),
+    'purchaseDate': purchaseDate.trim(),
+    'notes': notes.trim(),
+    'isDemo': isDemo ? 1 : 0,
+    'updatedAt': nowIso(),
+  };
 }
 
 enum MovementType {
@@ -1053,8 +1063,10 @@ enum MovementType {
   final int direction;
   const MovementType(this.db, this.label, this.direction);
 
-  static MovementType parse(String? value) =>
-      values.firstWhere((e) => e.db == value, orElse: () => MovementType.adjustment);
+  static MovementType parse(String? value) => values.firstWhere(
+    (e) => e.db == value,
+    orElse: () => MovementType.adjustment,
+  );
 }
 
 /// An immutable stock ledger entry. Balances are always derived from these
@@ -1096,38 +1108,38 @@ class StockMovement {
   double get signedQuantity => quantity;
 
   factory StockMovement.fromMap(Map<String, Object?> m) => StockMovement(
-        id: asInt(m['id']),
-        uuid: (m['uuid'] ?? newUuid()).toString(),
-        networkId: asIntOr(m['networkId'], 1),
-        purchaseId: asIntOr(m['purchaseId'], 0),
-        type: MovementType.parse(m['type']?.toString()),
-        quantity: asDouble(m['quantity']),
-        unitCost: asDouble(m['unitCost']),
-        currency: Currency.parse(m['currency']?.toString()),
-        pointId: asInt(m['pointId']),
-        clientId: asInt(m['clientId']),
-        deviceId: asInt(m['deviceId']),
-        transferRef: (m['transferRef'] ?? '').toString(),
-        note: (m['note'] ?? '').toString(),
-        createdAt: (m['createdAt'] ?? '').toString(),
-      );
+    id: asInt(m['id']),
+    uuid: (m['uuid'] ?? newUuid()).toString(),
+    networkId: asIntOr(m['networkId'], 1),
+    purchaseId: asIntOr(m['purchaseId'], 0),
+    type: MovementType.parse(m['type']?.toString()),
+    quantity: asDouble(m['quantity']),
+    unitCost: asDouble(m['unitCost']),
+    currency: Currency.parse(m['currency']?.toString()),
+    pointId: asInt(m['pointId']),
+    clientId: asInt(m['clientId']),
+    deviceId: asInt(m['deviceId']),
+    transferRef: (m['transferRef'] ?? '').toString(),
+    note: (m['note'] ?? '').toString(),
+    createdAt: (m['createdAt'] ?? '').toString(),
+  );
 
   Map<String, Object?> toMap() => {
-        'uuid': uuid,
-        'networkId': networkId,
-        'purchaseId': purchaseId,
-        'type': type.db,
-        'quantity': quantity,
-        'unitCost': unitCost,
-        'currency': currency.code,
-        'pointId': pointId,
-        'clientId': clientId,
-        'deviceId': deviceId,
-        'transferRef': transferRef,
-        'note': note.trim(),
-        'createdAt': createdAt.isEmpty ? nowIso() : createdAt,
-        'updatedAt': nowIso(),
-      };
+    'uuid': uuid,
+    'networkId': networkId,
+    'purchaseId': purchaseId,
+    'type': type.db,
+    'quantity': quantity,
+    'unitCost': unitCost,
+    'currency': currency.code,
+    'pointId': pointId,
+    'clientId': clientId,
+    'deviceId': deviceId,
+    'transferRef': transferRef,
+    'note': note.trim(),
+    'createdAt': createdAt.isEmpty ? nowIso() : createdAt,
+    'updatedAt': nowIso(),
+  };
 }
 
 /// One purchase item together with its derived balance.

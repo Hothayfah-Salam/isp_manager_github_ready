@@ -451,138 +451,143 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
     );
   }
 
-  Future<void> _deploy(BuildContext context, ReadyDevice ready) async {
-    final name = TextEditingController();
-    final formKey = GlobalKey<FormState>();
-    var kind = DeviceKind.broadcast;
-    int? pointId;
-    int? clientId;
-    String clientName = '';
-    var saving = false;
+  Future<void> _deploy(BuildContext context, ReadyDevice ready) =>
+      showReadyDeploySheet(context, networkId: widget.networkId, ready: ready);
+}
 
-    await showFormSheet<void>(
-      context,
-      (context) => StatefulBuilder(
-        builder: (context, setState) => FormSheet(
-          title: 'تركيب الجهاز الجاهز',
-          saveLabel: saving ? 'جارٍ التركيب…' : 'تركيب',
-          onSave: () async {
-            if (saving) return;
-            if (!formKey.currentState!.validate()) return;
-            if (pointId == null) {
-              showSnack(context, 'اختر النقطة أولًا.', error: true);
-              return;
-            }
-            if (kind == DeviceKind.home && clientId == null) {
-              showSnack(context, 'اختر العميل للجهاز المنزلي.', error: true);
-              return;
-            }
-            setState(() => saving = true);
-            try {
-              final deviceId = await ReadyDeviceService.instance.deploy(
-                readyId: ready.id!,
-                pointId: pointId!,
-                clientId: clientId,
-                kind: kind,
-                deviceName: name.text,
+/// Install sheet for a ready unit: pick the point (and the client for a
+/// home device), then deploy. Used by the ready-stock screen and by the
+/// «الأجهزة في المخزون الجاهز» filter inside broadcast devices.
+Future<void> showReadyDeploySheet(
+  BuildContext context, {
+  required int networkId,
+  required ReadyDevice ready,
+}) async {
+  final name = TextEditingController();
+  final formKey = GlobalKey<FormState>();
+  var kind = DeviceKind.broadcast;
+  int? pointId;
+  int? clientId;
+  String clientName = '';
+  var saving = false;
+
+  await showFormSheet<void>(
+    context,
+    (context) => StatefulBuilder(
+      builder: (context, setState) => FormSheet(
+        title: 'تركيب الجهاز الجاهز',
+        saveLabel: saving ? 'جارٍ التركيب…' : 'تركيب',
+        onSave: () async {
+          if (saving) return;
+          if (!formKey.currentState!.validate()) return;
+          if (pointId == null) {
+            showSnack(context, 'اختر النقطة أولًا.', error: true);
+            return;
+          }
+          if (kind == DeviceKind.home && clientId == null) {
+            showSnack(context, 'اختر العميل للجهاز المنزلي.', error: true);
+            return;
+          }
+          setState(() => saving = true);
+          try {
+            final deviceId = await ReadyDeviceService.instance.deploy(
+              readyId: ready.id!,
+              pointId: pointId!,
+              clientId: clientId,
+              kind: kind,
+              deviceName: name.text,
+            );
+            if (context.mounted) {
+              Navigator.pop(context);
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => DeviceDetailsScreen(deviceId: deviceId),
+                ),
               );
-              if (context.mounted) {
-                Navigator.pop(context);
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => DeviceDetailsScreen(deviceId: deviceId),
-                  ),
-                );
-              }
-            } catch (error) {
-              if (context.mounted) showError(context, error);
-              setState(() => saving = false);
             }
-          },
-          body: Form(
-            key: formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text(
-                  'سيُنشأ أصل في النقطة ويُخصم من المخزون، ويُسجَّل جهاز جديد بإعدادات هذا الجهاز الجاهز.',
-                  style: TextStyle(color: AppColors.muted, fontSize: 12),
-                ),
+          } catch (error) {
+            if (context.mounted) showError(context, error);
+            setState(() => saving = false);
+          }
+        },
+        body: Form(
+          key: formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'سيُنشأ أصل في النقطة ويُخصم من المخزون، ويُسجَّل جهاز جديد بإعدادات هذا الجهاز الجاهز.',
+                style: TextStyle(color: AppColors.muted, fontSize: 12),
+              ),
+              const SizedBox(height: 12),
+              PointPicker(
+                networkId: networkId,
+                value: pointId,
+                allowNone: false,
+                label: 'النقطة *',
+                onChanged: (val) => setState(() => pointId = val),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<DeviceKind>(
+                initialValue: kind,
+                decoration: fieldDecoration('نوع الجهاز المركّب'),
+                items: [
+                  for (final k in DeviceKind.values)
+                    DropdownMenuItem(value: k, child: Text(k.label)),
+                ],
+                onChanged: (val) => setState(() {
+                  kind = val ?? DeviceKind.broadcast;
+                  if (kind != DeviceKind.home) {
+                    clientId = null;
+                    clientName = '';
+                  }
+                }),
+              ),
+              if (kind == DeviceKind.home) ...[
                 const SizedBox(height: 12),
-                PointPicker(
-                  networkId: widget.networkId,
-                  value: pointId,
-                  allowNone: false,
-                  label: 'النقطة *',
-                  onChanged: (val) => setState(() => pointId = val),
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<DeviceKind>(
-                  initialValue: kind,
-                  decoration: fieldDecoration('نوع الجهاز المركّب'),
-                  items: [
-                    for (final k in DeviceKind.values)
-                      DropdownMenuItem(value: k, child: Text(k.label)),
-                  ],
-                  onChanged: (val) => setState(() {
-                    kind = val ?? DeviceKind.broadcast;
-                    if (kind != DeviceKind.home) {
-                      clientId = null;
-                      clientName = '';
+                AppCard(
+                  onTap: () async {
+                    final chosen = await pickClient(
+                      context,
+                      networkId: networkId,
+                      selectedId: clientId,
+                    );
+                    if (chosen != null) {
+                      setState(() {
+                        clientId = chosen.client.id;
+                        clientName = chosen.client.fullName;
+                      });
                     }
-                  }),
-                ),
-                if (kind == DeviceKind.home) ...[
-                  const SizedBox(height: 12),
-                  AppCard(
-                    onTap: () async {
-                      final chosen = await pickClient(
-                        context,
-                        networkId: widget.networkId,
-                        selectedId: clientId,
-                      );
-                      if (chosen != null) {
-                        setState(() {
-                          clientId = chosen.client.id;
-                          clientName = chosen.client.fullName;
-                        });
-                      }
-                    },
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.person_outline,
-                          color: AppColors.muted,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            clientId == null
-                                ? 'اختر العميل (مطلوب)'
-                                : clientName,
-                            style: TextStyle(
-                              color: clientId == null ? AppColors.muted : null,
-                            ),
+                  },
+                  child: Row(
+                    children: [
+                      const Icon(Icons.person_outline, color: AppColors.muted),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          clientId == null ? 'اختر العميل (مطلوب)' : clientName,
+                          style: TextStyle(
+                            color: clientId == null ? AppColors.muted : null,
                           ),
                         ),
-                        const Icon(Icons.search),
-                      ],
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: name,
-                  decoration: fieldDecoration(
-                    'اسم الجهاز (اختياري)',
-                    icon: Icons.badge_outlined,
+                      ),
+                      const Icon(Icons.search),
+                    ],
                   ),
                 ),
               ],
-            ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: name,
+                decoration: fieldDecoration(
+                  'اسم الجهاز (اختياري)',
+                  icon: Icons.badge_outlined,
+                ),
+              ),
+            ],
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
 }

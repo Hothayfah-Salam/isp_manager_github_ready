@@ -87,8 +87,14 @@ class DeviceService {
       args.add(filter.clientId);
     }
     if (filter.manufacturer.isNotEmpty) {
-      where.add('d.manufacturer = ?');
-      args.add(filter.manufacturer);
+      if (filter.manufacturer == 'UBNT') {
+        // Older rows saved before the VBNT->UBNT rename still match.
+        where.add("(d.manufacturer = ? OR d.manufacturer = 'VBNT')");
+        args.add('UBNT');
+      } else {
+        where.add('d.manufacturer = ?');
+        args.add(filter.manufacturer);
+      }
     }
     final q = filter.search.trim();
     if (q.isNotEmpty) {
@@ -235,6 +241,9 @@ class DeviceService {
       ...device.toMap(),
       'id': device.id,
       'uuid': device.uuid,
+      'manufacturer': device.manufacturer == 'VBNT'
+          ? 'UBNT'
+          : device.manufacturer,
       'macAddress': mac,
       'ipAddress': ip,
       'vlanId': device.vlanId.trim(),

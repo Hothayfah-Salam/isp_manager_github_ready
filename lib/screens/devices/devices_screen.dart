@@ -7,7 +7,9 @@ import '../../services/device_excel_service.dart';
 import '../../services/device_service.dart';
 import '../../utils/app_utils.dart';
 import '../../widgets/common.dart';
-import '../add/add_chooser.dart';
+import '../../services/ready_device_service.dart';
+import '../inventory/ready_devices_screen.dart';
+import 'device_form_screen.dart';
 import 'device_details_screen.dart';
 
 class DevicesScreen extends StatefulWidget {
@@ -22,7 +24,15 @@ class DevicesScreen extends StatefulWidget {
 class _DevicesScreenState extends State<DevicesScreen> {
   final _search = TextEditingController();
   DeviceKind? _kind;
-  DeviceStatus? _status;
+  String _statusFilter = 'all';
+  DeviceStatus? get _status =>
+      (_statusFilter == 'all' || _statusFilter == 'readyStock')
+      ? null
+      : DeviceStatus.values.firstWhere(
+          (s) => s.name == _statusFilter,
+          orElse: () => DeviceStatus.monitoring,
+        );
+  bool get _readyStockOnly => _statusFilter == 'readyStock';
   String _manufacturer = '';
 
   @override
@@ -44,7 +54,70 @@ class _DevicesScreenState extends State<DevicesScreen> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _addDevice() async {
+    if (_kind != null) {
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) =>
+              DeviceFormScreen(networkId: widget.networkId, kind: _kind!),
+        ),
+      );
+      return;
+    }
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.cell_tower),
+              title: const Text('إضافة جهاز بث'),
+              subtitle: const Text('اختر طبيعة البث: منزلي أو شوارع'),
+              onTap: () {
+                Navigator.of(context).pop();
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => DeviceFormScreen(
+                      networkId: widget.networkId,
+                      kind: DeviceKind.broadcast,
+                    ),
+                  ),
+                );
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.router_outlined),
+              title: const Text('إضافة جهاز منزلي'),
+              subtitle: const Text('جهاز عميل مرتبط بجهاز بث'),
+              onTap: () {
+                Navigator.of(context).pop();
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => DeviceFormScreen(
+                      networkId: widget.networkId,
+                      kind: DeviceKind.home,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _exportDevices() async {
+    if (_readyStockOnly) {
+      showSnack(
+        context,
+        'الأجهزة الجاهزة بالمخزون تُدار من شاشة المخزون الجاهز.',
+        error: true,
+      );
+      return;
+    }
     try {
       final rows = await DeviceService.instance.list(
         widget.networkId,
@@ -192,6 +265,129 @@ class _DevicesScreenState extends State<DevicesScreen> {
     }
   }
 
+  /// «الأجهزة في المخزون الجاهز» filter view: programmed units still in
+  /// stock. Installing one from here records it as a network device.
+  Widget _readyStockBody() {
+    return FutureBuilder<List<ReadyDeviceRow>>(
+      future: ReadyDeviceService.instance.list(
+        widget.networkId,
+        readyOnly: true,
+        search: _search.text,
+      ),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Loading();
+        }
+        if (snapshot.hasError) {
+          return EmptyState(
+            icon: Icons.error_outline,
+            title: 'تعذر تحميل الأجهزة الجاهزة',
+            subtitle: friendlyError(snapshot.error!),
+          );
+        }
+        final rows = snapshot.data ?? const <ReadyDeviceRow>[];
+        if (rows.isEmpty) {
+          return EmptyState(
+            icon: Icons.tune,
+            title: 'لا توجد أجهزة جاهزة بالمخزون',
+            subtitle:
+                'جهّز جهازًا مبرمجًا من المخزون الجاهز، ثم ركّبه من هنا ليصبح ضمن أجهزة الشبكة.',
+            action: FilledButton.icon(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) =>
+                      ReadyDevicesScreen(networkId: widget.networkId),
+                ),
+              ),
+              icon: const Icon(Icons.tune),
+              label: const Text('فتح المخزون الجاهز'),
+            ),
+          );
+        }
+        return Centered(
+          maxWidth: 1100,
+          child: ListView.separated(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 100),
+            itemCount: rows.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            itemBuilder: (context, index) {
+              final row = rows[index];
+              final ready = row.ready;
+              return AppCard(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: AppColors.green.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(Icons.tune, color: AppColors.green),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            row.itemName,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          Text(
+                            [
+                              row.category,
+                              if (ready.ipAddress.isNotEmpty) ready.ipAddress,
+                              if (ready.macAddress.isNotEmpty) ready.macAddress,
+                              if (ready.vlanId.isNotEmpty)
+                                'VLAN ${ready.vlanId}',
+                              ready.broadcastTypeText,
+                              if (ready.location.isNotEmpty) ready.location,
+                            ].join(' • '),
+                            style: const TextStyle(
+                              color: AppColors.muted,
+                              fontSize: 12,
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    const StatusBadge(
+                      text: 'جاهز بالمخزون',
+                      color: AppColors.green,
+                    ),
+                    IconButton(
+                      tooltip: 'تركيب في نقطة',
+                      icon: const Icon(Icons.install_desktop_outlined),
+                      onPressed: () => showReadyDeploySheet(
+                        context,
+                        networkId: widget.networkId,
+                        ready: ready,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final title = _kind == null ? 'الأجهزة' : _kind!.plural;
@@ -272,24 +468,38 @@ class _DevicesScreenState extends State<DevicesScreen> {
                         onSelectionChanged: (s) => setState(() {
                           _kind = s.first;
                           _manufacturer = '';
+                          if (_kind != DeviceKind.broadcast &&
+                              _statusFilter == 'readyStock') {
+                            _statusFilter = 'all';
+                          }
                         }),
                       ),
                       const SizedBox(width: 8),
-                      DropdownButton<DeviceStatus?>(
-                        value: _status,
+                      DropdownButton<String>(
+                        value: _statusFilter,
                         hint: const Text('كل الحالات'),
                         underline: const SizedBox(),
                         items: [
                           const DropdownMenuItem(
-                            value: null,
+                            value: 'all',
                             child: Text('كل الحالات'),
                           ),
                           for (final s in DeviceStatus.values)
-                            DropdownMenuItem(value: s, child: Text(s.label)),
+                            DropdownMenuItem(
+                              value: s.name,
+                              child: Text(s.label),
+                            ),
+                          if (_kind == DeviceKind.broadcast)
+                            const DropdownMenuItem(
+                              value: 'readyStock',
+                              child: Text('الأجهزة في المخزون الجاهز'),
+                            ),
                         ],
-                        onChanged: (v) => setState(() => _status = v),
+                        onChanged: (v) =>
+                            setState(() => _statusFilter = v ?? 'all'),
                       ),
-                      if (_kind == DeviceKind.broadcast) ...[
+                      if (_kind == DeviceKind.broadcast &&
+                          !_readyStockOnly) ...[
                         const SizedBox(width: 8),
                         DropdownButton<String>(
                           value: _manufacturer.isEmpty ? null : _manufacturer,
@@ -312,50 +522,59 @@ class _DevicesScreenState extends State<DevicesScreen> {
         ),
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => showAddChooser(context, networkId: widget.networkId),
+        onPressed: _addDevice,
         icon: const Icon(Icons.add),
-        label: const Text('إضافة'),
-      ),
-      body: FutureBuilder<List<DeviceRow>>(
-        future: DeviceService.instance.list(
-          widget.networkId,
-          DeviceFilter(
-            kind: _kind,
-            status: _status,
-            search: _search.text,
-            manufacturer: _manufacturer,
-          ),
+        label: Text(
+          _kind == DeviceKind.home
+              ? 'إضافة جهاز منزلي'
+              : _kind == DeviceKind.broadcast
+              ? 'إضافة جهاز بث'
+              : 'إضافة جهاز',
         ),
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Loading();
-          }
-          if (snapshot.hasError) {
-            return EmptyState(
-              icon: Icons.error_outline,
-              title: 'تعذر تحميل الأجهزة',
-              subtitle: friendlyError(snapshot.error!),
-            );
-          }
-          final rows = snapshot.data ?? const <DeviceRow>[];
-          if (rows.isEmpty) {
-            return const EmptyState(
-              icon: Icons.devices_other,
-              title: 'لا توجد أجهزة مطابقة',
-              subtitle: 'استخدم زر «إضافة» لتسجيل جهاز بث أو جهاز منزلي.',
-            );
-          }
-          return Centered(
-            maxWidth: 1100,
-            child: ListView.separated(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 100),
-              itemCount: rows.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 8),
-              itemBuilder: (context, index) => DeviceTile(row: rows[index]),
-            ),
-          );
-        },
       ),
+      body: _readyStockOnly
+          ? _readyStockBody()
+          : FutureBuilder<List<DeviceRow>>(
+              future: DeviceService.instance.list(
+                widget.networkId,
+                DeviceFilter(
+                  kind: _kind,
+                  status: _status,
+                  search: _search.text,
+                  manufacturer: _manufacturer,
+                ),
+              ),
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Loading();
+                }
+                if (snapshot.hasError) {
+                  return EmptyState(
+                    icon: Icons.error_outline,
+                    title: 'تعذر تحميل الأجهزة',
+                    subtitle: friendlyError(snapshot.error!),
+                  );
+                }
+                final rows = snapshot.data ?? const <DeviceRow>[];
+                if (rows.isEmpty) {
+                  return const EmptyState(
+                    icon: Icons.devices_other,
+                    title: 'لا توجد أجهزة مطابقة',
+                    subtitle: 'استخدم زر «إضافة» لتسجيل جهاز بث أو جهاز منزلي.',
+                  );
+                }
+                return Centered(
+                  maxWidth: 1100,
+                  child: ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 100),
+                    itemCount: rows.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (context, index) =>
+                        DeviceTile(row: rows[index]),
+                  ),
+                );
+              },
+            ),
     );
   }
 }

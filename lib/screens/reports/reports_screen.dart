@@ -36,7 +36,7 @@ class ReportsScreen extends StatelessWidget {
           ),
           (
             'أجهزة البث',
-            'VBNT وOpenWrt وغيرها',
+            'UBNT وOpenWrt وغيرها',
             Icons.cell_tower,
             AppColors.cyan,
             () async => [
