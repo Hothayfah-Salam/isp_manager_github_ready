@@ -871,18 +871,18 @@ void main() {
           onCreate: (db, version) async {
             // Reproduce a real v5 database: current tables but with the old
             // NOT NULL ready_devices.purchaseId and without the v6 columns.
-            var sql = createSchemaSql
-                .replaceAll(
-                  'purchaseId INTEGER REFERENCES purchases(id) ON DELETE RESTRICT,',
-                  'purchaseId INTEGER NOT NULL REFERENCES purchases(id) ON DELETE RESTRICT,',
-                )
-                .replaceAll("  deviceLabel TEXT NOT NULL DEFAULT '',\n", '')
-                .replaceAll("  manufacturer TEXT NOT NULL DEFAULT '',\n", '')
-                .replaceAll("  model TEXT NOT NULL DEFAULT '',\n", '')
-                .replaceAll(
+            // Replace one chunk unique to ready_devices: removing the
+            // individual column lines instead would also strip `model`
+            // from purchases/devices/point_assets and break their sync
+            // triggers (NEW.model would not exist).
+            final sql = createSchemaSql.replaceAll(
+              'purchaseId INTEGER REFERENCES purchases(id) ON DELETE RESTRICT,\n'
+                  "  deviceLabel TEXT NOT NULL DEFAULT '',\n"
+                  "  manufacturer TEXT NOT NULL DEFAULT '',\n"
+                  "  model TEXT NOT NULL DEFAULT '',\n"
                   '  stockDeducted INTEGER NOT NULL DEFAULT 0,\n',
-                  '',
-                );
+              'purchaseId INTEGER NOT NULL REFERENCES purchases(id) ON DELETE RESTRICT,\n',
+            );
             await db.execute(sql);
             // Triggers for a real v5 database referenced only the v5
             // columns; build them from the v5 column map (current map
