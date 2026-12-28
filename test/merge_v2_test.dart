@@ -902,7 +902,6 @@ void main() {
               'unitPrice': 100,
               'currency': 'YER',
               'purchaseDate': '2025-01-01',
-              'createdAt': DateTime.utc(2025).toIso8601String(),
               'updatedAt': DateTime.utc(2025).toIso8601String(),
             });
             await db.insert('ready_devices', {
