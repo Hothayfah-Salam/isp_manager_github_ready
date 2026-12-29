@@ -1220,7 +1220,46 @@ END;
             '',
           );
           await db.execute(sql);
-          await db.execute(syncTriggersSql());
+          // Triggers for a real v6 database referenced only v6 columns:
+          // build them from the current column map minus the v7 column,
+          // mirroring the v5 test above (syncTriggersSql() would reference
+          // NEW.unitKind, which does not exist in a v6 table yet).
+          final v6Tables = {
+            for (final e in syncedTables.entries)
+              e.key: [
+                for (final c in e.value)
+                  if (!(e.key == 'ready_devices' && c == 'unitKind')) c,
+              ],
+          };
+          final triggerBuffer = StringBuffer();
+          v6Tables.forEach((table, columns) {
+            final columnList = columns.map((c) => "'$c', NEW.$c").join(', ');
+            final oldColumnList = columns.map((c) => "'$c', OLD.$c").join(', ');
+            for (final op in const ['INSERT', 'UPDATE', 'DELETE']) {
+              final isDelete = op == 'DELETE';
+              final ref = isDelete ? 'OLD' : 'NEW';
+              final columnsForOp = isDelete ? oldColumnList : columnList;
+              final networkRef = table == 'networks'
+                  ? '$ref.id'
+                  : '$ref.networkId';
+              triggerBuffer.writeln('''
+CREATE TRIGGER IF NOT EXISTS trg_${table}_${op.toLowerCase()}
+AFTER $op ON $table
+BEGIN
+  INSERT INTO sync_changes(networkId, entity, entityUuid, operation, payload, changedAt)
+  VALUES (
+    $networkRef,
+    '$table',
+    $ref.uuid,
+    ${isDelete ? "'delete'" : "'upsert'"},
+    json_object($columnsForOp),
+    strftime('%Y-%m-%dT%H:%M:%fZ','now')
+  );
+END;
+''');
+            }
+          });
+          await db.execute(triggerBuffer.toString());
           await db.insert('meta', {'key': 'schema_version', 'value': '6'});
           await db.insert('networks', {
             'uuid': 'v6-network',
