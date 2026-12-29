@@ -7,10 +7,14 @@ import '../../services/client_service.dart';
 import '../../services/device_service.dart';
 import '../../services/distribution_service.dart';
 import '../../services/inventory_service.dart';
+import '../../services/report_service.dart';
+import '../../widgets/pdf_export.dart';
 import '../../utils/app_utils.dart';
 import '../../widgets/common.dart';
 import '../devices/device_details_screen.dart';
 import '../devices/device_form_screen.dart';
+import '../distribution/point_detail_screen.dart';
+import '../inventory/purchase_details_screen.dart';
 import '../qr/qr_screen.dart';
 import 'client_form_screen.dart';
 
@@ -90,6 +94,10 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> {
         title: Text(client?.fullName ?? 'تفاصيل العميل'),
         actions: [
           if (client != null) ...[
+            PdfExportButton(
+              tooltip: 'تصدير ملف العميل PDF',
+              loader: () => ReportService.instance.clientFileTables(client.id!),
+            ),
             IconButton(
               tooltip: 'ملصق QR',
               icon: const Icon(Icons.qr_code_2),
@@ -182,6 +190,8 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> {
                   ),
                   const SizedBox(height: 12),
                   _devices(client),
+                  const SizedBox(height: 12),
+                  _clientPorts(client),
                   const SizedBox(height: 12),
                   _clientStock(client),
                   const SizedBox(height: 12),
@@ -297,6 +307,57 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> {
     ),
   );
 
+  /// Switch ports linked to this client, with a live jump to the point file.
+  Widget _clientPorts(Client client) => AppCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'منافذ على السويتشات',
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+        ),
+        const SizedBox(height: 8),
+        FutureBuilder<List<PortRow>>(
+          future: DistributionService.instance.portsForClient(client.id!),
+          builder: (context, snapshot) {
+            final ports = snapshot.data ?? const <PortRow>[];
+            if (ports.isEmpty) {
+              return const Text(
+                'لا توجد منافذ سويتش مرتبطة بهذا العميل بعد.',
+                style: TextStyle(color: AppColors.muted),
+              );
+            }
+            return Column(
+              children: [
+                for (final p in ports)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.cable, color: AppColors.cyan),
+                    title: Text('منفذ ${p.port.portNumber} — ${p.switchName}'),
+                    subtitle: Text(
+                      [
+                        p.pointName,
+                        if (p.deviceName.isNotEmpty) p.deviceName,
+                      ].join(' • '),
+                    ),
+                    trailing: const Icon(Icons.arrow_back_ios_new, size: 14),
+                    onTap: p.port.pointId == 0
+                        ? null
+                        : () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  PointDetailScreen(pointId: p.port.pointId),
+                            ),
+                          ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
+    ),
+  );
+
   Widget _clientStock(Client client) => AppCard(
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -327,6 +388,15 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> {
                     trailing: Text(
                       '${formatQuantity(item.quantity)} ${item.purchase.unit}',
                     ),
+                    onTap: item.purchase.id == null
+                        ? null
+                        : () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => PurchaseDetailsScreen(
+                                purchaseId: item.purchase.id!,
+                              ),
+                            ),
+                          ),
                   ),
               ],
             );

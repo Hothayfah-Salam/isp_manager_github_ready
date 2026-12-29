@@ -32,6 +32,7 @@ class DeviceFilter {
   final DeviceStatus? status;
   final int? pointId;
   final int? clientId;
+  final int? broadcastDeviceId;
   final String search;
   final String manufacturer;
   const DeviceFilter({
@@ -39,6 +40,7 @@ class DeviceFilter {
     this.status,
     this.pointId,
     this.clientId,
+    this.broadcastDeviceId,
     this.search = '',
     this.manufacturer = '',
   });
@@ -86,6 +88,10 @@ class DeviceService {
       where.add('d.clientId = ?');
       args.add(filter.clientId);
     }
+    if (filter.broadcastDeviceId != null) {
+      where.add('d.broadcastDeviceId = ?');
+      args.add(filter.broadcastDeviceId);
+    }
     if (filter.manufacturer.isNotEmpty) {
       if (filter.manufacturer == 'UBNT') {
         // Older rows saved before the VBNT->UBNT rename still match.
@@ -113,7 +119,8 @@ class DeviceService {
       args.addAll(List.filled(21, '%$q%'));
     }
     final rows = await db.rawQuery('''
-      SELECT d.*, c.fullName AS clientName, c.phone AS clientPhone,
+      SELECT d.*, COALESCE(c.fullName, d.clientName, '') AS clientName,
+             COALESCE(c.phone, d.clientPhone, '') AS clientPhone,
              p.name AS pointName,
              COALESCE(b.name, b.model, b.ipAddress, '') AS broadcastDeviceName,
              COALESCE(b.ipAddress, '') AS broadcastDeviceIp,

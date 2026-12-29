@@ -9,7 +9,10 @@ import '../../services/export_service.dart';
 import '../../services/report_service.dart';
 import '../../services/settings_service.dart';
 import '../../utils/app_utils.dart';
+import '../../services/device_service.dart';
+import '../../services/distribution_service.dart';
 import '../../widgets/common.dart';
+import '../../widgets/pickers.dart';
 
 class ReportsScreen extends StatelessWidget {
   final int networkId;
@@ -156,6 +159,41 @@ class ReportsScreen extends StatelessWidget {
             },
           ),
           (
+            'سلسلة أي جهاز',
+            'من الشراء حتى العميل والنقطة والمنفذ',
+            Icons.link,
+            AppColors.cyan,
+            () async {
+              final deviceId = await _pickDevice(context, networkId);
+              if (deviceId == null) return const [];
+              return await ReportService.instance.deviceFileTables(deviceId);
+            },
+          ),
+          (
+            'نقطة شامل',
+            'كل ما في النقطة في ملف واحد',
+            Icons.location_on_outlined,
+            AppColors.orange,
+            () async {
+              final pointId = await _pickPoint(context, networkId);
+              if (pointId == null) return const [];
+              return await ReportService.instance.pointFileTables(pointId);
+            },
+          ),
+          (
+            'ملف عميل',
+            'أجهزته ومنافذه ومخزونه',
+            Icons.person_outline,
+            AppColors.green,
+            () async {
+              final client = await pickClient(context, networkId: networkId);
+              if (client == null) return const [];
+              return await ReportService.instance.clientFileTables(
+                client.client.id!,
+              );
+            },
+          ),
+          (
             'التقرير الشامل',
             'كل التقارير في ملف واحد',
             Icons.summarize_outlined,
@@ -253,6 +291,148 @@ class ReportsScreen extends StatelessWidget {
       );
     }
   }
+}
+
+Future<int?> _pickDevice(BuildContext context, int networkId) async {
+  final query = TextEditingController();
+  int? picked;
+  final result = await showFormSheet<int?>(
+    context,
+    (context) => FormSheet(
+      title: 'اختر جهازًا لسلسلته',
+      saveLabel: 'عرض السلسلة',
+      onSave: () => Navigator.pop(context, picked),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: query,
+            decoration: fieldDecoration(
+              'ابحث بالاسم أو IP أو MAC أو العميل',
+              icon: Icons.search,
+            ),
+            onChanged: (_) => (context as Element).markNeedsBuild(),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 320,
+            child: FutureBuilder<List<DeviceRow>>(
+              future: DeviceService.instance.list(
+                networkId,
+                DeviceFilter(search: query.text),
+              ),
+              builder: (context, snapshot) {
+                final rows = snapshot.data ?? const <DeviceRow>[];
+                if (rows.isEmpty) {
+                  return const EmptyState(
+                    icon: Icons.devices_other,
+                    title: 'لا توجد نتائج',
+                    subtitle: 'جرّب كلمة بحث أخرى.',
+                  );
+                }
+                return ListView(
+                  children: [
+                    for (final r in rows.take(60))
+                      RadioListTile<int?>(
+                        value: r.device.id,
+                        groupValue: picked,
+                        onChanged: (v) {
+                          picked = v;
+                          (context as Element).markNeedsBuild();
+                        },
+                        title: Text(DeviceService.displayName(r.device)),
+                        subtitle: Text(
+                          [
+                            r.device.kind.label,
+                            if (r.clientName.isNotEmpty) r.clientName,
+                            if (r.pointName.isNotEmpty) r.pointName,
+                            if (r.device.ipAddress.isNotEmpty)
+                              r.device.ipAddress,
+                          ].join(' • '),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+  query.dispose();
+  return result;
+}
+
+Future<int?> _pickPoint(BuildContext context, int networkId) async {
+  final query = TextEditingController();
+  int? picked;
+  final result = await showFormSheet<int?>(
+    context,
+    (context) => FormSheet(
+      title: 'اختر نقطة للتقرير الشامل',
+      saveLabel: 'عرض التقرير',
+      onSave: () => Navigator.pop(context, picked),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: query,
+            decoration: fieldDecoration(
+              'ابحث عن نقطة أو منطقة',
+              icon: Icons.search,
+            ),
+            onChanged: (_) => (context as Element).markNeedsBuild(),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 320,
+            child: FutureBuilder<List<PointRow>>(
+              future: DistributionService.instance.points(
+                networkId,
+                search: query.text,
+              ),
+              builder: (context, snapshot) {
+                final rows = snapshot.data ?? const <PointRow>[];
+                if (rows.isEmpty) {
+                  return const EmptyState(
+                    icon: Icons.location_on_outlined,
+                    title: 'لا توجد نتائج',
+                    subtitle: 'جرّب كلمة بحث أخرى.',
+                  );
+                }
+                return ListView(
+                  children: [
+                    for (final r in rows.take(60))
+                      RadioListTile<int?>(
+                        value: r.point.id,
+                        groupValue: picked,
+                        onChanged: (v) {
+                          picked = v;
+                          (context as Element).markNeedsBuild();
+                        },
+                        title: Text(r.point.name),
+                        subtitle: Text(
+                          [
+                            r.areaPath,
+                            r.point.status.label,
+                            '${r.deviceCount} جهاز',
+                          ].join(' • '),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+  query.dispose();
+  return result;
 }
 
 Future<(String?, String?)?> _pickRange(BuildContext context) async {

@@ -7,7 +7,12 @@ import '../models/entities.dart';
 enum AlertType {
   lowStock('مخزون منخفض', 'low'),
   followUp('جهاز يحتاج متابعة', 'follow'),
-  unassigned('جهاز منزلي بلا نقطة', 'nopoint');
+  unassigned('جهاز منزلي بلا نقطة', 'nopoint'),
+  noClient('جهاز منزلي بلا عميل', 'noclient'),
+  noBroadcast('جهاز منزلي بلا جهاز بث مرتبط', 'nobroadcast'),
+  noPointDevice('جهاز بلا نقطة تركيب', 'nopointdev'),
+  portFree('منفذ سويتش غير مرتبط', 'portfree'),
+  noNetSource('نقطة بلا مصدر إنترنت', 'nonet');
 
   final String label;
   final String prefix;
@@ -28,6 +33,10 @@ class AppAlert {
   final AlertType type;
   final int networkId;
   final int entityId;
+
+  /// Point the alert belongs to when it is not about the entity itself
+  /// (e.g. an unlinked switch port): tapping it opens the point file.
+  final int? pointId;
   final String title;
   final String detail;
 
@@ -46,6 +55,7 @@ class AppAlert {
     required this.title,
     required this.detail,
     required this.fingerprint,
+    this.pointId,
     this.snoozedUntil,
     this.snoozeNote = '',
     this.state,
@@ -150,6 +160,115 @@ class AlertService {
       }
     }
 
+    // Incomplete-link alerts: every record that still needs a connection
+    // so the operator can finish it from the linked file itself.
+    final homeDevices = await db.query(
+      'devices',
+      where: "networkId = ? AND deletedAt IS NULL AND kind = 'home'",
+      whereArgs: [networkId],
+    );
+    for (final row in homeDevices) {
+      final device = Device.fromMap(row);
+      final label = device.name.isEmpty ? device.ipAddress : device.name;
+      if (device.clientId == null && device.clientName.trim().isEmpty) {
+        alerts.add(
+          AppAlert(
+            key: 'noclient:${device.id}',
+            type: AlertType.noClient,
+            networkId: networkId,
+            entityId: device.id!,
+            title: 'جهاز منزلي بلا عميل: $label',
+            detail: 'اربط الجهاز بعميل ليظهر في ملف العميل ومنافذ السويتش',
+            fingerprint: 'noclient|${device.id}',
+          ),
+        );
+      }
+      if (device.broadcastDeviceId == null) {
+        alerts.add(
+          AppAlert(
+            key: 'nobroadcast:${device.id}',
+            type: AlertType.noBroadcast,
+            networkId: networkId,
+            entityId: device.id!,
+            title: 'جهاز منزلي بلا جهاز بث: $label',
+            detail: 'اربط الجهاز بجهاز البث الذي يغذيه',
+            fingerprint: 'nobroadcast|${device.id}',
+          ),
+        );
+      }
+    }
+    final broadcastDevices = await db.query(
+      'devices',
+      where: "networkId = ? AND deletedAt IS NULL AND kind = 'broadcast'",
+      whereArgs: [networkId],
+    );
+    for (final row in broadcastDevices) {
+      final device = Device.fromMap(row);
+      if (device.pointId != null) continue;
+      final label = device.name.isEmpty ? device.ipAddress : device.name;
+      alerts.add(
+        AppAlert(
+          key: 'nopointdev:${device.id}',
+          type: AlertType.noPointDevice,
+          networkId: networkId,
+          entityId: device.id!,
+          title: 'جهاز بث بلا نقطة: $label',
+          detail: 'حدّد نقطة التركيب ليظهر الجهاز في ملف النقطة ومنافذها',
+          fingerprint: 'nopointdev|${device.id}',
+        ),
+      );
+    }
+    final freePorts = await db.rawQuery(
+      '''
+      SELECT sp.id, sp.portNumber, sp.pointId, a.name AS switchName, p.name AS pointName
+      FROM switch_ports sp
+      JOIN point_assets a ON a.id = sp.switchAssetId AND a.deletedAt IS NULL
+      JOIN points p ON p.id = sp.pointId AND p.deletedAt IS NULL
+      WHERE sp.networkId = ? AND sp.isUplink = 0 AND sp.deletedAt IS NULL
+        AND sp.deviceId IS NULL AND sp.clientId IS NULL
+        AND (sp.customerName = '' OR sp.customerName IS NULL)
+    ''',
+      [networkId],
+    );
+    for (final row in freePorts) {
+      final portId = asIntOr(row['id'], 0);
+      final pointId = asIntOr(row['pointId'], 0);
+      alerts.add(
+        AppAlert(
+          key: 'portfree:$portId',
+          type: AlertType.portFree,
+          networkId: networkId,
+          entityId: portId,
+          pointId: pointId,
+          title:
+              'منفذ ${row['portNumber']} غير مرتبط — ${row['switchName'] ?? ''} (${row['pointName'] ?? ''})',
+          detail: 'اربط المنفذ بجهاز أو عميل من ملف النقطة',
+          fingerprint: 'portfree|$portId',
+        ),
+      );
+    }
+    final barePoints = await db.query(
+      'points',
+      where: 'networkId = ? AND deletedAt IS NULL',
+      whereArgs: [networkId],
+    );
+    for (final row in barePoints) {
+      final point = Point.fromMap(row);
+      if (point.netSourceType.trim().isNotEmpty) continue;
+      alerts.add(
+        AppAlert(
+          key: 'nonet:${point.id}',
+          type: AlertType.noNetSource,
+          networkId: networkId,
+          entityId: point.id!,
+          title: 'نقطة بلا مصدر إنترنت: ${point.name}',
+          detail:
+              'حدّد مصدر الإنترنت (نقطة سابقة أو نوع تغذية) من تعديل النقطة',
+          fingerprint: 'nonet|${point.id}',
+        ),
+      );
+    }
+
     final states = {
       for (final row in await db.query(
         'alerts_state',
@@ -187,6 +306,7 @@ class AlertService {
         snoozedUntil: state['snoozedUntil']?.toString(),
         snoozeNote: (state['note'] ?? '').toString(),
         state: savedState,
+        pointId: alert.pointId,
       );
       if (includeSnoozed || !merged.isSnoozed) result.add(merged);
     }

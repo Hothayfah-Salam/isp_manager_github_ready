@@ -13,6 +13,31 @@ class AreaRow {
   const AreaRow(this.area, this.parentName, this.pointCount, this.clientCount);
 }
 
+/// A switch port together with the switch, point and linked
+/// device/client names, for search results and the client file.
+class PortRow {
+  final SwitchPort port;
+  final String switchName;
+  final String pointName;
+  final String deviceName;
+  final String clientName;
+  const PortRow(
+    this.port,
+    this.switchName,
+    this.pointName,
+    this.deviceName,
+    this.clientName,
+  );
+}
+
+/// A point asset together with its point name, for search results and the
+/// purchase file.
+class AssetRow {
+  final PointAsset asset;
+  final String pointName;
+  const AssetRow(this.asset, this.pointName);
+}
+
 class PointRow {
   final Point point;
   final String areaName;
@@ -1032,6 +1057,111 @@ class DistributionService {
     });
     AppEvents.notify();
     return id;
+  }
+
+  /// Ports linked to one client (shown in the client file).
+  Future<List<PortRow>> portsForClient(int clientId) async {
+    final db = await _db;
+    final rows = await db.rawQuery(
+      '''
+      SELECT sp.*, a.name AS switchName, p.name AS pointName,
+             COALESCE(d.name, d.model, d.ipAddress, '') AS deviceName,
+             COALESCE(c.fullName, '') AS clientName
+      FROM switch_ports sp
+      JOIN point_assets a ON a.id = sp.switchAssetId
+      JOIN points p ON p.id = sp.pointId
+      LEFT JOIN devices d ON d.id = sp.deviceId AND d.deletedAt IS NULL
+      LEFT JOIN clients c ON c.id = sp.clientId AND c.deletedAt IS NULL
+      WHERE sp.clientId = ?
+      ORDER BY p.name COLLATE NOCASE, a.name COLLATE NOCASE, sp.portNumber
+    ''',
+      [clientId],
+    );
+    return rows.map((r) => _portRow(r)).toList();
+  }
+
+  PortRow _portRow(Map<String, Object?> r) => PortRow(
+    SwitchPort.fromMap(r),
+    (r['switchName'] ?? '').toString(),
+    (r['pointName'] ?? '').toString(),
+    (r['deviceName'] ?? '').toString(),
+    (r['clientName'] ?? '').toString(),
+  );
+
+  /// Global search over switch ports by linked device/client data.
+  Future<List<PortRow>> searchPorts(int networkId, String query) async {
+    final q = '%${query.trim()}%';
+    if (q == '%%') return const [];
+    final db = await _db;
+    final rows = await db.rawQuery(
+      '''
+      SELECT sp.*, a.name AS switchName, p.name AS pointName,
+             COALESCE(d.name, d.model, d.ipAddress, '') AS deviceName,
+             COALESCE(c.fullName, sp.customerName, '') AS clientName
+      FROM switch_ports sp
+      JOIN point_assets a ON a.id = sp.switchAssetId AND a.deletedAt IS NULL
+      JOIN points p ON p.id = sp.pointId AND p.deletedAt IS NULL
+      LEFT JOIN devices d ON d.id = sp.deviceId AND d.deletedAt IS NULL
+      LEFT JOIN clients c ON c.id = sp.clientId AND c.deletedAt IS NULL
+      WHERE sp.networkId = ?
+        AND (d.ipAddress LIKE ? OR d.macAddress LIKE ? OR d.vlanId LIKE ?
+             OR d.name LIKE ? OR d.model LIKE ? OR c.fullName LIKE ?
+             OR c.phone LIKE ? OR sp.customerName LIKE ?
+             OR sp.modemReference LIKE ? OR CAST(sp.portNumber AS TEXT) = ?)
+      ORDER BY p.name COLLATE NOCASE, a.name COLLATE NOCASE, sp.portNumber
+      LIMIT 60
+    ''',
+      [networkId, q, q, q, q, q, q, q, q, q, query.trim()],
+    );
+    return rows.map((r) => _portRow(r)).toList();
+  }
+
+  /// Global search over point assets (switches, routers, modems...).
+  Future<List<AssetRow>> searchAssets(int networkId, String query) async {
+    final q = '%${query.trim()}%';
+    if (q == '%%') return const [];
+    final db = await _db;
+    final rows = await db.rawQuery(
+      '''
+      SELECT a.*, p.name AS pointName
+      FROM point_assets a JOIN points p ON p.id = a.pointId AND p.deletedAt IS NULL
+      WHERE a.networkId = ? AND a.deletedAt IS NULL
+        AND (a.name LIKE ? OR a.model LIKE ? OR p.name LIKE ? OR p.location LIKE ?)
+      ORDER BY p.name COLLATE NOCASE, a.name COLLATE NOCASE
+      LIMIT 60
+    ''',
+      [networkId, q, q, q, q],
+    );
+    return rows
+        .map(
+          (r) => AssetRow(
+            PointAsset.fromMap(r),
+            (r['pointName'] ?? '').toString(),
+          ),
+        )
+        .toList();
+  }
+
+  /// Assets bought from one purchase (shown in the purchase file).
+  Future<List<AssetRow>> assetsByPurchase(int purchaseId) async {
+    final db = await _db;
+    final rows = await db.rawQuery(
+      '''
+      SELECT a.*, p.name AS pointName
+      FROM point_assets a JOIN points p ON p.id = a.pointId AND p.deletedAt IS NULL
+      WHERE a.purchaseId = ? AND a.deletedAt IS NULL
+      ORDER BY p.name COLLATE NOCASE, a.name COLLATE NOCASE
+    ''',
+      [purchaseId],
+    );
+    return rows
+        .map(
+          (r) => AssetRow(
+            PointAsset.fromMap(r),
+            (r['pointName'] ?? '').toString(),
+          ),
+        )
+        .toList();
   }
 
   Future<void> deleteBroadcastLink(SwitchBroadcastLink link) async {

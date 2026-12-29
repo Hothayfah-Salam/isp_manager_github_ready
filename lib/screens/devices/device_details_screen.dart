@@ -7,10 +7,15 @@ import '../../models/entities.dart';
 import '../../services/client_service.dart';
 import '../../services/device_service.dart';
 import '../../services/distribution_service.dart';
+import '../../services/inventory_service.dart';
+import '../../services/ready_device_service.dart';
+import '../../services/report_service.dart';
+import '../../widgets/pdf_export.dart';
 import '../../utils/app_utils.dart';
 import '../../widgets/common.dart';
 import '../clients/client_details_screen.dart';
 import '../distribution/point_detail_screen.dart';
+import '../inventory/purchase_details_screen.dart';
 import '../qr/qr_screen.dart';
 import 'device_form_screen.dart';
 
@@ -29,6 +34,9 @@ class _DeviceDetailsScreenState extends State<DeviceDetailsScreen> {
   String _areaName = '';
   Point? _point;
   SwitchPort? _port;
+  ReadyDeviceRow? _readySource;
+  List<DeviceRow> _dependents = const [];
+  List<MovementRow> _movements = const [];
   bool _reveal = false;
   Object? _error;
 
@@ -53,6 +61,9 @@ class _DeviceDetailsScreenState extends State<DeviceDetailsScreen> {
       var areaName = '';
       Point? point;
       SwitchPort? port;
+      ReadyDeviceRow? readySource;
+      List<DeviceRow> dependents = const [];
+      List<MovementRow> movements = const [];
       if (device != null) {
         if (device.clientId != null) {
           client = await ClientService.instance.get(device.clientId!);
@@ -80,6 +91,17 @@ class _DeviceDetailsScreenState extends State<DeviceDetailsScreen> {
           limit: 1,
         );
         if (ports.isNotEmpty) port = SwitchPort.fromMap(ports.first);
+        readySource = await ReadyDeviceService.instance.forDevice(device.id!);
+        movements = await InventoryService.instance.history(
+          device.networkId,
+          deviceId: device.id,
+        );
+        if (device.kind == DeviceKind.broadcast) {
+          dependents = await DeviceService.instance.list(
+            device.networkId,
+            DeviceFilter(broadcastDeviceId: device.id),
+          );
+        }
       }
       if (!mounted) return;
       setState(() {
@@ -89,6 +111,9 @@ class _DeviceDetailsScreenState extends State<DeviceDetailsScreen> {
         _areaName = areaName;
         _point = point;
         _port = port;
+        _readySource = readySource;
+        _dependents = dependents;
+        _movements = movements;
         _error = null;
       });
     } catch (error) {
@@ -130,6 +155,10 @@ class _DeviceDetailsScreenState extends State<DeviceDetailsScreen> {
         title: Text(device == null ? 'تفاصيل الجهاز' : device.kind.label),
         actions: [
           if (device != null) ...[
+            PdfExportButton(
+              tooltip: 'تصدير ملف الجهاز PDF',
+              loader: () => ReportService.instance.deviceFileTables(device.id!),
+            ),
             IconButton(
               tooltip: 'ملصق QR',
               icon: const Icon(Icons.qr_code_2),
@@ -442,6 +471,11 @@ class _DeviceDetailsScreenState extends State<DeviceDetailsScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
+                  _sourceCard(context, device),
+                  if (device.kind == DeviceKind.broadcast)
+                    _dependentsCard(context),
+                  _movementsCard(context),
+                  const SizedBox(height: 12),
                   AttachmentsSection(
                     entityType: 'device',
                     entityId: device.id!,
@@ -450,6 +484,157 @@ class _DeviceDetailsScreenState extends State<DeviceDetailsScreen> {
                 ],
               ),
             ),
+    );
+  }
+
+  /// «مصدر الجهاز»: شراء ← جهاز جاهز ← تركيب، بروابط حية للطرفين.
+  Widget _sourceCard(BuildContext context, Device device) {
+    final ready = _readySource;
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'مصدر الجهاز',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          ),
+          const SizedBox(height: 8),
+          if (ready == null)
+            const Text(
+              'أُدخل يدويًا مباشرة — لا يوجد جهاز جاهز خلفه.',
+              style: TextStyle(color: AppColors.muted),
+            )
+          else ...[
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.tune, color: AppColors.green),
+              title: Text(ready.itemName),
+              subtitle: Text(
+                [
+                  ready.category,
+                  if (ready.ready.ipAddress.isNotEmpty) ready.ready.ipAddress,
+                  if (ready.ready.macAddress.isNotEmpty) ready.ready.macAddress,
+                  'جُهِّز ${ready.ready.createdAt.length >= 10 ? ready.ready.createdAt.substring(0, 10) : ready.ready.createdAt}',
+                ].join(' • '),
+              ),
+              trailing: ready.ready.purchaseId == null
+                  ? const StatusBadge(text: 'مستقل', color: AppColors.orange)
+                  : const Icon(Icons.arrow_back_ios_new, size: 14),
+              onTap: ready.ready.purchaseId == null
+                  ? null
+                  : () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => PurchaseDetailsScreen(
+                          purchaseId: ready.ready.purchaseId!,
+                        ),
+                      ),
+                    ),
+            ),
+            if (ready.ready.purchaseId == null)
+              const Text(
+                'جهاز جاهز مستقل بلا بند شراء — لم يُخصم من أي رصيد.',
+                style: TextStyle(color: AppColors.muted, fontSize: 12),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Home devices fed by this broadcast device (reverse link).
+  Widget _dependentsCard(BuildContext context) {
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'أجهزة منزلية تابعة (${_dependents.length})',
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          ),
+          const SizedBox(height: 8),
+          if (_dependents.isEmpty)
+            const Text(
+              'لا توجد أجهزة منزلية مرتبطة بجهاز البث هذا بعد.',
+              style: TextStyle(color: AppColors.muted),
+            )
+          else
+            for (final row in _dependents)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(
+                  Icons.router_outlined,
+                  color: AppColors.cyan,
+                ),
+                title: Text(DeviceService.displayName(row.device)),
+                subtitle: Text(
+                  [
+                    if (row.clientName.isNotEmpty) row.clientName,
+                    if (row.pointName.isNotEmpty) row.pointName,
+                    if (row.device.ipAddress.isNotEmpty) row.device.ipAddress,
+                    row.device.status.label,
+                  ].join(' • '),
+                ),
+                trailing: const Icon(Icons.arrow_back_ios_new, size: 14),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        DeviceDetailsScreen(deviceId: row.device.id!),
+                  ),
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+
+  /// Stock movements recorded against this device.
+  Widget _movementsCard(BuildContext context) {
+    if (_movements.isEmpty) return const SizedBox.shrink();
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'حركات مخزون هذا الجهاز',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          ),
+          const SizedBox(height: 8),
+          for (final m in _movements.take(10))
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              leading: Icon(
+                movementIcon(m.movement.type),
+                color: movementColor(m.movement.type),
+              ),
+              title: Text('${m.movement.type.label} — ${m.itemName}'),
+              subtitle: Text(
+                [
+                  formatIsoDateTime(m.movement.createdAt),
+                  if (m.movement.note.isNotEmpty) m.movement.note,
+                ].join(' • '),
+              ),
+              trailing: Text(
+                '${m.movement.quantity > 0 ? '+' : ''}${formatQuantity(m.movement.quantity)} ${m.unit}',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: m.movement.quantity > 0
+                      ? AppColors.green
+                      : AppColors.orange,
+                ),
+              ),
+              onTap: m.movement.purchaseId == 0
+                  ? null
+                  : () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => PurchaseDetailsScreen(
+                          purchaseId: m.movement.purchaseId,
+                        ),
+                      ),
+                    ),
+            ),
+        ],
+      ),
     );
   }
 

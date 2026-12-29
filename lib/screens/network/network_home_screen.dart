@@ -19,6 +19,10 @@ import '../inventory/purchases_screen.dart';
 import '../inventory/ready_stock_screen.dart';
 import '../reports/reports_screen.dart';
 import '../search/search_screen.dart';
+import '../clients/client_details_screen.dart';
+import '../devices/device_details_screen.dart';
+import '../distribution/point_detail_screen.dart';
+import '../inventory/purchase_details_screen.dart';
 import '../settings/settings_screen.dart';
 
 enum _Dest {
@@ -487,8 +491,82 @@ class _Dashboard extends StatelessWidget {
               ),
             ],
           ),
+          const SizedBox(height: 20),
+          const Text(
+            'آخر العمليات',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 10),
+          _RecentOperations(networkId: network?.id),
         ],
       ),
     );
+  }
+}
+
+/// Latest audit entries on the dashboard; each row opens the entity file
+/// it happened on. (The excluded "يحتاج إجراءً الآن" section is not added.)
+class _RecentOperations extends StatelessWidget {
+  final int? networkId;
+  const _RecentOperations({required this.networkId});
+
+  @override
+  Widget build(BuildContext context) {
+    if (networkId == null) return const SizedBox.shrink();
+    return FutureBuilder<List<AuditEntry>>(
+      future: Audit.recent(networkId, limit: 8),
+      builder: (context, snapshot) {
+        final entries = snapshot.data ?? const <AuditEntry>[];
+        if (entries.isEmpty) {
+          return const AppCard(
+            child: Text(
+              'لا توجد عمليات مسجلة بعد.',
+              style: TextStyle(color: AppColors.muted),
+            ),
+          );
+        }
+        return AppCard(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          child: Column(
+            children: [
+              for (final e in entries)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  leading: const Icon(
+                    Icons.history,
+                    size: 18,
+                    color: AppColors.muted,
+                  ),
+                  title: Text(
+                    e.summary.isEmpty ? '${e.action} ${e.entity}' : e.summary,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(formatIsoDateTime(e.at)),
+                  trailing: e.entityId == null
+                      ? null
+                      : const Icon(Icons.arrow_back_ios_new, size: 13),
+                  onTap: e.entityId == null ? null : () => _open(context, e),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _open(BuildContext context, AuditEntry e) {
+    final id = e.entityId;
+    if (id == null) return;
+    final Widget? target = switch (e.entity) {
+      'device' => DeviceDetailsScreen(deviceId: id),
+      'client' => ClientDetailsScreen(clientId: id),
+      'point' => PointDetailScreen(pointId: id),
+      'purchase' || 'stock_movement' => PurchaseDetailsScreen(purchaseId: id),
+      _ => null,
+    };
+    if (target == null) return;
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => target));
   }
 }

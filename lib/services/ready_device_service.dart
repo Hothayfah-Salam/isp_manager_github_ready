@@ -57,11 +57,16 @@ class ReadyDeviceService {
     int networkId, {
     bool readyOnly = false,
     String search = '',
+    int? pointId,
   }) async {
     final db = await _db;
     final where = <String>['r.networkId = ?', 'r.deletedAt IS NULL'];
     final args = <Object?>[networkId];
     if (readyOnly) where.add("r.status = 'ready'");
+    if (pointId != null) {
+      where.add('r.pointId = ?');
+      args.add(pointId);
+    }
     final q = search.trim();
     if (q.isNotEmpty) {
       where.add(
@@ -91,6 +96,65 @@ class ReadyDeviceService {
         category.isNotEmpty ? category : 'جهاز جاهز مستقل',
       );
     }).toList();
+  }
+
+  /// Ready units prepared from one purchase (purchase file section).
+  Future<List<ReadyDeviceRow>> forPurchase(int purchaseId) async {
+    final db = await _db;
+    final rows = await db.rawQuery(
+      '''
+      SELECT r.*, p.itemName AS itemName, p.category AS category
+      FROM ready_devices r LEFT JOIN purchases p ON p.id = r.purchaseId
+      WHERE r.purchaseId = ? AND r.deletedAt IS NULL
+      ORDER BY r.status, r.id DESC
+    ''',
+      [purchaseId],
+    );
+    return rows.map((r) {
+      final ready = ReadyDevice.fromMap(r);
+      final itemName = (r['itemName'] ?? '').toString().trim();
+      return ReadyDeviceRow(
+        ready,
+        itemName.isNotEmpty
+            ? itemName
+            : (ready.deviceLabel.trim().isNotEmpty
+                  ? ready.deviceLabel.trim()
+                  : 'جهاز جاهز مستقل'),
+        (r['category'] ?? '').toString().trim().isNotEmpty
+            ? (r['category'] ?? '').toString().trim()
+            : 'جهاز جاهز مستقل',
+      );
+    }).toList();
+  }
+
+  /// The ready unit a deployed device came from, if any (device file
+  /// "مصدر الجهاز" section).
+  Future<ReadyDeviceRow?> forDevice(int deviceId) async {
+    final db = await _db;
+    final rows = await db.rawQuery(
+      '''
+      SELECT r.*, p.itemName AS itemName, p.category AS category
+      FROM ready_devices r LEFT JOIN purchases p ON p.id = r.purchaseId
+      WHERE r.deviceId = ? AND r.deletedAt IS NULL
+      LIMIT 1
+    ''',
+      [deviceId],
+    );
+    if (rows.isEmpty) return null;
+    final r = rows.first;
+    final ready = ReadyDevice.fromMap(r);
+    final itemName = (r['itemName'] ?? '').toString().trim();
+    return ReadyDeviceRow(
+      ready,
+      itemName.isNotEmpty
+          ? itemName
+          : (ready.deviceLabel.trim().isNotEmpty
+                ? ready.deviceLabel.trim()
+                : 'جهاز جاهز مستقل'),
+      (r['category'] ?? '').toString().trim().isNotEmpty
+          ? (r['category'] ?? '').toString().trim()
+          : 'جهاز جاهز مستقل',
+    );
   }
 
   Future<ReadyDevice?> get(int id) async {

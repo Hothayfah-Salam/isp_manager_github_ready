@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/audit.dart';
 import '../../services/ready_device_service.dart';
+import '../../services/report_service.dart';
+import '../../widgets/pdf_export.dart';
 import '../../utils/app_utils.dart';
 import '../../widgets/common.dart';
 import 'ready_devices_screen.dart';
@@ -52,7 +54,17 @@ class _ReadyStockScreenState extends State<ReadyStockScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('المخزون الجاهز')),
+      appBar: AppBar(
+        title: const Text('المخزون الجاهز'),
+        actions: [
+          PdfExportButton(
+            tooltip: 'تصدير المخزون الجاهز PDF',
+            loader: () async => [
+              await ReportService.instance.readyDevices(widget.networkId),
+            ],
+          ),
+        ],
+      ),
       body: Centered(
         maxWidth: 900,
         child: ListView(

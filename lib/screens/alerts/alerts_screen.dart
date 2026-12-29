@@ -3,10 +3,13 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/audit.dart';
 import '../../services/alert_service.dart';
 import '../../services/notification_service.dart';
+import '../../services/report_service.dart';
 import '../../services/settings_service.dart';
+import '../../widgets/pdf_export.dart';
 import '../../utils/app_utils.dart';
 import '../../widgets/common.dart';
 import '../devices/device_details_screen.dart';
+import '../distribution/point_detail_screen.dart';
 import '../inventory/purchase_details_screen.dart';
 
 class AlertsScreen extends StatefulWidget {
@@ -47,18 +50,20 @@ class _AlertsScreenState extends State<AlertsScreen> {
   }
 
   Future<void> _open(AppAlert alert) async {
-    await switch (alert.type) {
-      AlertType.lowStock => Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => PurchaseDetailsScreen(purchaseId: alert.entityId),
-        ),
-      ),
-      AlertType.followUp || AlertType.unassigned => Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => DeviceDetailsScreen(deviceId: alert.entityId),
-        ),
+    // Incomplete-link alerts open the file where the link is fixed:
+    // devices open the device file, ports and points open the point file.
+    final target = switch (alert.type) {
+      AlertType.lowStock => PurchaseDetailsScreen(purchaseId: alert.entityId),
+      AlertType.followUp ||
+      AlertType.unassigned ||
+      AlertType.noClient ||
+      AlertType.noBroadcast ||
+      AlertType.noPointDevice => DeviceDetailsScreen(deviceId: alert.entityId),
+      AlertType.portFree || AlertType.noNetSource => PointDetailScreen(
+        pointId: alert.pointId ?? alert.entityId,
       ),
     };
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => target));
     // The detail screen recomputes alerts through AppEvents; loading again
     // guarantees a handled condition disappears immediately on return.
     await _load();
@@ -152,6 +157,18 @@ class _AlertsScreenState extends State<AlertsScreen> {
       appBar: AppBar(
         title: const Text('التنبيهات'),
         actions: [
+          PdfExportButton(
+            tooltip: 'تصدير التنبيهات PDF',
+            loader: () async {
+              final days = await SettingsService.instance.followUpDays();
+              return [
+                await ReportService.instance.alerts(
+                  widget.networkId,
+                  followUpDays: days,
+                ),
+              ];
+            },
+          ),
           TextButton.icon(
             onPressed: () async {
               setState(() => _showSnoozed = !_showSnoozed);
@@ -198,12 +215,22 @@ class _AlertsScreenState extends State<AlertsScreen> {
                   final color = switch (alert.type) {
                     AlertType.lowStock => AppColors.red,
                     AlertType.followUp => AppColors.orange,
-                    AlertType.unassigned => AppColors.purple,
+                    AlertType.unassigned ||
+                    AlertType.noClient ||
+                    AlertType.noBroadcast ||
+                    AlertType.noPointDevice ||
+                    AlertType.portFree ||
+                    AlertType.noNetSource => AppColors.purple,
                   };
                   final icon = switch (alert.type) {
                     AlertType.lowStock => Icons.inventory_2_outlined,
                     AlertType.followUp => Icons.build_outlined,
-                    AlertType.unassigned => Icons.link_off,
+                    AlertType.unassigned ||
+                    AlertType.noClient ||
+                    AlertType.noBroadcast ||
+                    AlertType.noPointDevice => Icons.link_off,
+                    AlertType.portFree => Icons.cable,
+                    AlertType.noNetSource => Icons.wifi_off_outlined,
                   };
                   return AppCard(
                     borderColor: alert.isSnoozed

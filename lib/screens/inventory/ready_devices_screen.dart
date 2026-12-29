@@ -4,6 +4,8 @@ import '../../core/audit.dart';
 import '../../models/entities.dart';
 import '../../services/inventory_service.dart';
 import '../../services/ready_device_service.dart';
+import '../../services/report_service.dart';
+import '../../widgets/pdf_export.dart';
 import '../../utils/app_utils.dart';
 import '../../utils/validators.dart' as v;
 import '../../widgets/common.dart';
@@ -67,6 +69,54 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('الأجهزة المبرمجة الجاهزة'),
+        actions: [
+          PdfExportButton(
+            tooltip: 'تصدير الأجهزة الجاهزة PDF',
+            loader: () async {
+              final rows = await ReadyDeviceService.instance.list(
+                widget.networkId,
+                readyOnly: _readyOnly,
+                search: _search.text,
+              );
+              return [
+                ReportTable(
+                  title: 'الأجهزة الجاهزة',
+                  subtitle:
+                      '${rows.length} جهاز — ${_readyOnly ? 'جاهزة بالمخزون فقط' : 'كل الحالات'}'
+                      '${_search.text.trim().isEmpty ? '' : ' — بحث: «${_search.text.trim()}»'}',
+                  columns: const [
+                    'الصنف',
+                    'الفئة',
+                    'IP',
+                    'MAC',
+                    'VLAN',
+                    'نوع البث',
+                    'الموقع',
+                    'الحالة',
+                    'تاريخ التجهيز',
+                  ],
+                  rows: rows
+                      .map(
+                        (r) => [
+                          r.itemName,
+                          r.category,
+                          r.ready.ipAddress,
+                          r.ready.macAddress,
+                          r.ready.vlanId,
+                          r.ready.broadcastTypeText,
+                          r.ready.location,
+                          r.ready.status.label,
+                          r.ready.createdAt.length >= 10
+                              ? r.ready.createdAt.substring(0, 10)
+                              : r.ready.createdAt,
+                        ],
+                      )
+                      .toList(),
+                ),
+              ];
+            },
+          ),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(104),
           child: Padding(

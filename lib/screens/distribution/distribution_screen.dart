@@ -4,7 +4,9 @@ import '../../core/audit.dart';
 import '../../models/entities.dart';
 import '../../services/distribution_service.dart';
 import '../../utils/app_utils.dart';
+import '../../services/report_service.dart';
 import '../../widgets/common.dart';
+import '../../widgets/pdf_export.dart';
 import 'area_form_sheet.dart';
 import 'point_detail_screen.dart';
 import 'point_form_sheet.dart';
@@ -123,6 +125,41 @@ class _DistributionScreenState extends State<DistributionScreen>
     return Scaffold(
       appBar: AppBar(
         title: const Text('النقاط والمناطق'),
+        actions: [
+          PdfExportButton(
+            tooltip: 'تصدير PDF',
+            loader: () async {
+              // Each tab exports on its own, honoring the points search.
+              if (_tabs.index == 1) {
+                return [
+                  await ReportService.instance.areasTable(widget.networkId),
+                ];
+              }
+              final table = await ReportService.instance.pointsReport(
+                widget.networkId,
+              );
+              if (_search.text.trim().isEmpty) return [table];
+              final rows = await DistributionService.instance.points(
+                widget.networkId,
+                search: _search.text,
+              );
+              // Match by pointNumber (first report column, may be text).
+              final numbers = rows.map((r) => r.point.pointNumber).toSet();
+              return [
+                ReportTable(
+                  title: table.title,
+                  subtitle:
+                      '${table.subtitle} — بحث: «${_search.text.trim()}» (${rows.length} نتيجة)',
+                  columns: table.columns,
+                  rows: [
+                    for (final row in table.rows)
+                      if (numbers.contains(row.first)) row,
+                  ],
+                ),
+              ];
+            },
+          ),
+        ],
         bottom: TabBar(
           controller: _tabs,
           tabs: const [

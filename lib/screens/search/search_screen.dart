@@ -9,6 +9,8 @@ import '../../services/inventory_service.dart';
 import '../../services/ready_device_service.dart';
 import '../../utils/app_utils.dart';
 import '../../widgets/common.dart';
+import '../../services/report_service.dart';
+import '../../widgets/pdf_export.dart';
 import '../clients/client_details_screen.dart';
 import '../devices/device_details_screen.dart';
 import '../distribution/distribution_screen.dart';
@@ -34,6 +36,8 @@ class _SearchScreenState extends State<SearchScreen> {
   List<AreaRow> _areas = const [];
   List<StockItem> _purchases = const [];
   List<ReadyDeviceRow> _readyDevices = const [];
+  List<PortRow> _ports = const [];
+  List<AssetRow> _assets = const [];
 
   @override
   void initState() {
@@ -66,6 +70,8 @@ class _SearchScreenState extends State<SearchScreen> {
         DistributionService.instance.points(widget.networkId, search: q),
         InventoryService.instance.purchases(widget.networkId, search: q),
         ReadyDeviceService.instance.list(widget.networkId, search: q),
+        DistributionService.instance.searchPorts(widget.networkId, q),
+        DistributionService.instance.searchAssets(widget.networkId, q),
       ]);
       final areas = (await DistributionService.instance.areas(
         widget.networkId,
@@ -77,6 +83,8 @@ class _SearchScreenState extends State<SearchScreen> {
         _points = results[2] as List<PointRow>;
         _purchases = results[3] as List<StockItem>;
         _readyDevices = results[4] as List<ReadyDeviceRow>;
+        _ports = results[5] as List<PortRow>;
+        _assets = results[6] as List<AssetRow>;
         _areas = areas;
       });
     } catch (error) {
@@ -94,7 +102,9 @@ class _SearchScreenState extends State<SearchScreen> {
         _points.length +
         _areas.length +
         _purchases.length +
-        _readyDevices.length;
+        _readyDevices.length +
+        _ports.length +
+        _assets.length;
     return Scaffold(
       appBar: AppBar(
         title: TextField(
@@ -108,6 +118,10 @@ class _SearchScreenState extends State<SearchScreen> {
           ),
         ),
         actions: [
+          PdfExportButton(
+            tooltip: 'تصدير نتائج البحث PDF',
+            loader: () async => _searchTables(),
+          ),
           IconButton(
             tooltip: 'بحث',
             icon: const Icon(Icons.search),
@@ -252,6 +266,58 @@ class _SearchScreenState extends State<SearchScreen> {
                         ),
                       ),
                   ]),
+                  _group('منافذ السويتشات (${_ports.length})', [
+                    for (final p in _ports)
+                      ListTile(
+                        leading: const Icon(Icons.cable),
+                        title: Text(
+                          'منفذ ${p.port.portNumber} — ${p.switchName}',
+                        ),
+                        subtitle: Text(
+                          [
+                            p.pointName,
+                            if (p.deviceName.isNotEmpty) p.deviceName,
+                            if (p.clientName.isNotEmpty) p.clientName,
+                            if (p.port.modemReference.isNotEmpty)
+                              p.port.modemReference,
+                          ].join(' • '),
+                        ),
+                        trailing: p.port.isUplink
+                            ? const StatusBadge(
+                                text: 'تغذية',
+                                color: AppColors.purple,
+                              )
+                            : null,
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                PointDetailScreen(pointId: p.port.pointId),
+                          ),
+                        ),
+                      ),
+                  ]),
+                  _group('أصول النقاط (${_assets.length})', [
+                    for (final a in _assets)
+                      ListTile(
+                        leading: Icon(assetIcon(a.asset.assetType)),
+                        title: Text(
+                          '${a.asset.name}${a.asset.model.isEmpty ? '' : ' — ${a.asset.model}'}',
+                        ),
+                        subtitle: Text(
+                          [
+                            a.pointName,
+                            a.asset.assetType.label,
+                            'الكمية ${formatQuantity(a.asset.quantity)}',
+                          ].join(' • '),
+                        ),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                PointDetailScreen(pointId: a.asset.pointId),
+                          ),
+                        ),
+                      ),
+                  ]),
                   _group('المشتريات (${_purchases.length})', [
                     for (final s in _purchases)
                       ListTile(
@@ -278,6 +344,117 @@ class _SearchScreenState extends State<SearchScreen> {
               ),
             ),
     );
+  }
+
+  /// Current results as report tables for the PDF export button.
+  List<ReportTable> _searchTables() {
+    final q = _q.trim();
+    return [
+      ReportTable(
+        title: 'نتائج البحث: $q',
+        subtitle: 'الأجهزة',
+        columns: const [
+          'الجهاز',
+          'النوع',
+          'العميل',
+          'جهاز البث',
+          'النقطة',
+          'المنطقة',
+          'IP',
+          'الحالة',
+        ],
+        rows: _devices
+            .map(
+              (d) => [
+                DeviceService.displayName(d.device),
+                d.device.kind.label,
+                d.clientName,
+                d.broadcastDeviceName,
+                d.pointName,
+                d.areaName,
+                d.device.ipAddress,
+                d.device.status.label,
+              ],
+            )
+            .toList(),
+      ),
+      ReportTable(
+        title: 'نتائج البحث: $q',
+        subtitle: 'العملاء',
+        columns: const ['العميل', 'الهاتف', 'المنطقة', 'عدد الأجهزة'],
+        rows: _clients
+            .map(
+              (c) => [
+                c.client.fullName,
+                c.client.phone,
+                c.areaName,
+                '${c.deviceCount}',
+              ],
+            )
+            .toList(),
+      ),
+      ReportTable(
+        title: 'نتائج البحث: $q',
+        subtitle: 'النقاط والمناطق',
+        columns: const ['النقطة', 'المنطقة', 'الحالة', 'المالك'],
+        rows: _points
+            .map(
+              (p) => [
+                p.point.name,
+                p.areaPath,
+                p.point.status.label,
+                p.point.ownerName,
+              ],
+            )
+            .toList(),
+      ),
+      ReportTable(
+        title: 'نتائج البحث: $q',
+        subtitle: 'منافذ السويتشات',
+        columns: const ['النقطة', 'السويتش', 'المنفذ', 'الجهاز', 'العميل'],
+        rows: _ports
+            .map(
+              (p) => [
+                p.pointName,
+                p.switchName,
+                '${p.port.portNumber}',
+                p.deviceName,
+                p.clientName,
+              ],
+            )
+            .toList(),
+      ),
+      ReportTable(
+        title: 'نتائج البحث: $q',
+        subtitle: 'أصول النقاط',
+        columns: const ['النقطة', 'الأصل', 'النوع', 'الموديل'],
+        rows: _assets
+            .map(
+              (a) => [
+                a.pointName,
+                a.asset.name,
+                a.asset.assetType.label,
+                a.asset.model,
+              ],
+            )
+            .toList(),
+      ),
+      ReportTable(
+        title: 'نتائج البحث: $q',
+        subtitle: 'المشتريات',
+        columns: const ['الصنف', 'الفئة', 'المورد', 'الرصيد'],
+        rows: _purchases
+            .map(
+              (s) => [
+                s.purchase.itemName,
+                s.purchase.category,
+                s.purchase.supplier,
+                formatQuantity(s.balance),
+              ],
+            )
+            .toList(),
+      ),
+    ];
   }
 
   /// Opens the ready unit itself: its deployed device when installed, or the

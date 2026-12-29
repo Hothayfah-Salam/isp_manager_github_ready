@@ -7,6 +7,9 @@ import '../../services/client_service.dart';
 import '../../services/device_service.dart';
 import '../../services/distribution_service.dart';
 import '../../services/inventory_service.dart';
+import '../../services/ready_device_service.dart';
+import '../../services/report_service.dart';
+import '../../widgets/pdf_export.dart';
 import '../../utils/app_utils.dart';
 import '../../utils/validators.dart';
 import '../../utils/validators.dart' as v;
@@ -15,6 +18,7 @@ import '../devices/device_details_screen.dart';
 import '../devices/device_form_screen.dart';
 import '../inventory/movement_sheet.dart';
 import '../inventory/movement_tile.dart';
+import '../inventory/purchase_details_screen.dart';
 import '../qr/qr_screen.dart';
 import 'point_form_sheet.dart';
 
@@ -27,6 +31,7 @@ class PointDetailScreen extends StatefulWidget {
 }
 
 class _PointDetailScreenState extends State<PointDetailScreen> {
+  final Map<int, String> _broadcastNames = {};
   PointRow? _row;
   Object? _error;
   String _powerSourceLabel = '';
@@ -162,6 +167,10 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
               : '${point.pointNumber} — ${point.name}',
         ),
         actions: [
+          PdfExportButton(
+            tooltip: 'تصدير ملف النقطة PDF',
+            loader: () => ReportService.instance.pointFileTables(id),
+          ),
           IconButton(
             tooltip: 'ملصق QR',
             icon: const Icon(Icons.qr_code_2),
@@ -249,6 +258,8 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
             _portsSection(networkId, id),
             const SizedBox(height: 12),
             _broadcastLinksSection(networkId, id),
+            const SizedBox(height: 12),
+            _readySection(networkId, id),
             const SizedBox(height: 12),
             _stockSection(networkId, id),
             const SizedBox(height: 12),
@@ -502,8 +513,18 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
                       '${asset.name}${asset.model.isEmpty ? '' : ' — ${asset.model}'}',
                     ),
                     subtitle: Text(
-                      '${asset.assetType.label} • الكمية ${formatQuantity(asset.quantity)} • الحالة ${asset.conditionStatus.label}',
+                      '${asset.assetType.label} • الكمية ${formatQuantity(asset.quantity)} • الحالة ${asset.conditionStatus.label}'
+                      '${asset.purchaseId == null ? '' : ' • من المشتريات'}',
                     ),
+                    onTap: asset.purchaseId == null
+                        ? null
+                        : () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => PurchaseDetailsScreen(
+                                purchaseId: asset.purchaseId!,
+                              ),
+                            ),
+                          ),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -597,7 +618,16 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
                         ),
                         title: Text('سويتش: ${assetName(link.switchAssetId)}'),
                         subtitle: Text(
-                          link.notes.isEmpty ? 'جهاز بث مرتبط' : link.notes,
+                          [
+                            _broadcastName(link.deviceId),
+                            if (link.notes.isNotEmpty) link.notes,
+                          ].where((e) => e.isNotEmpty).join(' • '),
+                        ),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                DeviceDetailsScreen(deviceId: link.deviceId),
+                          ),
                         ),
                         trailing: IconButton(
                           tooltip: 'فك الربط',
@@ -1244,6 +1274,76 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
     if (saved == true && mounted) showSnack(context, 'تم حفظ المنفذ');
   }
 
+  /// Live broadcast-device name for a switch broadcast link row.
+  String _broadcastName(int deviceId) {
+    final cached = _broadcastNames[deviceId];
+    if (cached != null) return cached;
+    // Fire-and-forget refresh; the row repaints with the name once loaded.
+    DeviceService.instance.get(deviceId).then((device) {
+      if (device != null && mounted) {
+        setState(() {
+          _broadcastNames[deviceId] = DeviceService.displayName(device);
+        });
+      }
+    });
+    return 'جهاز بث';
+  }
+
+  /// Ready units assigned to this point (ready or already installed here).
+  Widget _readySection(int networkId, int pointId) => AppCard(
+    child: Column(
+      children: [
+        _sectionHeader(Icons.tune, 'أجهزة جاهزة مخصصة للنقطة'),
+        FutureBuilder<List<ReadyDeviceRow>>(
+          future: ReadyDeviceService.instance.list(networkId, pointId: pointId),
+          builder: (context, snapshot) {
+            final rows = snapshot.data ?? const <ReadyDeviceRow>[];
+            if (rows.isEmpty) {
+              return const Align(
+                alignment: Alignment.centerRight,
+                child: Text(
+                  'لا توجد أجهزة جاهزة مخصصة لهذه النقطة.',
+                  style: TextStyle(color: AppColors.muted),
+                ),
+              );
+            }
+            return Column(
+              children: [
+                for (final r in rows)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      Icons.tune,
+                      color: r.ready.isReady ? AppColors.green : AppColors.blue,
+                    ),
+                    title: Text(r.itemName),
+                    subtitle: Text(
+                      [
+                        r.ready.status.label,
+                        if (r.ready.ipAddress.isNotEmpty) r.ready.ipAddress,
+                        if (r.ready.macAddress.isNotEmpty) r.ready.macAddress,
+                        r.ready.broadcastTypeText,
+                      ].join(' • '),
+                    ),
+                    trailing: const Icon(Icons.arrow_back_ios_new, size: 14),
+                    onTap: r.ready.deviceId == null
+                        ? null
+                        : () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => DeviceDetailsScreen(
+                                deviceId: r.ready.deviceId!,
+                              ),
+                            ),
+                          ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
+    ),
+  );
+
   Widget _stockSection(int networkId, int pointId) => AppCard(
     child: Column(
       children: [
@@ -1289,6 +1389,15 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
                         color: AppColors.cyan,
                       ),
                     ),
+                    onTap: item.purchase.id == null
+                        ? null
+                        : () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => PurchaseDetailsScreen(
+                                purchaseId: item.purchase.id!,
+                              ),
+                            ),
+                          ),
                   ),
               ],
             );

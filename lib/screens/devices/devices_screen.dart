@@ -7,6 +7,8 @@ import '../../services/device_excel_service.dart';
 import '../../services/device_service.dart';
 import '../../utils/app_utils.dart';
 import '../../widgets/common.dart';
+import '../../services/report_service.dart';
+import '../../widgets/pdf_export.dart';
 import '../../services/ready_device_service.dart';
 import '../inventory/ready_devices_screen.dart';
 import 'device_form_screen.dart';
@@ -395,6 +397,106 @@ class _DevicesScreenState extends State<DevicesScreen> {
       appBar: AppBar(
         title: Text(title),
         actions: [
+          PdfExportButton(
+            tooltip: _readyStockOnly
+                ? 'تصدير الأجهزة الجاهزة PDF'
+                : 'تصدير الأجهزة PDF',
+            loader: () async {
+              if (_readyStockOnly) {
+                final rows = await ReadyDeviceService.instance.list(
+                  widget.networkId,
+                  readyOnly: true,
+                  search: _search.text,
+                );
+                return [
+                  ReportTable(
+                    title: 'الأجهزة في المخزون الجاهز',
+                    subtitle: '${rows.length} جهاز مُجهّز بانتظار التركيب',
+                    columns: const [
+                      'الصنف',
+                      'الفئة',
+                      'IP',
+                      'MAC',
+                      'VLAN',
+                      'نوع البث',
+                      'الموقع',
+                      'الحالة',
+                    ],
+                    rows: rows
+                        .map(
+                          (r) => [
+                            r.itemName,
+                            r.category,
+                            r.ready.ipAddress,
+                            r.ready.macAddress,
+                            r.ready.vlanId,
+                            r.ready.broadcastTypeText,
+                            r.ready.location,
+                            r.ready.status.label,
+                          ],
+                        )
+                        .toList(),
+                  ),
+                ];
+              }
+              final table = await ReportService.instance.devices(
+                widget.networkId,
+                kind: _kind,
+                status: _status,
+              );
+              if (_search.text.trim().isEmpty && _manufacturer.isEmpty) {
+                return [table];
+              }
+              final rows = await DeviceService.instance.list(
+                widget.networkId,
+                DeviceFilter(
+                  kind: _kind,
+                  status: _status,
+                  search: _search.text,
+                  manufacturer: _manufacturer,
+                ),
+              );
+              return [
+                ReportTable(
+                  title: table.title,
+                  subtitle:
+                      '${table.subtitle} — بحث: «${_search.text.trim()}»'
+                      '${_manufacturer.isEmpty ? '' : ' — ${_manufacturer}'}'
+                      ' (${rows.length} نتيجة)',
+                  columns: table.columns,
+                  rows: rows
+                      .map(
+                        (r) => [
+                          DeviceService.displayName(r.device),
+                          r.device.kind.label,
+                          [
+                            r.device.manufacturer,
+                            r.device.model,
+                          ].where((e) => e.isNotEmpty).join(' / '),
+                          r.clientName,
+                          r.clientPhone,
+                          [
+                            if (r.broadcastDeviceName.isNotEmpty)
+                              r.broadcastDeviceName,
+                            if (r.broadcastDeviceIp.isNotEmpty)
+                              r.broadcastDeviceIp,
+                          ].join(' • '),
+                          r.areaName,
+                          r.pointName,
+                          r.device.ipAddress,
+                          r.device.macAddress,
+                          r.device.vlanId,
+                          r.device.status.label,
+                          r.device.lastCheckDate.length >= 10
+                              ? r.device.lastCheckDate.substring(0, 10)
+                              : r.device.lastCheckDate,
+                        ],
+                      )
+                      .toList(),
+                ),
+              ];
+            },
+          ),
           PopupMenuButton<String>(
             icon: const Icon(Icons.more_vert),
             tooltip: 'استيراد وتصدير Excel',
