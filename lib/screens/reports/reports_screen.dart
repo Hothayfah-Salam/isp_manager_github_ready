@@ -333,25 +333,31 @@ Future<int?> _pickDevice(BuildContext context, int networkId) async {
                 }
                 return ListView(
                   children: [
-                    for (final r in rows.take(60))
-                      RadioListTile<int?>(
-                        value: r.device.id,
-                        groupValue: picked,
-                        onChanged: (v) {
-                          picked = v;
-                          (context as Element).markNeedsBuild();
-                        },
-                        title: Text(DeviceService.displayName(r.device)),
-                        subtitle: Text(
-                          [
-                            r.device.kind.label,
-                            if (r.clientName.isNotEmpty) r.clientName,
-                            if (r.pointName.isNotEmpty) r.pointName,
-                            if (r.device.ipAddress.isNotEmpty)
-                              r.device.ipAddress,
-                          ].join(' • '),
-                        ),
+                    RadioGroup<int?>(
+                      groupValue: picked,
+                      onChanged: (v) {
+                        picked = v;
+                        (context as Element).markNeedsBuild();
+                      },
+                      child: Column(
+                        children: [
+                          for (final r in rows.take(60))
+                            RadioListTile<int?>(
+                              value: r.device.id,
+                              title: Text(DeviceService.displayName(r.device)),
+                              subtitle: Text(
+                                [
+                                  r.device.kind.label,
+                                  if (r.clientName.isNotEmpty) r.clientName,
+                                  if (r.pointName.isNotEmpty) r.pointName,
+                                  if (r.device.ipAddress.isNotEmpty)
+                                    r.device.ipAddress,
+                                ].join(' • '),
+                              ),
+                            ),
+                        ],
                       ),
+                    ),
                   ],
                 );
               },
@@ -405,23 +411,29 @@ Future<int?> _pickPoint(BuildContext context, int networkId) async {
                 }
                 return ListView(
                   children: [
-                    for (final r in rows.take(60))
-                      RadioListTile<int?>(
-                        value: r.point.id,
-                        groupValue: picked,
-                        onChanged: (v) {
-                          picked = v;
-                          (context as Element).markNeedsBuild();
-                        },
-                        title: Text(r.point.name),
-                        subtitle: Text(
-                          [
-                            r.areaPath,
-                            r.point.status.label,
-                            '${r.deviceCount} جهاز',
-                          ].join(' • '),
-                        ),
+                    RadioGroup<int?>(
+                      groupValue: picked,
+                      onChanged: (v) {
+                        picked = v;
+                        (context as Element).markNeedsBuild();
+                      },
+                      child: Column(
+                        children: [
+                          for (final r in rows.take(60))
+                            RadioListTile<int?>(
+                              value: r.point.id,
+                              title: Text(r.point.name),
+                              subtitle: Text(
+                                [
+                                  r.areaPath,
+                                  r.point.status.label,
+                                  '${r.deviceCount} جهاز',
+                                ].join(' • '),
+                              ),
+                            ),
+                        ],
                       ),
+                    ),
                   ],
                 );
               },

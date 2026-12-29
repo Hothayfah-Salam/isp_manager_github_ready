@@ -57,8 +57,9 @@ class _PurchasesScreenState extends State<PurchasesScreen> {
         fileName: 'purchases_${widget.networkId}.xlsx',
         bytes: bytes,
       );
-      if (path != null && mounted)
+      if (path != null && mounted) {
         showSnack(context, 'تم تصدير المشتريات: $path');
+      }
     } catch (error) {
       if (mounted) showError(context, error);
     }
@@ -180,8 +181,9 @@ class _PurchasesScreenState extends State<PurchasesScreen> {
           to: _to,
         ),
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting)
+          if (snapshot.connectionState == ConnectionState.waiting) {
             return const Loading();
+          }
           if (snapshot.hasError) {
             return EmptyState(
               icon: Icons.error_outline,

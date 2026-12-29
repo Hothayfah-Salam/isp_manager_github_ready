@@ -176,10 +176,12 @@ class InventoryService {
   }
 
   Future<int> createPurchase(Purchase purchase, {bool opening = false}) async {
-    if (purchase.quantity <= 0)
+    if (purchase.quantity <= 0) {
       throw ArgumentError('كمية الشراء يجب أن تكون أكبر من صفر.');
-    if (purchase.unitPrice < 0)
+    }
+    if (purchase.unitPrice < 0) {
       throw ArgumentError('سعر الوحدة لا يمكن أن يكون سالبًا.');
+    }
     final db = await _db;
     final id = await db.transaction((txn) async {
       final id = await txn.insert('purchases', purchase.toMap());
@@ -490,8 +492,9 @@ class InventoryService {
     String note = '',
   }) async {
     if (quantity <= 0) throw ArgumentError('الكمية يجب أن تكون أكبر من صفر.');
-    if (fromPointId == toPointId)
+    if (fromPointId == toPointId) {
       throw ArgumentError('اختر نقطتين مختلفتين للتحويل.');
+    }
     final purchase = await getPurchase(purchaseId);
     if (purchase == null) throw StateError('الصنف غير موجود.');
     final db = await _db;
@@ -535,8 +538,9 @@ class InventoryService {
     String reason = '',
   }) async {
     if (newBalance < 0) throw ArgumentError('الرصيد لا يمكن أن يكون سالبًا.');
-    if (reason.trim().isEmpty)
+    if (reason.trim().isEmpty) {
       throw ArgumentError('اذكر سبب التسوية (مثل جرد أو تلف).');
+    }
     final purchase = await getPurchase(purchaseId);
     if (purchase == null) throw StateError('الصنف غير موجود.');
     final db = await _db;

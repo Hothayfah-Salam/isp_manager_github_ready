@@ -35,8 +35,9 @@ class AuditScreen extends StatelessWidget {
         builder: (context, _, _) => FutureBuilder<List<AuditEntry>>(
           future: Audit.recent(null),
           builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting)
+            if (snapshot.connectionState == ConnectionState.waiting) {
               return const Loading();
+            }
             final entries = snapshot.data ?? const <AuditEntry>[];
             if (entries.isEmpty) {
               return const EmptyState(

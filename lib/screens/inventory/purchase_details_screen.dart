@@ -237,8 +237,9 @@ class _PurchaseDetailsScreenState extends State<PurchaseDetailsScreen> {
                     ),
                     builder: (context, snapshot) {
                       final rows = snapshot.data ?? const <MovementRow>[];
-                      if (snapshot.connectionState == ConnectionState.waiting)
+                      if (snapshot.connectionState == ConnectionState.waiting) {
                         return const Loading();
+                      }
                       if (rows.isEmpty) {
                         return const AppCard(
                           child: Text(

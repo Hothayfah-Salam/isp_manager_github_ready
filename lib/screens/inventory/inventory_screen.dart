@@ -214,8 +214,9 @@ class _InventoryScreenState extends State<InventoryScreen>
               lowOnly: _lowOnly,
             ),
             builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting)
+              if (snapshot.connectionState == ConnectionState.waiting) {
                 return const Loading();
+              }
               final items = snapshot.data ?? const <StockItem>[];
               if (items.isEmpty) {
                 return const EmptyState(
@@ -295,8 +296,9 @@ class _InventoryScreenState extends State<InventoryScreen>
               to: _to,
             ),
             builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting)
+              if (snapshot.connectionState == ConnectionState.waiting) {
                 return const Loading();
+              }
               final rows = snapshot.data ?? const <MovementRow>[];
               if (rows.isEmpty) {
                 return const EmptyState(

@@ -461,7 +461,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                   title: table.title,
                   subtitle:
                       '${table.subtitle} — بحث: «${_search.text.trim()}»'
-                      '${_manufacturer.isEmpty ? '' : ' — ${_manufacturer}'}'
+                      '${_manufacturer.isEmpty ? '' : ' — $_manufacturer'}'
                       ' (${rows.length} نتيجة)',
                   columns: table.columns,
                   rows: rows

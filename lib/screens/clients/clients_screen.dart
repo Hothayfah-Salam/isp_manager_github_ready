@@ -115,8 +115,9 @@ class _ClientsScreenState extends State<ClientsScreen> {
           search: _search.text,
         ),
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting)
+          if (snapshot.connectionState == ConnectionState.waiting) {
             return const Loading();
+          }
           if (snapshot.hasError) {
             return EmptyState(
               icon: Icons.error_outline,
