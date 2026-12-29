@@ -91,6 +91,22 @@ class _DeviceDetailsScreenState extends State<DeviceDetailsScreen> {
           limit: 1,
         );
         if (ports.isNotEmpty) port = SwitchPort.fromMap(ports.first);
+        if (port == null && device.clientId != null) {
+          // A home device whose client is linked to a switch port shows
+          // that port's point even before the device row is synced.
+          final clientPorts = await db.query(
+            'switch_ports',
+            where: 'clientId = ?',
+            whereArgs: [device.clientId],
+            limit: 1,
+          );
+          if (clientPorts.isNotEmpty) {
+            port = SwitchPort.fromMap(clientPorts.first);
+          }
+        }
+        point ??= port == null
+            ? null
+            : await DistributionService.instance.getPoint(port.pointId);
         readySource = await ReadyDeviceService.instance.forDevice(device.id!);
         movements = await InventoryService.instance.history(
           device.networkId,

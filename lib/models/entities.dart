@@ -579,6 +579,22 @@ enum ReadyStatus {
       values.firstWhere((e) => e.db == value, orElse: () => ReadyStatus.ready);
 }
 
+/// What a ready unit is: a broadcast device (installed as a device record)
+/// or a switch (installed as a point asset carrying its ports).
+enum ReadyUnitKind {
+  broadcast('broadcast', 'جهاز بث'),
+  switch_('switch', 'سويتش');
+
+  final String db;
+  final String label;
+  const ReadyUnitKind(this.db, this.label);
+
+  static ReadyUnitKind parse(String? value) => values.firstWhere(
+    (e) => e.db == value,
+    orElse: () => ReadyUnitKind.broadcast,
+  );
+}
+
 /// One configured unit kept in stock until it is installed. When linked to
 /// a purchase ([purchaseId] != null), preparing it deducts one unit from
 /// the purchase ledger immediately (see ReadyDeviceService.create), so the
@@ -622,6 +638,9 @@ class ReadyDevice {
   /// unit (and deleting them does not refund anything).
   final bool stockDeducted;
 
+  /// Kind of unit: broadcast device or switch (see [ReadyUnitKind]).
+  final ReadyUnitKind unitKind;
+
   const ReadyDevice({
     this.id,
     required this.uuid,
@@ -631,6 +650,7 @@ class ReadyDevice {
     this.manufacturer = '',
     this.model = '',
     this.stockDeducted = false,
+    this.unitKind = ReadyUnitKind.broadcast,
     this.ipAddress = '',
     this.macAddress = '',
     this.vlanId = '',
@@ -647,6 +667,8 @@ class ReadyDevice {
 
   bool get isReady => status == ReadyStatus.ready;
 
+  bool get isSwitch => unitKind == ReadyUnitKind.switch_;
+
   /// Display text for the broadcast type (free text wins over the enum).
   String get broadcastTypeText => broadcastTypeLabel.trim().isNotEmpty
       ? broadcastTypeLabel.trim()
@@ -661,6 +683,7 @@ class ReadyDevice {
     manufacturer: (m['manufacturer'] ?? '').toString(),
     model: (m['model'] ?? '').toString(),
     stockDeducted: asBool(m['stockDeducted']),
+    unitKind: ReadyUnitKind.parse(m['unitKind']?.toString()),
     ipAddress: (m['ipAddress'] ?? '').toString(),
     macAddress: (m['macAddress'] ?? '').toString(),
     vlanId: (m['vlanId'] ?? '').toString(),
@@ -695,6 +718,7 @@ class ReadyDevice {
     'manufacturer': manufacturer.trim(),
     'model': model.trim(),
     'stockDeducted': stockDeducted ? 1 : 0,
+    'unitKind': unitKind.db,
     'updatedAt': nowIso(),
   };
 }

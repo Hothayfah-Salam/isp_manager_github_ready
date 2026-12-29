@@ -149,7 +149,12 @@ class MakariDb {
   /// indexes and sync triggers), so
   /// existing rows, the stock ledger and encrypted columns stay untouched.
   static Future<void> _upgrade(Database db, int from, int to) async {
-    if ((from != 1 && from != 2 && from != 3 && from != 4 && from != 5) ||
+    if ((from != 1 &&
+            from != 2 &&
+            from != 3 &&
+            from != 4 &&
+            from != 5 &&
+            from != 6) ||
         to != schemaVersion) {
       throw StateError(
         'إصدار قاعدة البيانات $from غير معروف لهذا الإصدار من التطبيق.',
@@ -183,6 +188,7 @@ class MakariDb {
       await addColumns(schemaV6AddedColumns);
       await _rebuildReadyDevicesTable(db);
     }
+    if (from <= 6) await addColumns(schemaV7AddedColumns);
     await db.execute(
       "CREATE UNIQUE INDEX IF NOT EXISTS idx_areas_code "
       "ON areas(networkId, code) WHERE code <> '' AND deletedAt IS NULL",
@@ -282,6 +288,7 @@ class MakariDb {
         manufacturer TEXT NOT NULL DEFAULT '',
         model TEXT NOT NULL DEFAULT '',
         stockDeducted INTEGER NOT NULL DEFAULT 0,
+        unitKind TEXT NOT NULL DEFAULT 'broadcast',
         ipAddress TEXT NOT NULL DEFAULT '',
         macAddress TEXT NOT NULL DEFAULT '',
         vlanId TEXT NOT NULL DEFAULT '',
@@ -308,6 +315,7 @@ class MakariDb {
       'manufacturer',
       'model',
       'stockDeducted',
+      'unitKind',
       'ipAddress',
       'macAddress',
       'vlanId',
@@ -404,7 +412,8 @@ class MakariDb {
         (version == 2 && isApplicationSchema(tables)) ||
         (version == 3 && isApplicationSchema(tables)) ||
         (version == 4 && isApplicationSchema(tables)) ||
-        (version == 5 && isApplicationSchema(tables))) {
+        (version == 5 && isApplicationSchema(tables)) ||
+        (version == 6 && isApplicationSchema(tables))) {
       await _upgrade(db, version, schemaVersion);
       await db.execute('PRAGMA user_version = $schemaVersion');
       await verifyCurrentSchema(db);

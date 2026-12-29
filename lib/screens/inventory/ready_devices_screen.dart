@@ -203,6 +203,7 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
   Widget _tile(ReadyDeviceRow row) {
     final ready = row.ready;
     final isReady = ready.status == ReadyStatus.ready;
+    final isSwitch = ready.isSwitch;
     return AppCard(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       child: Row(
@@ -217,7 +218,9 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
               borderRadius: BorderRadius.circular(12),
             ),
             child: Icon(
-              isReady ? Icons.tune : Icons.check_circle_outline,
+              isSwitch
+                  ? Icons.device_hub
+                  : (isReady ? Icons.tune : Icons.check_circle_outline),
               color: isReady ? AppColors.green : AppColors.blue,
             ),
           ),
@@ -237,6 +240,7 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
                 ),
                 Text(
                   [
+                    ready.unitKind.label,
                     row.category,
                     if (ready.ipAddress.isNotEmpty) ready.ipAddress,
                     if (ready.macAddress.isNotEmpty) ready.macAddress,
@@ -294,9 +298,9 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
             )
           else
             IconButton(
-              tooltip: 'فتح الجهاز المركّب',
+              tooltip: isSwitch ? 'سويتش مركّب في نقطة' : 'فتح الجهاز المركّب',
               icon: const Icon(Icons.arrow_back_ios_new, size: 18),
-              onPressed: ready.deviceId == null
+              onPressed: (ready.deviceId == null || isSwitch)
                   ? null
                   : () => Navigator.of(context).push(
                       MaterialPageRoute(
@@ -344,6 +348,7 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
       text: ready?.broadcastTypeText ?? '',
     );
     int? purchaseId = ready?.purchaseId;
+    var unitKind = ready?.unitKind ?? ReadyUnitKind.broadcast;
 
     await showFormSheet<void>(
       context,
@@ -362,6 +367,7 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
                     deviceLabel: deviceLabel.text,
                     manufacturer: manufacturer.text,
                     model: model.text,
+                    unitKind: unitKind,
                     ipAddress: ip.text,
                     macAddress: mac.text,
                     vlanId: vlan.text,
@@ -381,6 +387,7 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
                     deviceLabel: deviceLabel.text,
                     manufacturer: manufacturer.text,
                     model: model.text,
+                    unitKind: ready.unitKind,
                     ipAddress: ip.text,
                     macAddress: mac.text,
                     vlanId: vlan.text,
@@ -401,6 +408,24 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (ready == null)
+                  DropdownButtonFormField<ReadyUnitKind>(
+                    initialValue: unitKind,
+                    isExpanded: true,
+                    decoration: fieldDecoration(
+                      'نوع الجهاز الجاهز',
+                      icon: Icons.devices_other_outlined,
+                    ),
+                    items: [
+                      for (final k in ReadyUnitKind.values)
+                        DropdownMenuItem(value: k, child: Text(k.label)),
+                    ],
+                    onChanged: (val) => setState(() {
+                      unitKind = val ?? ReadyUnitKind.broadcast;
+                      purchaseId = null;
+                    }),
+                  ),
+                if (ready == null) const SizedBox(height: 12),
                 FutureBuilder<List<StockItem>>(
                   future: InventoryService.instance.stock(widget.networkId),
                   builder: (context, snapshot) {
@@ -408,8 +433,9 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
                         .where(
                           (i) =>
                               i.balance > 0 &&
-                              ReadyDeviceService.isBroadcastCategory(
-                                i.purchase.category,
+                              ReadyDeviceService.categoryMatchesKind(
+                                i.purchase,
+                                unitKind,
                               ),
                         )
                         .toList();
@@ -539,7 +565,9 @@ class _ReadyDevicesScreenState extends State<ReadyDevicesScreen> {
                 const SizedBox(height: 8),
                 Text(
                   purchaseId == null
-                      ? 'جهاز مستقل بلا بند شراء: لن يتغير أي رصيد مخزون، وعند التركيب سيُسجَّل جهازًا عاديًا في النقطة.'
+                      ? (unitKind == ReadyUnitKind.switch_
+                            ? 'سويتش مستقل بلا بند شراء: لن يتغير أي رصيد مخزون، وعند التركيب سيُسجَّل أصل سويتش في النقطة لتسجيل منافذه.'
+                            : 'جهاز مستقل بلا بند شراء: لن يتغير أي رصيد مخزون، وعند التركيب سيُسجَّل جهازًا عاديًا في النقطة.')
                       : 'عند الربط ببند شراء يُخصم جهاز واحد من رصيد المشتريات فور التجهيز، ويُعاد تلقائيًا إذا حُذف الجهاز الجاهز قبل تركيبه.',
                   style: const TextStyle(color: AppColors.muted, fontSize: 11),
                 ),
@@ -566,6 +594,7 @@ Future<void> showReadyDeploySheet(
   final name = TextEditingController(text: ready.deviceLabel);
   final formKey = GlobalKey<FormState>();
   var kind = DeviceKind.broadcast;
+  final isSwitch = ready.isSwitch;
   int? pointId;
   int? clientId;
   String clientName = '';
@@ -575,7 +604,7 @@ Future<void> showReadyDeploySheet(
     context,
     (context) => StatefulBuilder(
       builder: (context, setState) => FormSheet(
-        title: 'تركيب الجهاز الجاهز',
+        title: isSwitch ? 'تركيب السويتش الجاهز' : 'تركيب الجهاز الجاهز',
         saveLabel: saving ? 'جارٍ التركيب…' : 'تركيب',
         onSave: () async {
           if (saving) return;
@@ -584,26 +613,33 @@ Future<void> showReadyDeploySheet(
             showSnack(context, 'اختر النقطة أولًا.', error: true);
             return;
           }
-          if (kind == DeviceKind.home && clientId == null) {
+          if (!isSwitch && kind == DeviceKind.home && clientId == null) {
             showSnack(context, 'اختر العميل للجهاز المنزلي.', error: true);
             return;
           }
           setState(() => saving = true);
           try {
-            final deviceId = await ReadyDeviceService.instance.deploy(
+            final resultId = await ReadyDeviceService.instance.deploy(
               readyId: ready.id!,
               pointId: pointId!,
-              clientId: clientId,
+              clientId: isSwitch ? null : clientId,
               kind: kind,
               deviceName: name.text,
             );
             if (context.mounted) {
               Navigator.pop(context);
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => DeviceDetailsScreen(deviceId: deviceId),
-                ),
-              );
+              if (!isSwitch) {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => DeviceDetailsScreen(deviceId: resultId),
+                  ),
+                );
+              } else {
+                showSnack(
+                  context,
+                  'رُكّب السويتش في النقطة كأصل — سجّل منافذه من ملف النقطة.',
+                );
+              }
             }
           } catch (error) {
             if (context.mounted) showError(context, error);
@@ -616,7 +652,11 @@ Future<void> showReadyDeploySheet(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                ready.purchaseId == null
+                isSwitch
+                    ? (ready.purchaseId == null
+                          ? 'سويتش مستقل بلا بند شراء: سيُسجَّل أصل سويتش في النقطة دون أي حركة مخزون.'
+                          : 'سيُنشأ أصل سويتش في النقطة (الوحدة خُصمت من المشتريات عند التجهيز) لتسجيل منافذه منه.')
+                    : ready.purchaseId == null
                     ? 'جهاز مستقل بلا بند شراء: سيُسجَّل جهازًا في النقطة دون أي حركة مخزون.'
                     : 'سيُنشأ أصل في النقطة ويُسجَّل جهاز جديد بإعدادات هذا الجهاز الجاهز (الوحدة خُصمت من المشتريات عند التجهيز).',
                 style: const TextStyle(color: AppColors.muted, fontSize: 12),
@@ -630,22 +670,24 @@ Future<void> showReadyDeploySheet(
                 onChanged: (val) => setState(() => pointId = val),
               ),
               const SizedBox(height: 12),
-              DropdownButtonFormField<DeviceKind>(
-                initialValue: kind,
-                decoration: fieldDecoration('نوع الجهاز المركّب'),
-                items: [
-                  for (final k in DeviceKind.values)
-                    DropdownMenuItem(value: k, child: Text(k.label)),
-                ],
-                onChanged: (val) => setState(() {
-                  kind = val ?? DeviceKind.broadcast;
-                  if (kind != DeviceKind.home) {
-                    clientId = null;
-                    clientName = '';
-                  }
-                }),
-              ),
-              if (kind == DeviceKind.home) ...[
+              if (!isSwitch) ...[
+                DropdownButtonFormField<DeviceKind>(
+                  initialValue: kind,
+                  decoration: fieldDecoration('نوع الجهاز المركّب'),
+                  items: [
+                    for (final k in DeviceKind.values)
+                      DropdownMenuItem(value: k, child: Text(k.label)),
+                  ],
+                  onChanged: (val) => setState(() {
+                    kind = val ?? DeviceKind.broadcast;
+                    if (kind != DeviceKind.home) {
+                      clientId = null;
+                      clientName = '';
+                    }
+                  }),
+                ),
+              ],
+              if (!isSwitch && kind == DeviceKind.home) ...[
                 const SizedBox(height: 12),
                 AppCard(
                   onTap: () async {
@@ -682,7 +724,7 @@ Future<void> showReadyDeploySheet(
               TextFormField(
                 controller: name,
                 decoration: fieldDecoration(
-                  'اسم الجهاز (اختياري)',
+                  isSwitch ? 'اسم السويتش (اختياري)' : 'اسم الجهاز (اختياري)',
                   icon: Icons.badge_outlined,
                 ),
               ),

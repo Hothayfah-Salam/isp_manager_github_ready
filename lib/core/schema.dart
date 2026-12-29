@@ -1,3 +1,8 @@
+/// Schema v7: ready devices gain a `unitKind` ('broadcast' or 'switch') so a
+/// ready switch can be prepared from «سويتشات» purchases and installed as a
+/// point asset instead of a device record. Existing rows default to
+/// 'broadcast'.
+///
 /// Schema v6: ready devices may stand alone without a purchase — the
 /// `purchaseId` column becomes nullable (table rebuilt during the v5 -> v6
 /// upgrade) and standalone label/manufacturer/model columns plus the
@@ -19,7 +24,7 @@
 /// switch/broadcast links) plus the free-text area code.
 /// Databases from the 1.x line are intentionally not reused: the owner asked
 /// to start with a clean database.
-const int schemaVersion = 6;
+const int schemaVersion = 7;
 // The file name deliberately stays on the v3 name: an existing v3 database is
 // upgraded in place (columns only) instead of the app starting over empty.
 const String databaseFileName = 'makari_networks_v3.db';
@@ -216,6 +221,7 @@ const Map<String, List<String>> syncedTables = {
     'manufacturer',
     'model',
     'stockDeducted',
+    'unitKind',
     'ipAddress',
     'macAddress',
     'vlanId',
@@ -357,6 +363,11 @@ const Map<String, List<(String, String)>> schemaV6AddedColumns = {
     ('model', "TEXT NOT NULL DEFAULT ''"),
     ('stockDeducted', 'INTEGER NOT NULL DEFAULT 0'),
   ],
+};
+
+/// Columns added by the v6 -> v7 upgrade.
+const Map<String, List<(String, String)>> schemaV7AddedColumns = {
+  'ready_devices': [('unitKind', "TEXT NOT NULL DEFAULT 'broadcast'")],
 };
 
 /// Tables created by the v1 -> v2 upgrade (also part of [createSchemaSql]).
@@ -621,6 +632,7 @@ CREATE TABLE IF NOT EXISTS ready_devices (
   manufacturer TEXT NOT NULL DEFAULT '',
   model TEXT NOT NULL DEFAULT '',
   stockDeducted INTEGER NOT NULL DEFAULT 0,
+  unitKind TEXT NOT NULL DEFAULT 'broadcast',
   ipAddress TEXT NOT NULL DEFAULT '',
   macAddress TEXT NOT NULL DEFAULT '',
   vlanId TEXT NOT NULL DEFAULT '',

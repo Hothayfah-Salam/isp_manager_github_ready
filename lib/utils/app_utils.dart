@@ -290,11 +290,18 @@ IconData categoryIcon(String category) {
 }
 
 /// Purchase categories offered in the purchase form (fixed list, per owner).
+/// The equipment categories mirror the point-box asset kinds
+/// (سويتش/راوتر/نقطة وصول/مودم-ONU/كاميرا) so anything installed in a point
+/// can also be bought into stock and linked.
 const List<String> purchaseCategories = [
   'أجهزة البث',
   'أسلاك',
   'سويتشات',
   'الصناديق',
+  'راوترات',
+  'نقاط وصول',
+  'مودمات / ONU',
+  'كاميرات',
   'أخرى',
 ];
 

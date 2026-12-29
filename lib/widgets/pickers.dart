@@ -151,8 +151,11 @@ class _ClientPickerDialogState extends State<_ClientPickerDialog> {
   }
 }
 
-/// Dropdown of points of the network, with an optional "no point" entry.
-class PointPicker extends StatelessWidget {
+/// Searchable point selection: tapping the field opens a sheet where the
+/// point can be found by name, point number/code, area, owner or location.
+/// The public API (networkId/value/onChanged/allowNone/label) is unchanged
+/// so existing forms keep working.
+class PointPicker extends StatefulWidget {
   final int networkId;
   final int? value;
   final ValueChanged<int?> onChanged;
@@ -168,36 +171,286 @@ class PointPicker extends StatelessWidget {
   });
 
   @override
+  State<PointPicker> createState() => _PointPickerState();
+}
+
+class _PointPickerState extends State<PointPicker> {
+  List<PointRow>? _points;
+  String _error = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(PointPicker oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.networkId != widget.networkId) _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final points = await DistributionService.instance.points(
+        widget.networkId,
+      );
+      if (mounted) {
+        setState(() {
+          _points = points;
+          _error = '';
+        });
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = friendlyError(error));
+    }
+  }
+
+  PointRow? get _selected {
+    final points = _points;
+    if (points == null || widget.value == null) return null;
+    for (final p in points) {
+      if (p.point.id == widget.value) return p;
+    }
+    return null;
+  }
+
+  String _pointTitle(PointRow row) {
+    final code = row.point.pointNumber.trim();
+    return code.isEmpty ? row.point.name : '${row.point.name} ($code)';
+  }
+
+  Future<void> _open() async {
+    final points = _points;
+    if (points == null) return;
+    final picked = await showModalBottomSheet<int?>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (context) => _PointPickerSheet(
+        points: points,
+        selectedId: widget.value,
+        allowNone: widget.allowNone,
+        titleFor: _pointTitle,
+      ),
+    );
+    // A null result means the sheet was dismissed; the "no point" choice is
+    // reported through the sheet's sentinel below.
+    if (picked == _noPointSentinel) {
+      widget.onChanged(null);
+    } else if (picked != null) {
+      widget.onChanged(picked);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return FutureBuilder<List<PointRow>>(
-      future: DistributionService.instance.points(networkId),
-      builder: (context, snapshot) {
-        final points = snapshot.data ?? const <PointRow>[];
-        final ids = points.map((p) => p.point.id).toSet();
-        final current = ids.contains(value) ? value : null;
-        return DropdownButtonFormField<int?>(
-          initialValue: current,
-          isExpanded: true,
-          decoration: fieldDecoration(label, icon: Icons.location_on_outlined),
-          items: [
-            if (allowNone)
-              const DropdownMenuItem<int?>(
-                value: null,
-                child: Text('بدون نقطة'),
-              ),
-            for (final p in points)
-              DropdownMenuItem<int?>(
-                value: p.point.id,
-                child: Text(
-                  '${p.point.name}${p.areaName.isEmpty ? '' : ' — ${p.areaPath}'}',
-                  overflow: TextOverflow.ellipsis,
+    final selected = _selected;
+    final valueText = _error.isNotEmpty
+        ? _error
+        : _points == null
+        ? 'جارٍ تحميل النقاط…'
+        : selected != null
+        ? _pointTitle(selected)
+        : widget.allowNone
+        ? 'بدون نقطة'
+        : 'اختر النقطة';
+    final subtitle = selected == null
+        ? null
+        : [
+            if (selected.areaName.isNotEmpty) selected.areaPath,
+            if (selected.point.location.isNotEmpty) selected.point.location,
+            '${selected.deviceCount} جهاز • ${selected.assetCount} أصل',
+          ].join(' • ');
+    return FormField<int?>(
+      initialValue: widget.value,
+      validator: (v) => !widget.allowNone && (v == null || _selected == null)
+          ? 'اختر النقطة.'
+          : null,
+      builder: (state) => InkWell(
+        onTap: _points == null || _error.isNotEmpty ? null : _open,
+        borderRadius: BorderRadius.circular(12),
+        child: InputDecorator(
+          decoration: fieldDecoration(
+            widget.label,
+            icon: Icons.location_on_outlined,
+            suffix: const Icon(Icons.search, size: 20),
+          ).copyWith(errorText: state.errorText, filled: true),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                valueText,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: selected == null ? AppColors.muted : null,
                 ),
               ),
+              if (subtitle != null && subtitle.isNotEmpty)
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: AppColors.muted, fontSize: 12),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Returned by the point sheet when the user explicitly picks «بدون نقطة»
+/// (distinct from dismissing the sheet, which returns null).
+const int _noPointSentinel = -1;
+
+class _PointPickerSheet extends StatefulWidget {
+  final List<PointRow> points;
+  final int? selectedId;
+  final bool allowNone;
+  final String Function(PointRow) titleFor;
+  const _PointPickerSheet({
+    required this.points,
+    required this.selectedId,
+    required this.allowNone,
+    required this.titleFor,
+  });
+
+  @override
+  State<_PointPickerSheet> createState() => _PointPickerSheetState();
+}
+
+class _PointPickerSheetState extends State<_PointPickerSheet> {
+  String _query = '';
+
+  List<PointRow> get _filtered {
+    final q = _query.trim().toLowerCase();
+    if (q.isEmpty) return widget.points;
+    return widget.points.where((row) {
+      final p = row.point;
+      final haystack =
+          '${p.name} ${p.pointNumber} ${row.areaPath} ${p.location} '
+                  '${p.ownerName} ${p.ownerPhone} ${p.placeTypeText}'
+              .toLowerCase();
+      return haystack.contains(q);
+    }).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final rows = _filtered;
+    return Padding(
+      padding: EdgeInsets.only(bottom: keyboard),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'اختيار النقطة',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'إغلاق',
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+              child: TextField(
+                autofocus: true,
+                decoration: fieldDecoration(
+                  'ابحث باسم النقطة أو رمزها',
+                  icon: Icons.search,
+                ),
+                onChanged: (v) => setState(() => _query = v),
+              ),
+            ),
+            if (widget.allowNone)
+              ListTile(
+                leading: const Icon(Icons.location_off_outlined),
+                title: const Text('بدون نقطة'),
+                selected: widget.selectedId == null,
+                onTap: () => Navigator.pop(context, _noPointSentinel),
+              ),
+            Flexible(
+              child: rows.isEmpty
+                  ? const Padding(
+                      padding: EdgeInsets.all(20),
+                      child: EmptyState(
+                        icon: Icons.location_on_outlined,
+                        title: 'لا توجد نقاط مطابقة',
+                        subtitle: 'جرّب اسم نقطة آخر أو رمزها.',
+                      ),
+                    )
+                  : ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: rows.length,
+                      itemBuilder: (context, index) {
+                        final row = rows[index];
+                        final p = row.point;
+                        return ListTile(
+                          selected: p.id == widget.selectedId,
+                          leading: const CircleAvatar(
+                            child: Icon(Icons.location_on_outlined),
+                          ),
+                          title: Text(
+                            widget.titleFor(row),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            [
+                              if (row.areaName.isNotEmpty) row.areaPath,
+                              if (p.location.isNotEmpty) p.location,
+                              '${row.deviceCount} جهاز • ${row.assetCount} أصل',
+                            ].join(' • '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          onTap: () => Navigator.pop(context, p.id),
+                        );
+                      },
+                    ),
+            ),
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+              child: OutlinedButton(
+                onPressed: () => Navigator.pop(context),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 50),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                child: const Text('إلغاء'),
+              ),
+            ),
           ],
-          onChanged: onChanged,
-          validator: (v) => !allowNone && v == null ? 'اختر النقطة.' : null,
-        );
-      },
+        ),
+      ),
     );
   }
 }

@@ -300,17 +300,20 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
         // the home form itself only carries the four requested fields.
         final old = widget.device;
         final clientId = await _resolveClientId();
+        // The home device is named after its customer (owner request);
+        // DeviceService also rewrites it from the live client record.
+        final customerName = _clientNameField.text.trim();
         final device = Device(
           id: old?.id,
           uuid: old?.uuid ?? newUuid(),
           networkId: widget.networkId,
           kind: DeviceKind.home,
           clientId: clientId,
-          pointId: old?.pointId,
+          pointId: _pointId,
           broadcastDeviceId: _broadcastDeviceId,
-          clientName: _clientNameField.text,
+          clientName: customerName,
           clientPhone: _clientPhoneField.text,
-          name: old?.name ?? '',
+          name: customerName.isNotEmpty ? customerName : (old?.name ?? ''),
           manufacturer: old?.manufacturer ?? '',
           deviceType: old?.deviceType ?? '',
           model: old?.model ?? '',
@@ -436,6 +439,13 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
       networkId: widget.networkId,
       value: _areaId,
       onChanged: (v) => setState(() => _areaId = v),
+    ),
+    const SizedBox(height: 20),
+    PointPicker(
+      networkId: widget.networkId,
+      value: _pointId,
+      onChanged: (v) => setState(() => _pointId = v),
+      label: 'نقطة التوزيع المرتبطة (اختياري)',
     ),
     const SizedBox(height: 20),
     _broadcastLinkSection(),

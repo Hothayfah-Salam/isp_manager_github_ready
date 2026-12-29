@@ -81,8 +81,15 @@ class DeviceService {
       args.add(filter.status!.name);
     }
     if (filter.pointId != null) {
-      where.add('d.pointId = ?');
-      args.add(filter.pointId);
+      // A device also belongs to the point whose switch port carries it
+      // (linked by device, or by its client) even when its own pointId is
+      // still empty.
+      where.add(
+        '(d.pointId = ? OR EXISTS (SELECT 1 FROM switch_ports sp '
+        'WHERE sp.pointId = ? AND sp.deletedAt IS NULL '
+        'AND (sp.deviceId = d.id OR (d.clientId IS NOT NULL AND sp.clientId = d.clientId))))',
+      );
+      args.addAll([filter.pointId, filter.pointId]);
     }
     if (filter.clientId != null) {
       where.add('d.clientId = ?');
@@ -112,16 +119,17 @@ class DeviceService {
         'OR d.clientName LIKE ? OR d.clientPhone LIKE ? '
         'OR b.name LIKE ? OR b.model LIKE ? OR b.ipAddress LIKE ? '
         'OR b.macAddress LIKE ? OR b.manufacturer LIKE ? OR b.deviceType LIKE ? '
-        'OR ca.name LIKE ? OR pa.name LIKE ?)',
+        'OR ca.name LIKE ? OR pa.name LIKE ? OR pp.name LIKE ? '
+        'OR pp.pointNumber LIKE ?)',
       );
       // 13 device/client/point fields + 6 broadcast-device fields + 2 area
-      // fields above: one placeholder each.
-      args.addAll(List.filled(21, '%$q%'));
+      // fields + 2 effective-port-point fields: one placeholder each.
+      args.addAll(List.filled(23, '%$q%'));
     }
     final rows = await db.rawQuery('''
       SELECT d.*, COALESCE(c.fullName, d.clientName, '') AS clientName,
              COALESCE(c.phone, d.clientPhone, '') AS clientPhone,
-             p.name AS pointName,
+             COALESCE(p.name, pp.name, '') AS pointName,
              COALESCE(b.name, b.model, b.ipAddress, '') AS broadcastDeviceName,
              COALESCE(b.ipAddress, '') AS broadcastDeviceIp,
              CASE
@@ -132,10 +140,14 @@ class DeviceService {
       FROM devices d
       LEFT JOIN clients c ON c.id = d.clientId
       LEFT JOIN points p ON p.id = d.pointId
+      LEFT JOIN switch_ports sp ON sp.deletedAt IS NULL
+        AND (sp.deviceId = d.id OR (d.clientId IS NOT NULL AND sp.clientId = d.clientId))
+      LEFT JOIN points pp ON pp.id = sp.pointId AND pp.deletedAt IS NULL
       LEFT JOIN devices b ON b.id = d.broadcastDeviceId AND b.deletedAt IS NULL
       LEFT JOIN areas ca ON ca.id = c.areaId AND ca.deletedAt IS NULL
       LEFT JOIN areas pa ON pa.id = ca.parentId AND pa.deletedAt IS NULL
       WHERE ${where.join(' AND ')}
+      GROUP BY d.id
       ORDER BY d.kind DESC, d.name COLLATE NOCASE, d.ipAddress
     ''', args);
     return rows
@@ -214,6 +226,29 @@ class DeviceService {
       }
     }
     final db = await _db;
+    // The customer's live name is the home device's name: always rewrite it
+    // from the linked client record (falling back to the copied snapshot),
+    // so a renamed customer renames the device everywhere and a freshly
+    // created home device is never saved nameless.
+    var effectiveName = device.name.trim();
+    var effectiveClientName = device.clientName.trim();
+    if (device.kind == DeviceKind.home && device.clientId != null) {
+      final owner = await db.query(
+        'clients',
+        columns: ['fullName'],
+        where: 'id = ? AND networkId = ? AND deletedAt IS NULL',
+        whereArgs: [device.clientId, device.networkId],
+        limit: 1,
+      );
+      if (owner.isNotEmpty) {
+        effectiveClientName = (owner.first['fullName'] ?? '').toString().trim();
+      }
+    }
+    if (device.kind == DeviceKind.home) {
+      effectiveName = effectiveClientName.isNotEmpty
+          ? effectiveClientName
+          : effectiveName;
+    }
     if (device.clientId != null) {
       final owner = await db.query(
         'clients',
@@ -248,6 +283,8 @@ class DeviceService {
       ...device.toMap(),
       'id': device.id,
       'uuid': device.uuid,
+      'name': effectiveName,
+      'clientName': effectiveClientName,
       'manufacturer': device.manufacturer == 'VBNT'
           ? 'UBNT'
           : device.manufacturer,
@@ -292,6 +329,12 @@ class DeviceService {
   static String displayName(Device device) {
     final name = device.name.trim();
     if (name.isNotEmpty) return name;
+    // A home device with a linked/copied customer is shown under the
+    // customer's name (legacy rows saved before the name was enforced).
+    if (device.kind == DeviceKind.home) {
+      final customer = device.clientName.trim();
+      if (customer.isNotEmpty) return customer;
+    }
     if (device.model.trim().isNotEmpty) return device.model.trim();
     if (device.ipAddress.isNotEmpty) return device.ipAddress;
     return 'بدون اسم';

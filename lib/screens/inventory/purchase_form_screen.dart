@@ -140,6 +140,24 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
       case 'الصناديق':
         final size = _size.text.trim();
         return size.isEmpty ? 'صندوق' : 'صندوق $size';
+      case 'راوترات':
+      case 'نقاط وصول':
+      case 'مودمات / ONU':
+      case 'كاميرات':
+        // Prefix with the point-box asset kind so the stored item name also
+        // reads correctly in stock, search and ready-device deployment.
+        final kindLabel = switch (_category) {
+          'راوترات' => 'راوتر',
+          'نقاط وصول' => 'نقطة وصول',
+          'مودمات / ONU' => 'مودم ONU',
+          _ => 'كاميرا',
+        };
+        final parts = <String>[
+          kindLabel,
+          if (_type.text.trim().isNotEmpty) _type.text.trim(),
+          if (_model.text.trim().isNotEmpty) _model.text.trim(),
+        ];
+        return parts.join(' ');
       default:
         final t = _type.text.trim();
         return t.isEmpty ? 'أخرى' : t;
@@ -441,6 +459,15 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
       case 'الصناديق':
         return [
           _textField(_size, 'المقاس', icon: Icons.straighten, required: true),
+        ];
+      case 'راوترات':
+      case 'نقاط وصول':
+      case 'مودمات / ONU':
+      case 'كاميرات':
+        return [
+          _textField(_type, 'النوع', icon: Icons.label_outline),
+          const SizedBox(height: 12),
+          _textField(_model, 'الموديل', icon: Icons.memory_outlined),
         ];
       default:
         return [_textField(_type, 'النوع', icon: Icons.label_outline)];

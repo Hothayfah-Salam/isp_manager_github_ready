@@ -179,6 +179,19 @@ class ReadyDeviceService {
   static bool isBroadcastCategory(String category) =>
       broadcastCategories.contains(category.trim());
 
+  /// Purchase categories a ready switch is prepared from.
+  static const String switchCategory = 'سويتشات';
+  static const Set<String> switchCategories = {switchCategory, 'سويتش'};
+
+  static bool isSwitchCategory(String category) =>
+      switchCategories.contains(category.trim());
+
+  /// Whether [purchase] may back a ready unit of [kind].
+  static bool categoryMatchesKind(Purchase purchase, ReadyUnitKind kind) =>
+      kind == ReadyUnitKind.switch_
+      ? isSwitchCategory(purchase.category)
+      : isBroadcastCategory(purchase.category);
+
   /// Validates the optional technical fields of a ready device: IP/MAC must
   /// be well-formed when given, VLAN is free text on this screen.
   static (String, String) _normalizeTechnical(ReadyDevice ready) {
@@ -189,11 +202,12 @@ class ReadyDeviceService {
     return (ip, mac);
   }
 
-  /// Prepares one ready unit. With a purchase link it must be a broadcast
-  /// purchase with a free unit, and one unit is deducted from its ledger
-  /// balance right away. Without a link ([ReadyDevice.purchaseId] null) the
-  /// unit is standalone: [ReadyDevice.deviceLabel] is required and no stock
-  /// is touched.
+  /// Prepares one ready unit. With a purchase link it must match the unit
+  /// kind (broadcast units from «أجهزة البث», switches from «سويتشات») and
+  /// have a free unit, and one unit is deducted from its ledger balance
+  /// right away. Without a link ([ReadyDevice.purchaseId] null) the unit is
+  /// standalone: [ReadyDevice.deviceLabel] is required and no stock is
+  /// touched.
   Future<int> create(ReadyDevice ready) async {
     final linked = ready.purchaseId != null;
     Purchase? purchase;
@@ -202,9 +216,11 @@ class ReadyDeviceService {
       if (purchase == null) {
         throw StateError('الصنف المرتبط غير موجود في المشتريات.');
       }
-      if (!isBroadcastCategory(purchase.category)) {
+      if (!categoryMatchesKind(purchase, ready.unitKind)) {
         throw StateError(
-          'الأجهزة المبرمجة الجاهزة تُجهَّز من بنود شراء «أجهزة البث» فقط.',
+          ready.unitKind == ReadyUnitKind.switch_
+              ? 'السويتش الجاهز يُجهَّز من بنود شراء «سويتشات» فقط.'
+              : 'الأجهزة المبرمجة الجاهزة تُجهَّز من بنود شراء «أجهزة البث» فقط.',
         );
       }
     } else if (ready.deviceLabel.trim().isEmpty) {
@@ -236,6 +252,7 @@ class ReadyDeviceService {
         'manufacturer': linked ? '' : ready.manufacturer.trim(),
         'model': linked ? '' : ready.model.trim(),
         'stockDeducted': linked,
+        'unitKind': ready.unitKind.db,
         'ipAddress': ip,
         'macAddress': mac,
         'status': 'ready',
@@ -329,12 +346,15 @@ class ReadyDeviceService {
     AppEvents.notify();
   }
 
-  /// Installs a ready unit at a point and returns the new device id.
+  /// Installs a ready unit at a point. Broadcast units return the new
+  /// device id; switch units install as a point asset only and return its
+  /// asset id (no device record is created for a switch).
   /// Linked units get a stock-linked point asset; the unit was already
   /// deducted at prepare time ([ReadyDevice.stockDeducted]) so no second
   /// issue is recorded — legacy reserved units (not deducted) are issued
-  /// here instead. Standalone units install as a plain device record with
-  /// no asset and no ledger movement. All steps run in one transaction.
+  /// here instead. Standalone broadcast units install as a plain device
+  /// record with no asset and no ledger movement; standalone switches
+  /// install as a manual switch asset. All steps run in one transaction.
   Future<int> deploy({
     required int readyId,
     required int pointId,
@@ -343,7 +363,7 @@ class ReadyDeviceService {
     String deviceName = '',
   }) async {
     final db = await _db;
-    late int deviceId;
+    late int resultId;
     await db.transaction((txn) async {
       final rows = await txn.query(
         'ready_devices',
@@ -355,6 +375,12 @@ class ReadyDeviceService {
       final ready = ReadyDevice.fromMap(rows.first);
       if (ready.status != ReadyStatus.ready) {
         throw StateError('هذا الجهاز الجاهز مركّب بالفعل.');
+      }
+      final isSwitch = ready.isSwitch;
+      if (isSwitch && (kind == DeviceKind.home || clientId != null)) {
+        throw StateError(
+          'السويتش يُركَّب كأصل في النقطة دون عميل أو جهاز منزلي.',
+        );
       }
       final linked = ready.purchaseId != null;
       Purchase? purchase;
@@ -386,30 +412,31 @@ class ReadyDeviceService {
                 ? ready.deviceLabel.trim()
                 : 'جهاز جاهز');
       int? assetId;
-      if (linked) {
+      if (linked || isSwitch) {
         // Point asset linked to the purchase, inserted inline so the whole
-        // deployment stays in this transaction.
+        // deployment stays in this transaction. A standalone switch also
+        // becomes a (manual) switch asset so its ports can be registered.
         final asset = PointAsset(
           uuid: newUuid(),
           networkId: ready.networkId,
           pointId: pointId,
           purchaseId: ready.purchaseId,
           name: deviceName.trim().isEmpty ? fallbackName : deviceName.trim(),
-          assetType: _assetTypeFor(purchase!),
-          model: purchase.model,
+          assetType: isSwitch ? AssetType.switch_ : _assetTypeFor(purchase!),
+          model: linked ? purchase!.model : ready.model.trim(),
           quantity: 1,
-          isManual: false,
+          isManual: !linked,
           notes: ready.location.isEmpty
               ? 'تركيب من الأجهزة الجاهزة'
               : 'تركيب من الأجهزة الجاهزة — ${ready.location}',
         );
         assetId = await txn.insert('point_assets', asset.toMap());
-        if (!ready.stockDeducted) {
+        if (linked && !ready.stockDeducted) {
           // Legacy reserved unit: issue the unit now (throws StateError on
           // insufficient balance, rolling the whole deployment back).
           await InventoryService.instance.recordInTransaction(
             txn,
-            purchase: purchase,
+            purchase: purchase!,
             type: MovementType.issue,
             quantity: 1,
             pointId: pointId,
@@ -418,7 +445,36 @@ class ReadyDeviceService {
         }
       }
 
-      // Device record, validated against this transaction's reads.
+      if (isSwitch) {
+        // A switch lives in the point's asset box (with its ports); it is
+        // not a network device record.
+        await txn.update(
+          'ready_devices',
+          {
+            'status': 'installed',
+            'pointId': pointId,
+            'assetId': assetId,
+            'deviceId': null,
+            'updatedAt': nowIso(),
+          },
+          where: 'id = ?',
+          whereArgs: [readyId],
+        );
+        await Audit.log(
+          txn,
+          networkId: ready.networkId,
+          action: 'deploy',
+          entity: 'ready_device',
+          entityId: readyId,
+          summary: linked
+              ? 'تركيب سويتش جاهز (${purchase!.itemName}) في النقطة'
+              : 'تركيب سويتش جاهز مستقل (${ready.deviceLabel.trim()}) في النقطة',
+        );
+        resultId = assetId!;
+        return;
+      }
+
+      // Broadcast device record, validated against this transaction's reads.
       if (kind == DeviceKind.home && clientId == null) {
         throw StateError('اختر العميل لتركيب جهاز منزلي جاهز.');
       }
@@ -460,7 +516,8 @@ class ReadyDeviceService {
         status: DeviceStatus.monitoring,
         notes: 'رُكّب من جهاز جاهز بالمخزون',
       );
-      deviceId = await txn.insert('devices', device.toMap());
+      final deviceId = await txn.insert('devices', device.toMap());
+      resultId = deviceId;
       await Audit.log(
         txn,
         networkId: ready.networkId,
@@ -494,7 +551,7 @@ class ReadyDeviceService {
       );
     });
     AppEvents.notify();
-    return deviceId;
+    return resultId;
   }
 
   /// Deletes a not-yet-installed ready unit. A unit whose stock was

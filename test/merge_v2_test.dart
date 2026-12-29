@@ -13,6 +13,7 @@ import 'package:makari_networks/services/distribution_service.dart';
 import 'package:makari_networks/services/inventory_service.dart';
 import 'package:makari_networks/services/network_service.dart';
 import 'package:makari_networks/services/ready_device_service.dart';
+import 'package:makari_networks/utils/app_utils.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -45,6 +46,20 @@ void main() {
           uuid: newUuid(),
           networkId: networkId,
           category: 'أجهزة البث',
+          itemName: item,
+          quantity: qty,
+          unit: 'قطعة',
+          unitPrice: 100,
+          currency: Currency.yer,
+        ),
+      );
+
+  Future<int> newCategoryPurchase(String category, String item, double qty) =>
+      InventoryService.instance.createPurchase(
+        Purchase(
+          uuid: newUuid(),
+          networkId: networkId,
+          category: category,
           itemName: item,
           quantity: qty,
           unit: 'قطعة',
@@ -163,6 +178,202 @@ void main() {
       expect(ready?.deviceId, deviceId);
     },
   );
+
+  test(
+    'a home device is named after its customer and follows renames',
+    () async {
+      final clientId = await ClientService.instance.create(
+        Client(
+          uuid: newUuid(),
+          networkId: networkId,
+          fullName: 'أحمد العميل',
+          phone: '0771000001',
+        ),
+      );
+      // Saved nameless with only the copied customer name (legacy rows):
+      // display falls back to the customer, and saving rewrites the name.
+      expect(
+        DeviceService.displayName(
+          Device(
+            uuid: newUuid(),
+            networkId: networkId,
+            kind: DeviceKind.home,
+            clientId: clientId,
+            clientName: 'أحمد العميل',
+          ),
+        ),
+        'أحمد العميل',
+      );
+      final deviceId = await DeviceService.instance.save(
+        Device(
+          uuid: newUuid(),
+          networkId: networkId,
+          kind: DeviceKind.home,
+          clientId: clientId,
+          clientName: 'أحمد العميل',
+          clientPhone: '0771000001',
+        ),
+      );
+      var device = await DeviceService.instance.get(deviceId);
+      expect(device?.name, 'أحمد العميل');
+      expect(device?.clientName, 'أحمد العميل');
+
+      // Renaming the customer renames the home device on the next save.
+      await ClientService.instance.update(
+        Client(
+          id: clientId,
+          uuid: device!.uuid,
+          networkId: networkId,
+          fullName: 'أحمد المحدث',
+          phone: '0771000001',
+        ),
+      );
+      device = await DeviceService.instance.get(deviceId);
+      await DeviceService.instance.save(device!);
+      device = await DeviceService.instance.get(deviceId);
+      expect(device?.name, 'أحمد المحدث');
+      expect(device?.clientName, 'أحمد المحدث');
+    },
+  );
+
+  test('linking a client port syncs the point onto its home device', () async {
+    final pointId = await DistributionService.instance.savePoint(
+      Point(uuid: newUuid(), networkId: networkId, name: 'نقطة المنفذ'),
+    );
+    final switchId = await DistributionService.instance.saveAsset(
+      PointAsset(
+        uuid: newUuid(),
+        networkId: networkId,
+        pointId: pointId,
+        name: 'سويتش المنفذ',
+        assetType: AssetType.switch_,
+        isManual: true,
+      ),
+    );
+    final clientId = await ClientService.instance.create(
+      Client(
+        uuid: newUuid(),
+        networkId: networkId,
+        fullName: 'عميل المنفذ',
+        phone: '0771000002',
+      ),
+    );
+    final deviceId = await DeviceService.instance.save(
+      Device(
+        uuid: newUuid(),
+        networkId: networkId,
+        kind: DeviceKind.home,
+        clientId: clientId,
+        clientName: 'عميل المنفذ',
+      ),
+    );
+    await DistributionService.instance.assignPort(
+      SwitchPort(
+        uuid: newUuid(),
+        networkId: networkId,
+        pointId: pointId,
+        switchAssetId: switchId,
+        portNumber: 3,
+        clientId: clientId,
+      ),
+    );
+    // The device row now carries the point, and the device list (filtered
+    // by point) shows it under that point's name.
+    final device = await DeviceService.instance.get(deviceId);
+    expect(device?.pointId, pointId);
+    final rows = await DeviceService.instance.list(
+      networkId,
+      DeviceFilter(kind: DeviceKind.home, pointId: pointId),
+    );
+    expect(rows.map((r) => r.device.id), contains(deviceId));
+    expect(
+      rows.singleWhere((r) => r.device.id == deviceId).pointName,
+      'نقطة المنفذ',
+    );
+  });
+
+  test(
+    'a ready switch deploys as a point asset only, without a device',
+    () async {
+      final purchaseId = await newCategoryPurchase('سويتشات', 'سويتش 1000', 2);
+      final pointId = await DistributionService.instance.savePoint(
+        Point(
+          uuid: newUuid(),
+          networkId: networkId,
+          name: 'نقطة السويتش الجاهز',
+        ),
+      );
+      final readyId = await ReadyDeviceService.instance.create(
+        ReadyDevice(
+          uuid: newUuid(),
+          networkId: networkId,
+          purchaseId: purchaseId,
+          unitKind: ReadyUnitKind.switch_,
+        ),
+      );
+      // Deducted once at prepare time, like broadcast units.
+      expect(
+        (await InventoryService.instance.stockItem(purchaseId))?.balance,
+        1,
+      );
+
+      final assetId = await ReadyDeviceService.instance.deploy(
+        readyId: readyId,
+        pointId: pointId,
+        kind: DeviceKind.broadcast,
+      );
+      // No second deduction, no device record: only a switch point asset.
+      expect(
+        (await InventoryService.instance.stockItem(purchaseId))?.balance,
+        1,
+      );
+      final assets = await DistributionService.instance.assets(pointId);
+      expect(assets.single.id, assetId);
+      expect(assets.single.assetType, AssetType.switch_);
+      expect(assets.single.purchaseId, purchaseId);
+      final ready = await ReadyDeviceService.instance.get(readyId);
+      expect(ready?.status, ReadyStatus.installed);
+      expect(ready?.assetId, assetId);
+      expect(ready?.deviceId, isNull);
+      final devices = await DeviceService.instance.list(
+        networkId,
+        const DeviceFilter(),
+      );
+      expect(devices, isEmpty);
+    },
+  );
+
+  test('a ready switch cannot be prepared from a broadcast purchase', () async {
+    final purchaseId = await newPurchase('لاقط بث', 1);
+    await expectLater(
+      ReadyDeviceService.instance.create(
+        ReadyDevice(
+          uuid: newUuid(),
+          networkId: networkId,
+          purchaseId: purchaseId,
+          unitKind: ReadyUnitKind.switch_,
+        ),
+      ),
+      throwsA(isA<StateError>()),
+    );
+    // And the balance is untouched.
+    expect((await InventoryService.instance.stockItem(purchaseId))?.balance, 1);
+  });
+
+  test('point-box asset categories are purchasable', () async {
+    for (final category in [
+      'راوترات',
+      'نقاط وصول',
+      'مودمات / ONU',
+      'كاميرات',
+    ]) {
+      expect(purchaseCategories, contains(category));
+    }
+    final apId = await newCategoryPurchase('نقاط وصول', 'نقطة وصول خارجية', 4);
+    final purchase = await InventoryService.instance.getPurchase(apId);
+    expect(purchase?.category, 'نقاط وصول');
+    expect((await InventoryService.instance.stockItem(apId))?.balance, 4);
+  });
 
   test('ready reservation cannot exceed the available balance', () async {
     final purchaseId = await newPurchase('صنف واحد', 1);
@@ -981,16 +1192,81 @@ END;
       final byName = {for (final c in cols) c['name'].toString(): c};
       expect(byName['purchaseId']?['notnull'], 0);
       expect(byName['stockDeducted']?['dflt_value'].toString(), '0');
+      // The v6 -> v7 step also runs on this path: unitKind exists with the
+      // broadcast default for pre-existing rows.
+      expect(byName['unitKind']?['dflt_value'].toString(), "'broadcast'");
       final rows = await upgraded.query('ready_devices');
       expect(rows.single['uuid'], 'v5-ready');
       expect(rows.single['purchaseId'], 1);
       expect(rows.single['deviceLabel'], '');
+      expect(rows.single['unitKind'], 'broadcast');
       final version =
           (await upgraded.rawQuery('PRAGMA user_version')).first.values.first
               as int;
       expect(version, schemaVersion);
     },
   );
+
+  test('a v6 database is upgraded to v7 with ready unit kinds', () async {
+    final legacyFile = File('${dir.path}/v6.db');
+    final legacy = await databaseFactoryFfi.openDatabase(
+      legacyFile.path,
+      options: OpenDatabaseOptions(
+        version: 6,
+        onCreate: (db, version) async {
+          // A real v6 database: the current schema minus the v7 column.
+          final sql = createSchemaSql.replaceAll(
+            "  unitKind TEXT NOT NULL DEFAULT 'broadcast',\n",
+            '',
+          );
+          await db.execute(sql);
+          await db.execute(syncTriggersSql());
+          await db.insert('meta', {'key': 'schema_version', 'value': '6'});
+          await db.insert('networks', {
+            'uuid': 'v6-network',
+            'name': 'شبكة v6',
+            'createdAt': DateTime.utc(2025).toIso8601String(),
+            'updatedAt': DateTime.utc(2025).toIso8601String(),
+          });
+          await db.insert('purchases', {
+            'uuid': 'v6-purchase',
+            'networkId': 1,
+            'category': 'سويتشات',
+            'itemName': 'سويتش v6',
+            'quantity': 3,
+            'unit': 'قطعة',
+            'unitPrice': 100,
+            'currency': 'YER',
+            'purchaseDate': '2025-01-01',
+            'updatedAt': DateTime.utc(2025).toIso8601String(),
+          });
+          await db.insert('ready_devices', {
+            'uuid': 'v6-ready',
+            'networkId': 1,
+            'purchaseId': 1,
+            'updatedAt': DateTime.utc(2025).toIso8601String(),
+          });
+        },
+      ),
+    );
+    await legacy.close();
+
+    final upgraded = await MakariDb.instance.openForTesting(legacyFile.path);
+    await MakariDb.verifyCurrentSchema(upgraded);
+    final cols = (await upgraded.rawQuery(
+      'PRAGMA table_info(ready_devices)',
+    )).toList();
+    final byName = {for (final c in cols) c['name'].toString(): c};
+    expect(byName['unitKind']?['dflt_value'].toString(), "'broadcast'");
+    expect(byName['purchaseId']?['notnull'], 0);
+    final rows = await upgraded.query('ready_devices');
+    expect(rows.single['uuid'], 'v6-ready');
+    expect(rows.single['unitKind'], 'broadcast');
+    final version =
+        (await upgraded.rawQuery('PRAGMA user_version')).first.values.first
+            as int;
+    expect(version, schemaVersion);
+  });
 
   test('ready devices accept the legacy broadcast purchase category', () async {
     final legacyId = await InventoryService.instance.createPurchase(

@@ -875,6 +875,26 @@ class DistributionService {
           );
         }
       }
+      // Linking a port to a device/client in this point also records the
+      // point on that device when it has none yet, so the home/broadcast
+      // lists and the point file agree without a second manual step. An
+      // existing explicit point is never overwritten here.
+      Future<void> syncDevicePoint(int? deviceId, int? clientId) async {
+        if (deviceId != null) {
+          await txn.rawUpdate(
+            'UPDATE devices SET pointId = ?, updatedAt = ? '
+            'WHERE id = ? AND pointId IS NULL AND deletedAt IS NULL',
+            [port.pointId, nowIso(), deviceId],
+          );
+        } else if (clientId != null) {
+          await txn.rawUpdate(
+            'UPDATE devices SET pointId = ?, updatedAt = ? '
+            'WHERE clientId = ? AND pointId IS NULL AND deletedAt IS NULL',
+            [port.pointId, nowIso(), clientId],
+          );
+        }
+      }
+
       // The switch+port pair is unique: re-assigning an existing port updates
       // that row instead of inserting a duplicate.
       final samePort = await txn.query(
@@ -910,6 +930,7 @@ class DistributionService {
           where: 'id = ?',
           whereArgs: [row['id']],
         );
+        await syncDevicePoint(port.deviceId, port.clientId);
         await Audit.log(
           txn,
           networkId: port.networkId,
@@ -932,6 +953,7 @@ class DistributionService {
           whereArgs: [id],
         );
       }
+      await syncDevicePoint(port.deviceId, port.clientId);
       await Audit.log(
         txn,
         networkId: port.networkId,
