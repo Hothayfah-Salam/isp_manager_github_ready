@@ -152,29 +152,6 @@ class _AreaFormSheetState extends State<_AreaFormSheet> {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          TextFormField(
-                            controller: _name,
-                            autofocus: true,
-                            textInputAction: TextInputAction.next,
-                            decoration: fieldDecoration(
-                              'اسم المنطقة',
-                              icon: Icons.map_outlined,
-                            ),
-                            validator: (v) =>
-                                validateRequired(v, field: 'اسم المنطقة'),
-                          ),
-                          const SizedBox(height: 12),
-                          TextFormField(
-                            controller: _code,
-                            textDirection: TextDirection.ltr,
-                            textInputAction: TextInputAction.next,
-                            decoration: fieldDecoration(
-                              'رمز المنطقة (اختياري)',
-                              icon: Icons.tag,
-                              hint: 'مثال: A-01',
-                            ),
-                          ),
-                          const SizedBox(height: 16),
                           const Align(
                             alignment: Alignment.centerRight,
                             child: Text(
@@ -186,9 +163,6 @@ class _AreaFormSheetState extends State<_AreaFormSheet> {
                             ),
                           ),
                           const SizedBox(height: 6),
-                          // Full-width segmented control: both segments get
-                          // an equal share of the width, so the labels can
-                          // never overlap the action buttons below.
                           SegmentedButton<AreaType>(
                             showSelectedIcon: false,
                             style: const ButtonStyle(
@@ -242,6 +216,29 @@ class _AreaFormSheetState extends State<_AreaFormSheet> {
                               onChanged: (v) => setState(() => _parentId = v),
                             ),
                           ],
+                          const SizedBox(height: 16),
+                          TextFormField(
+                            controller: _name,
+                            autofocus: true,
+                            textInputAction: TextInputAction.next,
+                            decoration: fieldDecoration(
+                              'اسم المنطقة',
+                              icon: Icons.map_outlined,
+                            ),
+                            validator: (v) =>
+                                validateRequired(v, field: 'اسم المنطقة'),
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _code,
+                            textDirection: TextDirection.ltr,
+                            textInputAction: TextInputAction.next,
+                            decoration: fieldDecoration(
+                              'رمز المنطقة (اختياري)',
+                              icon: Icons.tag,
+                              hint: 'مثال: A-01',
+                            ),
+                          ),
                           const SizedBox(height: 12),
                           TextFormField(
                             controller: _notes,

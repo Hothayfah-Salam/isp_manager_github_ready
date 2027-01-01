@@ -14,8 +14,7 @@ import 'point_form_sheet.dart';
 class DistributionScreen extends StatefulWidget {
   final int networkId;
 
-  /// When set (arriving from a search result), the screen opens on the areas
-  /// tab instead of the points tab.
+  /// Optional area context; the screen opens on the areas tab by default.
   final int? initialAreaId;
   const DistributionScreen({
     super.key,
@@ -32,9 +31,10 @@ class _DistributionScreenState extends State<DistributionScreen>
   late final TabController _tabs = TabController(
     length: 2,
     vsync: this,
-    initialIndex: widget.initialAreaId != null ? 0 : 1,
+    initialIndex: 0,
   );
   final _search = TextEditingController();
+  final Set<int> _expandedAreaIds = {};
 
   @override
   void initState() {
@@ -285,6 +285,17 @@ class _DistributionScreenState extends State<DistributionScreen>
           return const Loading();
         }
         final rows = snapshot.data ?? const <AreaRow>[];
+        final mains = rows
+            .where((row) => row.area.areaType == AreaType.main)
+            .toList();
+        final mainIds = mains.map((row) => row.area.id).toSet();
+        final orphanSubs = rows
+            .where(
+              (row) =>
+                  row.area.areaType == AreaType.sub &&
+                  !mainIds.contains(row.area.parentId),
+            )
+            .toList();
         if (rows.isEmpty) {
           return const EmptyState(
             icon: Icons.map_outlined,
@@ -296,78 +307,92 @@ class _DistributionScreenState extends State<DistributionScreen>
           maxWidth: 1000,
           child: ListView.separated(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 100),
-            itemCount: rows.length,
+            itemCount: mains.length + (orphanSubs.isEmpty ? 0 : 1),
             separatorBuilder: (_, _) => const SizedBox(height: 8),
             itemBuilder: (context, index) {
-              final row = rows[index];
-              final isSub = row.area.areaType == AreaType.sub;
-              return Padding(
-                padding: EdgeInsets.only(right: isSub ? 24 : 0),
-                child: AppCard(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  child: Row(
+              if (index >= mains.length) {
+                return AppCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(
-                        isSub
-                            ? Icons.subdirectory_arrow_left
-                            : Icons.map_outlined,
-                        color: isSub ? AppColors.purple : AppColors.cyan,
+                      const Text(
+                        'مناطق فرعية غير مصنفة',
+                        style: TextStyle(fontWeight: FontWeight.bold),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              row.area.code.isEmpty
-                                  ? row.area.name
-                                  : '${row.area.name} (${row.area.code})',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 15,
-                              ),
-                            ),
-                            Text(
-                              [
-                                row.area.areaType.label,
-                                if (row.area.code.isNotEmpty)
-                                  'الرمز: ${row.area.code}',
-                                if (row.parentName.isNotEmpty)
-                                  'داخل ${row.parentName}',
-                                '${row.pointCount} نقطة',
-                                '${row.clientCount} عميل',
-                              ].join(' • '),
-                              style: const TextStyle(
-                                color: AppColors.muted,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
+                      const SizedBox(height: 8),
+                      for (final row in orphanSubs)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: _areaEntry(row, isSub: true),
                         ),
-                      ),
-                      PopupMenuButton<String>(
-                        icon: const Icon(Icons.more_vert),
-                        onSelected: (value) async {
-                          if (value == 'edit') {
-                            await showAreaForm(
-                              context,
-                              networkId: widget.networkId,
-                              area: row.area,
-                            );
-                          } else if (value == 'delete') {
-                            await _deleteArea(row);
-                          }
-                        },
-                        itemBuilder: (context) => const [
-                          PopupMenuItem(value: 'edit', child: Text('تعديل')),
-                          PopupMenuItem(value: 'delete', child: Text('حذف')),
-                        ],
-                      ),
                     ],
                   ),
+                );
+              }
+              final row = mains[index];
+              final children = rows
+                  .where(
+                    (child) =>
+                        child.area.areaType == AreaType.sub &&
+                        child.area.parentId == row.area.id,
+                  )
+                  .toList();
+              final id = row.area.id;
+              final expanded = id != null && _expandedAreaIds.contains(id);
+              return AppCard(
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: children.isEmpty || id == null
+                                ? null
+                                : () => setState(() {
+                                    if (expanded) {
+                                      _expandedAreaIds.remove(id);
+                                    } else {
+                                      _expandedAreaIds.add(id);
+                                    }
+                                  }),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              child: _areaInfo(row, isSub: false),
+                            ),
+                          ),
+                        ),
+                        if (children.isNotEmpty)
+                          IconButton(
+                            tooltip: expanded
+                                ? 'إخفاء المناطق الفرعية'
+                                : 'عرض المناطق الفرعية',
+                            icon: Icon(
+                              expanded ? Icons.expand_less : Icons.expand_more,
+                            ),
+                            onPressed: id == null
+                                ? null
+                                : () => setState(() {
+                                    if (expanded) {
+                                      _expandedAreaIds.remove(id);
+                                    } else {
+                                      _expandedAreaIds.add(id);
+                                    }
+                                  }),
+                          ),
+                        _areaMenu(row),
+                      ],
+                    ),
+                    if (expanded)
+                      for (final child in children)
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(
+                            start: 20,
+                            top: 4,
+                          ),
+                          child: _areaEntry(child, isSub: true),
+                        ),
+                  ],
                 ),
               );
             },
@@ -376,4 +401,66 @@ class _DistributionScreenState extends State<DistributionScreen>
       },
     );
   }
+
+  Widget _areaEntry(AreaRow row, {required bool isSub}) => AppCard(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+    child: Row(
+      children: [
+        Expanded(child: _areaInfo(row, isSub: isSub)),
+        _areaMenu(row),
+      ],
+    ),
+  );
+
+  Widget _areaInfo(AreaRow row, {required bool isSub}) => Row(
+    children: [
+      Icon(
+        isSub ? Icons.subdirectory_arrow_left : Icons.map_outlined,
+        color: isSub ? AppColors.purple : AppColors.cyan,
+      ),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              row.area.code.isEmpty
+                  ? row.area.name
+                  : '${row.area.name} (${row.area.code})',
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+            ),
+            Text(
+              [
+                row.area.areaType.label,
+                if (row.area.code.isNotEmpty) 'الرمز: ${row.area.code}',
+                if (row.parentName.isNotEmpty) 'داخل ${row.parentName}',
+                '${row.pointCount} نقطة',
+                '${row.clientCount} عميل',
+              ].join(' • '),
+              style: const TextStyle(color: AppColors.muted, fontSize: 12),
+            ),
+          ],
+        ),
+      ),
+    ],
+  );
+
+  Widget _areaMenu(AreaRow row) => PopupMenuButton<String>(
+    icon: const Icon(Icons.more_vert),
+    onSelected: (value) async {
+      if (value == 'edit') {
+        await showAreaForm(
+          context,
+          networkId: widget.networkId,
+          area: row.area,
+        );
+      } else if (value == 'delete') {
+        await _deleteArea(row);
+      }
+    },
+    itemBuilder: (context) => const [
+      PopupMenuItem(value: 'edit', child: Text('تعديل')),
+      PopupMenuItem(value: 'delete', child: Text('حذف')),
+    ],
+  );
 }
