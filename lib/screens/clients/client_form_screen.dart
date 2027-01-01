@@ -29,7 +29,7 @@ class _ClientFormScreenState extends State<ClientFormScreen> {
   late final TextEditingController _address;
   late final TextEditingController _notes;
   int? _areaId;
-  ConnectionType _type = ConnectionType.wireless;
+  ConnectionType _type = ConnectionType.wired;
   Client? _client;
   bool _saving = false;
 
@@ -43,7 +43,9 @@ class _ClientFormScreenState extends State<ClientFormScreen> {
     _address = TextEditingController(text: _client?.address ?? '');
     _notes = TextEditingController(text: _client?.notes ?? '');
     _areaId = _client?.areaId;
-    _type = _client?.connectionType ?? ConnectionType.wireless;
+    _type = _client?.connectionType == ConnectionType.wireless
+        ? ConnectionType.wireless
+        : ConnectionType.wired;
     AppEvents.changed.addListener(_refresh);
   }
 
@@ -210,11 +212,14 @@ class _ClientFormScreenState extends State<ClientFormScreen> {
               initialValue: _type,
               decoration: fieldDecoration('نوع الربط', icon: Icons.cable),
               items: [
-                for (final t in ConnectionType.values)
+                for (final t in const [
+                  ConnectionType.wired,
+                  ConnectionType.wireless,
+                ])
                   DropdownMenuItem(value: t, child: Text(t.label)),
               ],
               onChanged: (v) =>
-                  setState(() => _type = v ?? ConnectionType.wireless),
+                  setState(() => _type = v ?? ConnectionType.wired),
             ),
             const SizedBox(height: 12),
             TextFormField(

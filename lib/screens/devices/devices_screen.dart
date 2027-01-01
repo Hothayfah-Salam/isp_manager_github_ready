@@ -515,7 +515,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                           ButtonSegment(value: null, label: Text('الكل')),
                           ButtonSegment(
                             value: DeviceKind.broadcast,
-                            label: Text('بث'),
+                            label: Text('بث شوارع'),
                           ),
                           ButtonSegment(
                             value: DeviceKind.home,

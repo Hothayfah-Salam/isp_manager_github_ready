@@ -32,7 +32,7 @@ class _DistributionScreenState extends State<DistributionScreen>
   late final TabController _tabs = TabController(
     length: 2,
     vsync: this,
-    initialIndex: widget.initialAreaId != null ? 1 : 0,
+    initialIndex: widget.initialAreaId != null ? 0 : 1,
   );
   final _search = TextEditingController();
 
@@ -87,50 +87,26 @@ class _DistributionScreenState extends State<DistributionScreen>
     );
   }
 
-  /// Contextual add for this section only: area or point.
+  /// Add directly to the currently open tab: no intermediate chooser.
   Future<void> _showAddOptions() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.map_outlined),
-              title: const Text('إضافة منطقة'),
-              subtitle: const Text('منطقة رئيسية أو فرعية'),
-              onTap: () {
-                Navigator.of(context).pop();
-                showAreaForm(context, networkId: widget.networkId);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.location_on_outlined),
-              title: const Text('إضافة نقطة'),
-              subtitle: const Text('برج أو عمود أو منزل يُركّب عليه التوزيع'),
-              onTap: () {
-                Navigator.of(context).pop();
-                showPointForm(context, networkId: widget.networkId);
-              },
-            ),
-          ],
-        ),
-      ),
-    );
+    if (_tabs.index == 0) {
+      await showAreaForm(context, networkId: widget.networkId);
+    } else {
+      await showPointForm(context, networkId: widget.networkId);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('النقاط والمناطق'),
+        title: const Text('نقاط البث والتوزيع'),
         actions: [
           PdfExportButton(
             tooltip: 'تصدير PDF',
             loader: () async {
               // Each tab exports on its own, honoring the points search.
-              if (_tabs.index == 1) {
+              if (_tabs.index == 0) {
                 return [
                   await ReportService.instance.areasTable(widget.networkId),
                 ];
@@ -163,8 +139,8 @@ class _DistributionScreenState extends State<DistributionScreen>
         bottom: TabBar(
           controller: _tabs,
           tabs: const [
-            Tab(icon: Icon(Icons.location_on_outlined), text: 'النقاط'),
             Tab(icon: Icon(Icons.map_outlined), text: 'المناطق'),
+            Tab(icon: Icon(Icons.location_on_outlined), text: 'نقاط التوزيع'),
           ],
         ),
       ),
@@ -173,7 +149,7 @@ class _DistributionScreenState extends State<DistributionScreen>
         icon: const Icon(Icons.add),
         label: const Text('إضافة'),
       ),
-      body: TabBarView(controller: _tabs, children: [_points(), _areas()]),
+      body: TabBarView(controller: _tabs, children: [_areas(), _points()]),
     );
   }
 
