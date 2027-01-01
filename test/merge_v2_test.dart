@@ -180,7 +180,7 @@ void main() {
   );
 
   test(
-    'a home device is named after its customer and follows renames',
+    'home device keeps its own number and can be saved without a client',
     () async {
       final clientId = await ClientService.instance.create(
         Client(
@@ -190,8 +190,8 @@ void main() {
           phone: '0771000001',
         ),
       );
-      // Saved nameless with only the copied customer name (legacy rows):
-      // display falls back to the customer, and saving rewrites the name.
+      // Legacy rows previously stored the number in deviceType and the
+      // customer's name in name; display the original device number.
       expect(
         DeviceService.displayName(
           Device(
@@ -199,10 +199,12 @@ void main() {
             networkId: networkId,
             kind: DeviceKind.home,
             clientId: clientId,
+            name: 'أحمد العميل',
             clientName: 'أحمد العميل',
+            deviceType: 'HOME-LEGACY',
           ),
         ),
-        'أحمد العميل',
+        'HOME-LEGACY',
       );
       final deviceId = await DeviceService.instance.save(
         Device(
@@ -210,12 +212,13 @@ void main() {
           networkId: networkId,
           kind: DeviceKind.home,
           clientId: clientId,
+          name: 'HOME-001',
           clientName: 'أحمد العميل',
           clientPhone: '0771000001',
         ),
       );
       var device = await DeviceService.instance.get(deviceId);
-      expect(device?.name, 'أحمد العميل');
+      expect(device?.name, 'HOME-001');
       expect(device?.clientName, 'أحمد العميل');
 
       // Renaming the customer renames the home device on the next save.
@@ -231,8 +234,20 @@ void main() {
       device = await DeviceService.instance.get(deviceId);
       await DeviceService.instance.save(device!);
       device = await DeviceService.instance.get(deviceId);
-      expect(device?.name, 'أحمد المحدث');
+      expect(device?.name, 'HOME-001');
       expect(device?.clientName, 'أحمد المحدث');
+
+      final unlinkedId = await DeviceService.instance.save(
+        Device(
+          uuid: newUuid(),
+          networkId: networkId,
+          kind: DeviceKind.home,
+          name: 'HOME-UNLINKED',
+        ),
+      );
+      final unlinked = await DeviceService.instance.get(unlinkedId);
+      expect(unlinked?.name, 'HOME-UNLINKED');
+      expect(unlinked?.clientId, isNull);
     },
   );
 
