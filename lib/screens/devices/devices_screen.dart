@@ -57,55 +57,11 @@ class _DevicesScreenState extends State<DevicesScreen> {
   }
 
   Future<void> _addDevice() async {
-    if (_kind != null) {
-      await Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) =>
-              DeviceFormScreen(networkId: widget.networkId, kind: _kind!),
-        ),
-      );
-      return;
-    }
-    await showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.cell_tower),
-              title: const Text('إضافة جهاز بث'),
-              subtitle: const Text('اختر طبيعة البث: منزلي أو شوارع'),
-              onTap: () {
-                Navigator.of(context).pop();
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => DeviceFormScreen(
-                      networkId: widget.networkId,
-                      kind: DeviceKind.broadcast,
-                    ),
-                  ),
-                );
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.router_outlined),
-              title: const Text('إضافة جهاز منزلي'),
-              subtitle: const Text('جهاز عميل مرتبط بجهاز بث'),
-              onTap: () {
-                Navigator.of(context).pop();
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => DeviceFormScreen(
-                      networkId: widget.networkId,
-                      kind: DeviceKind.home,
-                    ),
-                  ),
-                );
-              },
-            ),
-          ],
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => DeviceFormScreen(
+          networkId: widget.networkId,
+          kind: DeviceKind.broadcast,
         ),
       ),
     );
@@ -626,13 +582,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _addDevice,
         icon: const Icon(Icons.add),
-        label: Text(
-          _kind == DeviceKind.home
-              ? 'إضافة جهاز منزلي'
-              : _kind == DeviceKind.broadcast
-              ? 'إضافة جهاز بث'
-              : 'إضافة جهاز',
-        ),
+        label: const Text('إضافة جهاز'),
       ),
       body: _readyStockOnly
           ? _readyStockBody()

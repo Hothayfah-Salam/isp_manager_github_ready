@@ -104,6 +104,7 @@ class _NetworkCard extends StatelessWidget {
     ].where((e) => e.trim().isNotEmpty).join(' • ');
     return AppCard(
       padding: const EdgeInsets.fromLTRB(8, 14, 16, 14),
+      onTap: () => _open(context),
       child: Row(
         children: [
           const SizedBox(width: 8),

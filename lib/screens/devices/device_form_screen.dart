@@ -73,13 +73,10 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
 
   bool get _editing => widget.device != null;
 
-  /// General "add device" entry (no fixed kind, no client context): the
-  /// owner picks the broadcast nature first — منزلي records a home device
-  /// with the customer form, شوارع records a broadcast device with the
-  /// technical form.
+  /// General add flow: the selected broadcast nature determines whether the
+  /// saved row is a home device or a streets/broadcast device.
   bool get _chooseByNature =>
       widget.device == null &&
-      widget.kind == DeviceKind.broadcast &&
       widget.clientId == null &&
       widget.clientName == null &&
       !widget.lockToBroadcast;
@@ -154,6 +151,21 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
     }
   }
 
+  Future<void> _pickHomeClient() async {
+    final chosen = await pickClient(
+      context,
+      networkId: widget.networkId,
+      selectedId: _clientId,
+    );
+    if (chosen == null || !mounted) return;
+    setState(() {
+      _clientId = chosen.client.id;
+      _clientNameField.text = chosen.client.fullName;
+      _clientPhoneField.text = chosen.client.phone;
+      _areaId = chosen.client.areaId;
+    });
+  }
+
   Future<void> _loadBroadcastLabel() async {
     final linked = await DeviceService.instance.get(_broadcastDeviceId!);
     if (linked != null && mounted) {
@@ -204,55 +216,20 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
     }
   }
 
-  /// Links the entered customer (creating or updating the client record with
-  /// the name, phone and area typed here) and returns its id, or null when
-  /// the customer fields are empty.
+  /// Links the selected client, an existing client found by phone, or creates
+  /// a new client from the entered name/phone.
   Future<int?> _resolveClientId() async {
     final name = _clientNameField.text.trim();
     final phone = _clientPhoneField.text.trim();
     if (name.isEmpty && phone.isEmpty) return _clientId;
     if (_clientId != null) {
       final existing = await ClientService.instance.get(_clientId!);
-      if (existing != null) {
-        await ClientService.instance.update(
-          Client(
-            id: existing.id,
-            uuid: existing.uuid,
-            networkId: existing.networkId,
-            fullName: name.isEmpty ? existing.fullName : name,
-            phone: phone.isEmpty ? existing.phone : phone,
-            altPhone: existing.altPhone,
-            areaId: _areaId ?? existing.areaId,
-            address: existing.address,
-            connectionType: existing.connectionType,
-            notes: existing.notes,
-          ),
-        );
-        return existing.id;
-      }
+      if (existing != null) return existing.id;
     }
     final byPhone = phone.isEmpty
         ? null
         : await ClientService.instance.findByPhone(widget.networkId, phone);
-    if (byPhone != null) {
-      if (byPhone.fullName != name) {
-        await ClientService.instance.update(
-          Client(
-            id: byPhone.id,
-            uuid: byPhone.uuid,
-            networkId: byPhone.networkId,
-            fullName: name.isEmpty ? byPhone.fullName : name,
-            phone: byPhone.phone,
-            altPhone: byPhone.altPhone,
-            areaId: byPhone.areaId,
-            address: byPhone.address,
-            connectionType: byPhone.connectionType,
-            notes: byPhone.notes,
-          ),
-        );
-      }
-      return byPhone.id;
-    }
+    if (byPhone != null) return byPhone.id;
     return ClientService.instance.create(
       Client(
         uuid: newUuid(),
@@ -268,71 +245,47 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _saving = true);
     try {
-      final int savedId;
-      if (_effectiveKind == DeviceKind.broadcast) {
-        final manufacturer = _manufacturerChoice == 'other'
-            ? _customManufacturer.text
-            : (_manufacturerChoice ?? '');
-        final device = Device(
-          id: widget.device?.id,
-          uuid: widget.device?.uuid ?? newUuid(),
-          networkId: widget.networkId,
-          kind: DeviceKind.broadcast,
-          pointId: _pointId,
-          name: _name.text,
-          manufacturer: manufacturer,
-          model: _model.text,
-          macAddress: _mac.text,
-          ipAddress: _ip.text,
-          vlanId: _vlan.text,
-          broadcastType: _broadcastType,
-          username: _username.text,
-          password: _password.text,
-          location: _location.text,
-          installDate: _installDate.text,
-          status: _status,
-          lastCheckDate: widget.device?.lastCheckDate ?? '',
-          notes: _notes.text,
-        );
-        savedId = await DeviceService.instance.save(device);
-      } else {
-        // Keep any technical data already stored on the device when editing;
-        // the home form itself only carries the four requested fields.
-        final old = widget.device;
-        final clientId = await _resolveClientId();
-        // The home device is named after its customer (owner request);
-        // DeviceService also rewrites it from the live client record.
-        final customerName = _clientNameField.text.trim();
-        final device = Device(
-          id: old?.id,
-          uuid: old?.uuid ?? newUuid(),
-          networkId: widget.networkId,
-          kind: DeviceKind.home,
-          clientId: clientId,
-          pointId: _pointId,
-          broadcastDeviceId: _broadcastDeviceId,
-          clientName: customerName,
-          clientPhone: _clientPhoneField.text,
-          name: customerName.isNotEmpty ? customerName : (old?.name ?? ''),
-          manufacturer: old?.manufacturer ?? '',
-          deviceType: old?.deviceType ?? '',
-          model: old?.model ?? '',
-          macAddress: old?.macAddress ?? '',
-          ipAddress: old?.ipAddress ?? '',
-          vlanId: old?.vlanId ?? '',
-          broadcastType: _chooseByNature
-              ? _broadcastType
-              : (old?.broadcastType ?? BroadcastType.home),
-          username: old?.username ?? '',
-          password: old?.password ?? '',
-          location: old?.location ?? '',
-          installDate: old?.installDate ?? formatDate(DateTime.now()),
-          status: old?.status ?? DeviceStatus.monitoring,
-          lastCheckDate: old?.lastCheckDate ?? '',
-          notes: old?.notes ?? '',
-        );
-        savedId = await DeviceService.instance.save(device);
+      final kind = _effectiveKind;
+      final old = widget.device;
+      final clientId = kind == DeviceKind.home
+          ? await _resolveClientId()
+          : null;
+      if (kind == DeviceKind.home && clientId == null) {
+        throw ArgumentError('اختر عميلًا موجودًا أو أدخل اسمه ورقمه أولًا.');
       }
+      final manufacturer = _manufacturerChoice == 'other'
+          ? _customManufacturer.text
+          : (_manufacturerChoice ?? old?.manufacturer ?? '');
+      final customerName = _clientNameField.text.trim();
+      final device = Device(
+        id: old?.id,
+        uuid: old?.uuid ?? newUuid(),
+        networkId: widget.networkId,
+        kind: kind,
+        clientId: clientId,
+        pointId: _pointId,
+        broadcastDeviceId: kind == DeviceKind.home ? _broadcastDeviceId : null,
+        clientName: kind == DeviceKind.home ? customerName : '',
+        clientPhone: kind == DeviceKind.home ? _clientPhoneField.text : '',
+        name: kind == DeviceKind.home ? customerName : _name.text,
+        manufacturer: manufacturer,
+        deviceType: kind == DeviceKind.home && _name.text.trim().isNotEmpty
+            ? _name.text.trim()
+            : (old?.deviceType ?? ''),
+        model: _model.text,
+        macAddress: _mac.text,
+        ipAddress: _ip.text,
+        vlanId: _vlan.text,
+        broadcastType: _broadcastType,
+        username: _username.text,
+        password: _password.text,
+        location: _location.text,
+        installDate: _installDate.text,
+        status: _status,
+        lastCheckDate: old?.lastCheckDate ?? '',
+        notes: _notes.text,
+      );
+      final savedId = await DeviceService.instance.save(device);
       // Pop with the persisted row so callers (a new home device linking to
       // this broadcast device) receive the real database id.
       final saved = await DeviceService.instance.get(savedId);
@@ -370,16 +323,16 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
               _natureSection(),
               const SizedBox(height: 20),
             ],
-            ...(_isBroadcast ? _broadcastFields() : _homeFields()),
+            if (!_isBroadcast) ..._homeFields(),
+            ..._broadcastFields(),
           ],
         ),
       ),
     );
   }
 
-  /// Nature picker shown by the general add-device entry: منزلي records a
-  /// home device (customer form), شوارع records a broadcast device
-  /// (technical form).
+  /// Nature picker: منزلي rows are stored as home devices and شوارع rows as
+  /// broadcast devices; both use the same technical details form.
   Widget _natureSection() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
@@ -404,27 +357,56 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
       const SizedBox(height: 8),
       Text(
         _broadcastType == BroadcastType.home
-            ? 'سيُسجَّل كجهاز منزلي ويظهر في «الأجهزة المنزلية» — تظهر الآن حقول بيانات العميل.'
-            : 'سيُسجَّل كجهاز بث ويظهر في «أجهزة البث» — تظهر الآن الحقول الفنية للجهاز.',
+            ? 'سيُحفظ الجهاز ضمن الأجهزة المنزلية ويرتبط بالعميل المحدد أدناه.'
+            : 'سيُحفظ الجهاز ضمن أجهزة البث باستخدام حقول البيانات نفسها.',
         style: const TextStyle(color: AppColors.muted, fontSize: 12),
       ),
     ],
   );
 
-  /// Home device: only the customer name, phone, area and the linked
-  /// broadcast device (owner request).
+  /// Customer assignment for home devices. Existing clients can be searched
+  /// by name or phone; entering a new name and phone creates a client on save.
   List<Widget> _homeFields() => [
+    OutlinedButton.icon(
+      onPressed: _pickHomeClient,
+      icon: const Icon(Icons.person_search_outlined),
+      label: Text(
+        _clientId == null
+            ? 'ابحث عن عميل بالاسم أو الرقم'
+            : 'تغيير العميل المرتبط',
+      ),
+    ),
+    if (_clientId != null)
+      TextButton.icon(
+        onPressed: () => setState(() {
+          _clientId = null;
+          _clientNameField.clear();
+          _clientPhoneField.clear();
+        }),
+        icon: const Icon(Icons.link_off),
+        label: const Text('فك ارتباط العميل وإدخال بيانات جديدة'),
+      ),
+    if (_clientId != null) ...[
+      const SizedBox(height: 8),
+      Text(
+        'العميل المحدد: ${_clientNameField.text} — ${_clientPhoneField.text}',
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(color: AppColors.muted, fontSize: 12),
+      ),
+    ],
+    const SizedBox(height: 12),
     TextFormField(
       controller: _clientNameField,
+      readOnly: _clientId != null,
       textInputAction: TextInputAction.next,
       decoration: fieldDecoration('اسم العميل', icon: Icons.person_outline),
-      validator: (value) => _clientId == null
-          ? validateRequired(value, field: 'اسم العميل')
-          : null,
+      validator: (value) => validateRequired(value, field: 'اسم العميل'),
     ),
     const SizedBox(height: 12),
     TextFormField(
       controller: _clientPhoneField,
+      readOnly: _clientId != null,
       keyboardType: TextInputType.phone,
       textInputAction: TextInputAction.next,
       decoration: fieldDecoration(
@@ -432,7 +414,7 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
         icon: Icons.phone_outlined,
         hint: '7XXXXXXXX',
       ),
-      validator: (value) => v.validatePhone(value, required: _clientId == null),
+      validator: (value) => v.validatePhone(value),
     ),
     const SizedBox(height: 12),
     AreaPicker(
@@ -441,20 +423,7 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
       onChanged: (v) => setState(() => _areaId = v),
     ),
     const SizedBox(height: 20),
-    PointPicker(
-      networkId: widget.networkId,
-      value: _pointId,
-      onChanged: (v) => setState(() => _pointId = v),
-      label: 'نقطة التوزيع المرتبطة (اختياري)',
-    ),
-    const SizedBox(height: 20),
     _broadcastLinkSection(),
-    const SizedBox(height: 20),
-    FilledButton.icon(
-      onPressed: _saving ? null : _save,
-      icon: const Icon(Icons.save_outlined),
-      label: Text(_saving ? 'جارٍ الحفظ…' : 'حفظ'),
-    ),
   ];
 
   List<Widget> _broadcastFields() => [
@@ -487,19 +456,6 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
           icon: Icons.edit_outlined,
         ),
         validator: (val) => validateRequired(val, field: 'نوع الجهاز'),
-      ),
-    ],
-    if (!_chooseByNature) ...[
-      const SizedBox(height: 12),
-      DropdownButtonFormField<BroadcastType>(
-        initialValue: _broadcastType,
-        decoration: fieldDecoration('طبيعة البث'),
-        items: [
-          for (final t in BroadcastType.values)
-            DropdownMenuItem(value: t, child: Text(t.label)),
-        ],
-        onChanged: (v) =>
-            setState(() => _broadcastType = v ?? BroadcastType.home),
       ),
     ],
     const SizedBox(height: 12),

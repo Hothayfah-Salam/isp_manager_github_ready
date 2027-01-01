@@ -19,6 +19,7 @@ import '../inventory/purchases_screen.dart';
 import '../inventory/ready_stock_screen.dart';
 import '../reports/reports_screen.dart';
 import '../search/search_screen.dart';
+import '../clients/clients_screen.dart';
 import '../clients/client_details_screen.dart';
 import '../devices/device_details_screen.dart';
 import '../distribution/point_detail_screen.dart';
@@ -28,7 +29,7 @@ import '../settings/settings_screen.dart';
 enum _Dest {
   dashboard,
   broadcast,
-  home,
+  clients,
   points,
   readyDevices,
   inventory,
@@ -100,6 +101,7 @@ class _NetworkHomeScreenState extends State<NetworkHomeScreen> {
   void _showMoreSections(BuildContext context) {
     final entries = <(IconData, String, int?, _Dest?)>[
       (Icons.cell_tower, 'أجهزة البث', null, _Dest.broadcast),
+      (Icons.people_outline, 'العملاء', _stats.clients, _Dest.clients),
       (Icons.account_tree_outlined, 'نقاط البث والتوزيع', null, _Dest.points),
       (Icons.tune, 'المخزون الجاهز', null, _Dest.readyDevices),
       (Icons.inventory_2_outlined, 'المخزون', _stats.lowStock, _Dest.inventory),
@@ -148,10 +150,7 @@ class _NetworkHomeScreenState extends State<NetworkHomeScreen> {
         networkId: widget.networkId,
         initialKind: DeviceKind.broadcast,
       ),
-      _Dest.home => DevicesScreen(
-        networkId: widget.networkId,
-        initialKind: DeviceKind.home,
-      ),
+      _Dest.clients => ClientsScreen(networkId: widget.networkId),
       _Dest.points => DistributionScreen(networkId: widget.networkId),
       _Dest.readyDevices => ReadyStockScreen(networkId: widget.networkId),
       _Dest.inventory => InventoryScreen(networkId: widget.networkId),
@@ -308,6 +307,7 @@ class _NetworkHomeScreenState extends State<NetworkHomeScreen> {
                     const railDestinations = [
                       _Dest.dashboard,
                       _Dest.broadcast,
+                      _Dest.clients,
                       _Dest.points,
                       _Dest.readyDevices,
                       _Dest.inventory,
@@ -325,6 +325,10 @@ class _NetworkHomeScreenState extends State<NetworkHomeScreen> {
                     NavigationRailDestination(
                       icon: Icon(Icons.cell_tower),
                       label: Text('أجهزة البث'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.people_outline),
+                      label: Text('العملاء'),
                     ),
                     NavigationRailDestination(
                       icon: Icon(Icons.location_on_outlined),
@@ -437,6 +441,13 @@ class _Dashboard extends StatelessWidget {
                 subtitle: 'UBNT، OpenWrt، D-Link، TP-Link، Netis',
                 color: AppColors.cyan,
                 onTap: () => onOpen(_Dest.broadcast),
+              ),
+              SectionCard(
+                icon: Icons.people_outline,
+                title: 'عملاء',
+                subtitle: 'عرض العملاء وإضافة عميل وربطه بأجهزته المنزلية',
+                color: AppColors.green,
+                onTap: () => onOpen(_Dest.clients),
               ),
               SectionCard(
                 icon: Icons.account_tree_outlined,
