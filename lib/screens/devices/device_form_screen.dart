@@ -59,13 +59,12 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
   int? _pointId;
   bool _reveal = false;
 
-  // Home-device fields: customer name, phone, area and the linked
-  // broadcast device — nothing else (owner request).
+  // Customer snapshot fields are populated only when an existing client is
+  // linked; they are not editable or required on the device form.
   late final TextEditingController _clientNameField;
   late final TextEditingController _clientPhoneField;
   late final TextEditingController _broadcastSearch;
   int? _clientId;
-  int? _areaId;
   int? _broadcastDeviceId;
   String _broadcastDeviceLabel = '';
 
@@ -98,7 +97,15 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
     super.initState();
     final d = widget.device;
     _customManufacturer = TextEditingController();
-    _name = TextEditingController(text: d?.name ?? '');
+    _name = TextEditingController(
+      text:
+          d != null &&
+              d.kind == DeviceKind.home &&
+              d.deviceType.trim().isNotEmpty &&
+              (d.name.trim().isEmpty || d.name.trim() == d.clientName.trim())
+          ? d.deviceType
+          : d?.name ?? '',
+    );
     _model = TextEditingController(text: d?.model ?? '');
     _mac = TextEditingController(text: d?.macAddress ?? '');
     _ip = TextEditingController(text: d?.ipAddress ?? '');
@@ -146,7 +153,6 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
         // older copied snapshot; never let it overwrite the client on save.
         _clientNameField.text = client.fullName;
         _clientPhoneField.text = client.phone;
-        _areaId ??= client.areaId;
       });
     }
   }
@@ -162,7 +168,6 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
       _clientId = chosen.client.id;
       _clientNameField.text = chosen.client.fullName;
       _clientPhoneField.text = chosen.client.phone;
-      _areaId = chosen.client.areaId;
     });
   }
 
@@ -216,29 +221,14 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
     }
   }
 
-  /// Links the selected client, an existing client found by phone, or creates
-  /// a new client from the entered name/phone.
+  /// Home devices may be saved without a client. Linking is limited to an
+  /// existing client selected with the searchable client picker.
   Future<int?> _resolveClientId() async {
-    final name = _clientNameField.text.trim();
-    final phone = _clientPhoneField.text.trim();
-    if (name.isEmpty && phone.isEmpty) return _clientId;
     if (_clientId != null) {
       final existing = await ClientService.instance.get(_clientId!);
       if (existing != null) return existing.id;
     }
-    final byPhone = phone.isEmpty
-        ? null
-        : await ClientService.instance.findByPhone(widget.networkId, phone);
-    if (byPhone != null) return byPhone.id;
-    return ClientService.instance.create(
-      Client(
-        uuid: newUuid(),
-        networkId: widget.networkId,
-        fullName: name,
-        phone: phone,
-        areaId: _areaId,
-      ),
-    );
+    return null;
   }
 
   Future<void> _save() async {
@@ -250,9 +240,6 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
       final clientId = kind == DeviceKind.home
           ? await _resolveClientId()
           : null;
-      if (kind == DeviceKind.home && clientId == null) {
-        throw ArgumentError('اختر عميلًا موجودًا أو أدخل اسمه ورقمه أولًا.');
-      }
       final manufacturer = _manufacturerChoice == 'other'
           ? _customManufacturer.text
           : (_manufacturerChoice ?? old?.manufacturer ?? '');
@@ -265,13 +252,15 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
         clientId: clientId,
         pointId: _pointId,
         broadcastDeviceId: kind == DeviceKind.home ? _broadcastDeviceId : null,
-        clientName: kind == DeviceKind.home ? customerName : '',
-        clientPhone: kind == DeviceKind.home ? _clientPhoneField.text : '',
-        name: kind == DeviceKind.home ? customerName : _name.text,
+        clientName: kind == DeviceKind.home && clientId != null
+            ? customerName
+            : '',
+        clientPhone: kind == DeviceKind.home && clientId != null
+            ? _clientPhoneField.text
+            : '',
+        name: _name.text,
         manufacturer: manufacturer,
-        deviceType: kind == DeviceKind.home && _name.text.trim().isNotEmpty
-            ? _name.text.trim()
-            : (old?.deviceType ?? ''),
+        deviceType: kind == DeviceKind.home ? '' : (old?.deviceType ?? ''),
         model: _model.text,
         macAddress: _mac.text,
         ipAddress: _ip.text,
@@ -364,15 +353,15 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
     ],
   );
 
-  /// Customer assignment for home devices. Existing clients can be searched
-  /// by name or phone; entering a new name and phone creates a client on save.
+  /// Optional customer assignment for home devices. Search only links a
+  /// previously saved client; the device can also remain unlinked.
   List<Widget> _homeFields() => [
     OutlinedButton.icon(
       onPressed: _pickHomeClient,
       icon: const Icon(Icons.person_search_outlined),
       label: Text(
         _clientId == null
-            ? 'ابحث عن عميل بالاسم أو الرقم'
+            ? 'ربط عميل موجود (اختياري) — بحث بالاسم أو الرقم'
             : 'تغيير العميل المرتبط',
       ),
     ),
@@ -384,7 +373,7 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
           _clientPhoneField.clear();
         }),
         icon: const Icon(Icons.link_off),
-        label: const Text('فك ارتباط العميل وإدخال بيانات جديدة'),
+        label: const Text('إلغاء ربط العميل'),
       ),
     if (_clientId != null) ...[
       const SizedBox(height: 8),
@@ -395,33 +384,6 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
         style: const TextStyle(color: AppColors.muted, fontSize: 12),
       ),
     ],
-    const SizedBox(height: 12),
-    TextFormField(
-      controller: _clientNameField,
-      readOnly: _clientId != null,
-      textInputAction: TextInputAction.next,
-      decoration: fieldDecoration('اسم العميل', icon: Icons.person_outline),
-      validator: (value) => validateRequired(value, field: 'اسم العميل'),
-    ),
-    const SizedBox(height: 12),
-    TextFormField(
-      controller: _clientPhoneField,
-      readOnly: _clientId != null,
-      keyboardType: TextInputType.phone,
-      textInputAction: TextInputAction.next,
-      decoration: fieldDecoration(
-        'رقم العميل (الجوال)',
-        icon: Icons.phone_outlined,
-        hint: '7XXXXXXXX',
-      ),
-      validator: (value) => v.validatePhone(value),
-    ),
-    const SizedBox(height: 12),
-    AreaPicker(
-      networkId: widget.networkId,
-      value: _areaId,
-      onChanged: (v) => setState(() => _areaId = v),
-    ),
     const SizedBox(height: 20),
     _broadcastLinkSection(),
   ];
@@ -466,6 +428,7 @@ class _DeviceFormScreenState extends State<DeviceFormScreen> {
         'رقم الجهاز (مثال: لاقط البرج ١)',
         icon: Icons.badge_outlined,
       ),
+      validator: (value) => validateRequired(value, field: 'رقم الجهاز'),
     ),
     const SizedBox(height: 12),
     TextFormField(

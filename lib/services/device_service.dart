@@ -226,28 +226,23 @@ class DeviceService {
       }
     }
     final db = await _db;
-    // The customer's live name is the home device's name: always rewrite it
-    // from the linked client record (falling back to the copied snapshot),
-    // so a renamed customer renames the device everywhere and a freshly
-    // created home device is never saved nameless.
-    var effectiveName = device.name.trim();
+    // Keep the entered device number as the device name. Client fields below
+    // are only a linked snapshot and must never rename the physical device.
+    final effectiveName = device.name.trim();
     var effectiveClientName = device.clientName.trim();
+    var effectiveClientPhone = device.clientPhone.trim();
     if (device.kind == DeviceKind.home && device.clientId != null) {
       final owner = await db.query(
         'clients',
-        columns: ['fullName'],
+        columns: ['fullName', 'phone'],
         where: 'id = ? AND networkId = ? AND deletedAt IS NULL',
         whereArgs: [device.clientId, device.networkId],
         limit: 1,
       );
       if (owner.isNotEmpty) {
         effectiveClientName = (owner.first['fullName'] ?? '').toString().trim();
+        effectiveClientPhone = (owner.first['phone'] ?? '').toString().trim();
       }
-    }
-    if (device.kind == DeviceKind.home) {
-      effectiveName = effectiveClientName.isNotEmpty
-          ? effectiveClientName
-          : effectiveName;
     }
     if (device.clientId != null) {
       final owner = await db.query(
@@ -285,6 +280,7 @@ class DeviceService {
       'uuid': device.uuid,
       'name': effectiveName,
       'clientName': effectiveClientName,
+      'clientPhone': effectiveClientPhone,
       'manufacturer': device.manufacturer == 'VBNT'
           ? 'UBNT'
           : device.manufacturer,
@@ -328,13 +324,15 @@ class DeviceService {
 
   static String displayName(Device device) {
     final name = device.name.trim();
-    if (name.isNotEmpty) return name;
-    // A home device with a linked/copied customer is shown under the
-    // customer's name (legacy rows saved before the name was enforced).
-    if (device.kind == DeviceKind.home) {
-      final customer = device.clientName.trim();
-      if (customer.isNotEmpty) return customer;
+    // Older home-device forms stored the device number in deviceType while
+    // using the customer's name as the row name. Prefer that number.
+    if (device.kind == DeviceKind.home &&
+        device.deviceType.trim().isNotEmpty &&
+        (device.name.trim().isEmpty ||
+            device.name.trim() == device.clientName.trim())) {
+      return device.deviceType.trim();
     }
+    if (name.isNotEmpty) return name;
     if (device.model.trim().isNotEmpty) return device.model.trim();
     if (device.ipAddress.isNotEmpty) return device.ipAddress;
     return 'بدون اسم';

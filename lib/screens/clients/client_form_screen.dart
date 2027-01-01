@@ -94,7 +94,14 @@ class _ClientFormScreenState extends State<ClientFormScreen> {
           message: 'هل تريد إضافة جهاز منزلي لهذا العميل الآن؟',
           confirmText: 'إضافة جهاز',
         );
-        if (add && mounted) await _addDevice();
+        if (!mounted) return;
+        if (add) {
+          await _addDevice();
+        } else if (widget.client == null) {
+          // Saving a new client is complete even when no device is wanted.
+          // Return to the clients list instead of leaving the form open.
+          Navigator.of(context).pop(_client?.id);
+        }
       }
     } catch (error) {
       if (mounted) showError(context, error);

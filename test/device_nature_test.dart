@@ -30,4 +30,30 @@ void main() {
     expect(filter.status, DeviceStatus.followUp);
     expect(filter.status!.name, 'followUp');
   });
+
+  test(
+    'home device display name is its device number, not its client name',
+    () {
+      const device = Device(
+        uuid: 'home-device',
+        networkId: 1,
+        kind: DeviceKind.home,
+        name: 'HOME-021',
+        clientName: 'عميل تجريبي',
+      );
+      expect(DeviceService.displayName(device), 'HOME-021');
+    },
+  );
+
+  test('legacy home device number is recovered from deviceType', () {
+    const device = Device(
+      uuid: 'legacy-home-device',
+      networkId: 1,
+      kind: DeviceKind.home,
+      name: 'عميل قديم',
+      clientName: 'عميل قديم',
+      deviceType: 'HOME-OLD-7',
+    );
+    expect(DeviceService.displayName(device), 'HOME-OLD-7');
+  });
 }
